@@ -43,11 +43,12 @@
   #define VersionNumber AppVersion
 #endif
 
-[Setup]
 ; Base of the identity Windows uses for the installed app. It must not change
 ; between versions, or an upgrade installs beside the old one instead of over
 ; it.
-AppId={{75006c9e-79a1-404b-8581-36c0c78bc1bf}
+#define NexusAppId "75006c9e-79a1-404b-8581-36c0c78bc1bf"
+[Setup]
+AppId={{{#NexusAppId}}
 AppName=Nexus
 AppVersion={#VersionNumber}
 AppPublisher=Nexus
@@ -287,6 +288,17 @@ Filename: "{app}\nexus.exe"; Flags: nowait runasoriginaluser; \
 const
   SYNCHRONIZE = $00100000;
   WaitPidTimeout = 120000;
+  NexusUninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#NexusAppId}}_is1';
+  UserEnvironmentKey = 'Environment';
+  RegistryString = 1;
+  RegistryExpandString = 2;
+  RegistryRawStrings = $10000006; // RRF_NOEXPAND | RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ
+  FileNotFound = 2;
+  FileAttributeDirectory = $10;
+  FileAttributeReparsePoint = $400;
+  InvalidFileAttributes = $FFFFFFFF;
+  WM_SETTINGCHANGE = $001A;
+  SMTO_ABORTIFHUNG = 2;
 
 function OpenProcess(dwDesiredAccess: DWORD; bInheritHandle: BOOL;
   dwProcessId: DWORD): THandle;
@@ -295,6 +307,16 @@ function WaitForSingleObject(hHandle: THandle; dwMilliseconds: DWORD): DWORD;
   external 'WaitForSingleObject@kernel32.dll stdcall';
 function CloseHandle(hObject: THandle): BOOL;
   external 'CloseHandle@kernel32.dll stdcall';
+function GetFileAttributes(Name: String): DWORD;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+function ExpandEnvironmentStrings(Source, Dest: String; Size: DWORD): DWORD;
+  external 'ExpandEnvironmentStringsW@kernel32.dll stdcall';
+function RegGetValueType(Key: THandle; SubKey, Value: String; Flags: DWORD;
+  var ValueType: DWORD; Data, Size: THandle): Integer;
+  external 'RegGetValueW@advapi32.dll stdcall';
+function SendEnvironmentChange(Wnd: HWND; Msg: Cardinal; WParam: THandle;
+  Setting: String; Flags, Timeout: Cardinal; var MessageResult: THandle): THandle;
+  external 'SendMessageTimeoutW@user32.dll stdcall';
 
 // An update the app runs (lib/update/installer_io.dart) starts Setup as the
 // app quits, with /WAITPID=<the app's process>, so the elevation it asks
@@ -386,10 +408,161 @@ begin
   Result := '';
 end;
 
+function PlainPath(Name: String; Directory: Boolean): Boolean;
+var
+  Attributes: DWORD;
+begin
+  Attributes := GetFileAttributes(Name);
+  Result := (Attributes <> InvalidFileAttributes) and
+    ((Attributes and FileAttributeReparsePoint) = 0) and
+    (((Attributes and FileAttributeDirectory) <> 0) = Directory);
+end;
+
+// Match without changing the spelling or expansion of any retained entry.
+function SameCommandDirectory(Entry, Bin: String; Expand: Boolean): Boolean;
+var
+  Expanded: String;
+  Size: DWORD;
+begin
+  Result := False;
+  Entry := RemoveQuotes(Trim(Entry));
+  if Expand and (Pos('%', Entry) <> 0) then
+  begin
+    Size := ExpandEnvironmentStrings(Entry, '', 0);
+    if (Size = 0) or (Size > 32767) then
+      Exit;
+    SetLength(Expanded, Size);
+    if ExpandEnvironmentStrings(Entry, Expanded, Size) <> Size then
+      Exit;
+    Entry := Copy(Expanded, 1, Size - 1);
+  end;
+  StringChangeEx(Entry, '/', '\', True);
+  Result := CompareText(RemoveBackslashUnlessRoot(Entry), Bin) = 0;
+end;
+
+function RemoveCommandPath(Bin: String): Boolean;
+var
+  Original, Current, Kept, Entry: String;
+  ValueType, CurrentType: DWORD;
+  Status, I, Start: Integer;
+  Quoted, Removed, HasEntry: Boolean;
+  MessageResult: THandle;
+begin
+  Result := False;
+  Status := RegGetValueType(HKCU, UserEnvironmentKey, 'Path', RegistryRawStrings,
+    ValueType, 0, 0);
+  if Status = FileNotFound then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if (Status <> 0) or
+    ((ValueType <> RegistryString) and (ValueType <> RegistryExpandString)) or
+    not RegQueryStringValue(HKCU, UserEnvironmentKey, 'Path', Original) then
+    Exit;
+  Start := 1;
+  Kept := '';
+  Quoted := False;
+  Removed := False;
+  HasEntry := False;
+  // Keep delimiters inside quotes and preserve untouched entries verbatim.
+  for I := 1 to Length(Original) + 1 do
+  begin
+    if I <= Length(Original) then
+    begin
+      if Original[I] = '"' then
+        Quoted := not Quoted;
+      if Quoted or (Original[I] <> ';') then
+        Continue;
+    end
+    else if Quoted then
+      Exit;
+    Entry := Copy(Original, Start, I - Start);
+    Start := I + 1;
+    if SameCommandDirectory(Entry, Bin, ValueType = RegistryExpandString) then
+      Removed := True
+    else
+    begin
+      if HasEntry then
+        Kept := Kept + ';';
+      Kept := Kept + Entry;
+      HasEntry := True;
+    end;
+  end;
+  if not Removed then
+  begin
+    Result := True;
+    Exit;
+  end;
+  // Leave edits made while uninstall was examining the value alone.
+  if (RegGetValueType(HKCU, UserEnvironmentKey, 'Path', RegistryRawStrings,
+    CurrentType, 0, 0) <> 0) or (CurrentType <> ValueType) or
+    not RegQueryStringValue(HKCU, UserEnvironmentKey, 'Path', Current) or
+    (Current <> Original) then
+    Exit;
+  // RegWriteStringValue preserves an existing REG_EXPAND_SZ value's type.
+  Result := RegWriteStringValue(HKCU, UserEnvironmentKey, 'Path', Kept);
+  if Result then
+  begin
+    Log('Nexus CLI: removed matching user PATH entries');
+    SendEnvironmentChange(HWND_BROADCAST, WM_SETTINGCHANGE, 0, 'Environment',
+      SMTO_ABORTIFHUNG, 1000, MessageResult);
+  end;
+end;
+
+procedure RemoveCurrentUserCommand;
+var
+  Local, Bin, Script, Registered, LaunchLine: String;
+  Lines: TArrayOfString;
+  Size, I, LaunchLines: Integer;
+begin
+  if IsAdminInstallMode or not RegQueryStringValue(HKCU, NexusUninstallKey,
+    'UninstallString', Registered) or
+    (CompareText(RemoveQuotes(Registered), ExpandConstant('{uninstallexe}')) <> 0) then
+  begin
+    Log('Nexus CLI: skipped uninstall not registered to this user');
+    Exit;
+  end;
+  Local := ExpandConstant('{localappdata}');
+  Bin := Local + '\Nexus\bin';
+  Script := Bin + '\nexus.cmd';
+  if not PlainPath(Local, True) or not PlainPath(Local + '\Nexus', True) or
+    not PlainPath(Bin, True) or not PlainPath(Script, False) or
+    not FileSize(Script, Size) or (Size > 4096) or
+    not LoadStringsFromFile(Script, Lines) or (GetArrayLength(Lines) < 4) then
+  begin
+    Log('Nexus CLI: skipped missing or unrecognized launcher');
+    Exit;
+  end;
+  // This is the launch line produced by WindowsShellCommand.script.
+  LaunchLine := ExpandConstant('{app}\nexus.exe');
+  StringChangeEx(LaunchLine, '%', '%%', True);
+  LaunchLine := 'start "" "' + LaunchLine + '" --nexus-cli "%CD%\." %*';
+  LaunchLines := 0;
+  for I := 0 to GetArrayLength(Lines) - 1 do
+    if CompareText(Lines[I], LaunchLine) = 0 then
+      LaunchLines := LaunchLines + 1;
+  if (Lines[0] <> '@echo off') or (Lines[1] <> 'REM Nexus shell command') or
+    (LaunchLines <> 1) then
+  begin
+    Log('Nexus CLI: skipped launcher not owned by this installation');
+    Exit;
+  end;
+  if not RemoveCommandPath(Bin) then
+    Log('Nexus CLI: could not safely update user PATH; kept launcher')
+  else if DeleteFile(Script) then
+    Log('Nexus CLI: removed launcher')
+  else
+    Log('Nexus CLI: could not remove launcher');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
+  begin
+    RemoveCurrentUserCommand;
     EndBrowserHost;
+  end;
 end;
 
 // Whether the command line asks for the app to be opened after a silent

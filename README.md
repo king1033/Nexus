@@ -13,6 +13,8 @@ dart run tool/build_windows.dart --arch x64 --bundle-remote
 
 在 `build/installers/` 中运行 `Nexus-<version>-setup.exe`。默认安装到 `%LOCALAPPDATA%\Programs\Nexus`，可从开始菜单启动。升级时运行新版安装包。完整 SSH 服务端的 CI 构建方式见 [安装包文档](docs/release.md)。
 
+当前用户卸载时，卸载器会移除仍指向本安装的 `nexus.cmd` 和对应的用户 `PATH` 条目，并保留应用数据。全用户安装的命令入口由各账户在「设置 → 常规」中移除。
+
 ## 使用
 
 - **工作区与对话**　在 Nexus 中打开本地项目或连接 SSH 主机，通过编辑器、终端和 Git 操作项目。在设置中配置模型供应商后即可开始 Agent 对话。[SSH 远程项目](docs/ssh-remote.md)
