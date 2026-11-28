@@ -1,0 +1,39 @@
+name: Windows checks
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'init/**', 'sync/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.5'
+          cache: true
+      - uses: ./.github/actions/setup-rust
+      - run: flutter pub get
+      - run: flutter analyze --fatal-infos
+      - name: Test Windows identity, browser integration and SSH server selection
+        run: >-
+          flutter test --no-pub
+          test/platform/windows_product_identity_test.dart
+          test/window/app_windows_test.dart
+          test/browser/browser_bridge_test.dart
+          test/browser/bundled_extension_test.dart
+          test/remote/windows_executable_test.dart
+          test/remote/remote_binaries_test.dart

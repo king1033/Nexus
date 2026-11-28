@@ -1,0 +1,9 @@
+{
+  "name": "dev.nexus.browser",
+  "description": "Nexus",
+  "path": "nexus-browser-host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://jfpniegldkdennfjgkmojkhjgmadaeik/"
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_name__",
+  "version": "0.2.1",
+  "description": "__MSG_description__",
+  "default_locale": "en",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxkh0ToeFLTMFsjYWjFea5+iWrwQ4CttAX+0wSeOhUSmk8wIODHQ4Oj2dB6n8smCW8LSu93mjEnF6kHObeAmJMUeSJvqzm/C2ylshEUPg3lKrxaOgz7nn7Yp4eNYiY3/7JykqN+aROMMqo+a8iSPXO8CoFZanrlYISVonH9CZyAapWo8cvSCwO9b/TUwgTAsXA8mmw+92GU63yzth4kCWRGgf2NbdXgM9nzbu1AJKC+n4kJ1ZwGC3KWgtpJBRGwFPn8sdyaNoRxhzQH/s+/j/ie4/aAmJFkZPyp3owK08oj2BfKCb2HQfbQHrsocnCbo7D2lPWacpmi5MSjMAr7Dm3wIDAQAB",
+  "minimum_chrome_version": "125",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "debugger",
+    "activeTab",
+    "tabs",
+    "tabGroups",
+    "alarms"
+  ],
+  "action": {
+    "default_title": "Nexus",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

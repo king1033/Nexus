@@ -1,0 +1,118 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.47.5'
+
+jobs:
+  remote-windows:
+    name: SSH server (Windows ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-latest
+          - arch: arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        if: matrix.arch == 'x64'
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      # The Windows archive contains x64 Dart. Bootstrap native Arm64 Dart.
+      - name: Set up Flutter on Arm64
+        if: matrix.arch == 'arm64'
+        run: |
+          git clone --depth 1 --branch "$env:FLUTTER_VERSION" https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & "$env:RUNNER_TEMP\flutter\bin\flutter.bat" precache --windows
+      - uses: ./.github/actions/setup-rust
+      - run: flutter pub get
+      - run: dart run tool/build_remote_server.dart --out build/remote-windows --only windows-${{ matrix.arch }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ssh-server-windows-${{ matrix.arch }}
+          path: build/remote-windows/baocode-server-windows-${{ matrix.arch }}
+          if-no-files-found: error
+
+  remote-all:
+    name: SSH servers (all host platforms)
+    needs: remote-windows
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Set up matching macOS x64 Dart
+        shell: bash
+        run: |
+          softwareupdate --install-rosetta --agree-to-license
+          version=$(dart --version 2>&1 | sed -n 's/^Dart SDK version: \([^ ]*\) .*/\1/p')
+          test -n "$version"
+          curl -fsSL -o "$RUNNER_TEMP/dart-x64.zip" \
+            "https://storage.googleapis.com/dart-archive/channels/stable/release/$version/sdk/dartsdk-macos-x64-release.zip"
+          unzip -q "$RUNNER_TEMP/dart-x64.zip" -d "$RUNNER_TEMP/dart-x64"
+      - uses: ./.github/actions/setup-rust
+      - run: flutter pub get
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: ssh-server-windows-*
+          merge-multiple: true
+          path: build/remote-windows
+      - name: Build Linux and macOS SSH servers and assemble all seven builds
+        shell: bash
+        run: |
+          dart run tool/build_remote_server.dart --out build/remote --all \
+            --macos-x64-dart "$RUNNER_TEMP/dart-x64/dart-sdk/bin/dart" \
+            --from build/remote-windows
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ssh-servers
+          path: build/remote/
+          if-no-files-found: error
+
+  installer:
+    name: Build and package Nexus for Windows x64
+    needs: remote-all
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: ./.github/actions/setup-rust
+      - run: flutter pub get
+      - run: choco install innosetup --no-progress -y
+      - uses: actions/download-artifact@v7
+        with:
+          name: ssh-servers
+          path: build/remote
+      - run: dart run tool/build_windows.dart --arch x64 --remote-built --bundle-remote
+      - uses: actions/upload-artifact@v6
+        with:
+          name: nexus-windows-x64
+          path: build/installers/Nexus-*-setup.exe
+          if-no-files-found: error
