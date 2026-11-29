@@ -6,8 +6,8 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 
 ## 最近完成
 
+- 2026-11-29 10:53 在私有仓库发布 Nexus v2.0.9 Windows x64 预发布版。`v2.0.9` 标签指向已验收安装包的构建提交 `d504b91`，发布附件沿用 CI 运行 `46200876994` 的 EXE。[发布页](https://github.com/king1033/Nexus/releases/tag/v2.0.9)
 - 2026-11-29 10:26 更新 Nexus AI 开发工作流及交付文档，明确候选提交与合并检查的归属、离线安装卸载、联网 SSH 实测和私有草稿校验条件，修订随包 SSH 服务端的排障指引。[AI 开发工作流](docs/development-workflow.md) · [安装包文档](docs/release.md) · [SSH 排障](docs/ssh-remote.md#12-故障排查)
-- 2026-11-29 10:14 在私有仓库创建 [Nexus v2.0.9 Windows x64 预发布草稿](https://github.com/king1033/Nexus/releases/tag/untagged-d213fcd1410f7929750d)，目标为已验收的源码提交 `d504b91`。已上传同次 CI 安装包，尚未发布或创建远端标签。实际发布需另获授权。
 - 2026-11-29 09:51 完成 Windows x64 CI 候选包 `46200876994` 的代表性 SSH 验收。Nexus 在 Windows Sandbox 中连接本机 WSL 内的隔离 Linux x64 测试主机，打开远程项目并读取预置文件。[验收记录](.tmp/ci-ssh-46200876994/verification.json)
 - 2026-11-29 08:48 完成 Windows x64 CI 候选包 `46200876994` 的卸载复验。干净安装和同版本覆盖安装后均清理 `nexus.cmd` 及对应用户 `PATH` 条目，BaoCode 和两款应用的数据保留。[卸载核对](.tmp/ci-uninstall-46200876994/results/uninstall-checks.json)
 - 2026-11-29 07:52 完成卸载修复提交 `d504b91` 的 Windows x64 CI 候选包构建，取得安装 EXE 和同次运行的七种 SSH 服务端。[CI 构建](https://github.com/king1033/Nexus/actions/runs/46200876994)
@@ -29,6 +29,7 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 
 ## 最近验证
 
+- 2026-11-29 10:54 通过 GitHub API 确认 v2.0.9 已发布为预发布版，仓库仍为私有，远端标签指向 `d504b91`。从发布页重新下载 `Nexus-2.0.9-setup.exe`，SHA-256 为 `c97ed156adbb9e4c14560b7d86d301907567e5d1a2021016547cbca7c902dc0f`，与验收包一致，签名状态为 `NotSigned`。`main` 提交 `53c48be` 的 [Windows checks](https://github.com/king1033/Nexus/actions/runs/46216507343) 通过。[发布校验记录](.tmp/release-v2.0.9/published/verification.json)
 - 2026-11-29 10:26 对照 CI 配置、Git 历史和 GitHub 只读元数据核对交付文档。候选构建与合并检查的提交归属正确，草稿附件回下载件与候选 EXE 的 SHA-256 一致，签名状态为 `NotSigned`。SSH 证据覆盖七种随包服务端的哈希比对及 Linux x64 实际连接。新增链接、章节锚点和 `git diff --check` 通过。
 - 2026-11-29 10:14 核对 v2.0.9 预发布仍为草稿，且目标提交与 CI 安装包源码一致。从草稿重新下载附件，SHA-256 为 `c97ed156adbb9e4c14560b7d86d301907567e5d1a2021016547cbca7c902dc0f`，与已验收安装包一致。合并后的 [Windows checks](https://github.com/king1033/Nexus/actions/runs/46213508605) 通过。[草稿校验记录](.tmp/release-v2.0.9/draft.json)
 - 2026-11-29 09:51 在联网 Windows Sandbox 中使用候选包 `46200876994` 和独立测试密钥连接本机 WSL 中的临时 OpenSSH 服务。Nexus 状态栏显示已连接，IDE 文件树列出 `ssh-check.txt`，编辑器正文与远端预置内容一致。首次引导安装的服务端版本为 `2.0.9.42-3eb0936160a4`，SHA-256 与同次 CI 的 Linux x64 二进制一致。实际连接范围为 Linux x64。[校验数据](.tmp/ci-ssh-46200876994/verification.json) · [编辑器截图](.tmp/ci-ssh-46200876994/exchange/remote-file-read.png)
@@ -48,4 +49,3 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 - 2026-11-28 22:44 使用同一冻结源码在 Windows 串行执行 19 批全量测试，覆盖 582 个套件，28 个因宿主约束排除。8,037 项通过、72 项跳过、零失败，无未注册、未结束或空套件。源码 SHA-256 清单前后一致。静态分析无问题，6 个 Windows 定向套件 92 项通过、6 项跳过。[全量证据](.tmp/windows-regression/delivery-full) · [静态分析](.tmp/windows-regression/delivery-analyze.log) · [Windows 定向检查](.tmp/windows-regression/delivery-windows-checks.jsonl)
 - 2026-11-28 22:12 第三轮 Windows 全量覆盖 581 个套件，8,033 项通过、72 项跳过、2 项失败，运行前后源码一致。SSH 主机增删用例复现了单独隐藏的项目被错误恢复，改为记录由移除主机关联隐藏的项目，并验证重载后仍区分两种隐藏来源。主题测试中的 Windows 调试状态替换失败，改用唯一临时目录，短暂拒绝访问时有界重试。修复后，主机、主题、落盘和调试相关 5 个套件共 28 项通过。[第三轮日志](.tmp/windows-regression/candidate-full) · [定向复验](.tmp/windows-regression/host-theme-retry.jsonl)
 - 2026-11-28 21:28 第二轮全量的第 2 批出现输入延迟测试间歇失败，Windows 实际帧耗时使本应快速的输入触发了 113 ms 日志。确认失败后停止该轮。改用可控时钟验证 99 ms 不记录、100 ms 记录，以及分段耗时和合并记录。生产代码继续使用 Stopwatch。输入诊断及相邻组件的 4 个套件共 27 项通过。[失败日志](.tmp/windows-regression/final-full/batch-02.jsonl) · [修复复验](.tmp/windows-regression/input-lag-after.jsonl)
-- 2026-11-28 21:20 Windows 首轮全量分 19 批覆盖 581 个可运行套件，28 个套件因宿主约束排除。源码清单前后一致，8,030 项通过、72 项跳过、6 个错误终态，涉及语言模式、SVG 图标和 Antigravity 用量记录。静态分析无问题，Windows 定向检查 92 项通过、6 项跳过。独立复现了 SVG 图标测试的栈溢出，改用异步读取随包资源后，连同语言模式、Antigravity 和用量代理，4 个套件共 26 项通过。[全量证据](.tmp/windows-regression/approved-full) · [静态分析](.tmp/windows-regression/approved-final-analyze.log) · [Windows 定向检查](.tmp/windows-regression/approved-windows-checks.jsonl) · [修复复验](.tmp/windows-regression/three-fixes.jsonl)
