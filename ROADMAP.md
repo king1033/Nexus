@@ -6,6 +6,7 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 
 ## 最近完成
 
+- 2026-11-29 11:43 更新 Nexus 私有交付工作流和安装说明，区分草稿、私有预发布、私有正式版及其授权范围，并补齐首次启动的模型和浏览器共享配置。[开发工作流](docs/development-workflow.md) · [私有正式版操作](docs/release.md#转为私有正式版) · [首次启动](README.md#首次启动)
 - 2026-11-29 11:22 将 Nexus v2.0.9 Windows x64 转为私有正式版。`v2.0.9` 标签指向已验收安装包的构建提交 `d504b91`，正式版沿用 CI 运行 `46200876994` 的 EXE。[发布页](https://github.com/king1033/Nexus/releases/tag/v2.0.9)
 - 2026-11-29 10:26 更新 Nexus AI 开发工作流及交付文档，明确候选提交与合并检查的归属、离线安装卸载、联网 SSH 实测和私有草稿校验条件，修订随包 SSH 服务端的排障指引。[AI 开发工作流](docs/development-workflow.md) · [安装包文档](docs/release.md) · [SSH 排障](docs/ssh-remote.md#12-故障排查)
 - 2026-11-29 09:51 完成 Windows x64 CI 候选包 `46200876994` 的代表性 SSH 验收。Nexus 在 Windows Sandbox 中连接本机 WSL 内的隔离 Linux x64 测试主机，打开远程项目并读取预置文件。[验收记录](.tmp/ci-ssh-46200876994/verification.json)
@@ -25,10 +26,10 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 - 2026-11-28 14:45 将项目目录更名为 `Nexus`，同步工作区首页的项目入口。
 - 2026-11-28 14:14 更新 [本地项目初始化](docs/development-workflow.md#本地项目初始化)，补充按锁文件恢复依赖、按 Git 状态执行初始化及核对忽略规则的步骤。通过源码检查后，在项目根目录对现有空 `main` 重跑 `git init`。
 - 2026-11-28 14:08 复核源码后更新 [AI 开发工作流](docs/development-workflow.md)，明确本地初始化、本地预验和 CI 包验收的通过条件，纳入真实对话、双向协议、扩展隔离和卸载复验。确认原 Git 元数据在本轮开始时已不存在，在项目根目录重新初始化独立 `main`。
-- 2026-11-28 12:45 按授权删除旧的本地 Git 元数据并独立初始化 `main`。保留源码、安装包和验收证据；未暂存、提交或配置远端。原 BaoCode 源码基线保留为来源记录，不再作为 Git 共同祖先。
 
 ## 最近验证
 
+- 2026-11-29 11:43 对照 GitHub 元数据、安装包校验记录、工作流配置和 v2.0.9 界面源码核对文档。仓库仍为私有，正式版标签指向 `d504b91`，附件与验收包一致。正式版记录提交 `acb549f` 的 [Windows checks](https://github.com/king1033/Nexus/actions/runs/46220278398) 通过。新增文档链接、章节锚点和差异检查通过。
 - 2026-11-29 11:22 通过 GitHub API 确认 v2.0.9 已转为正式版，仓库可见性为私有，远端标签指向 `d504b91`，附件 ID 仍为 `806759661`。从正式版重新下载 EXE，SHA-256 与已验收安装包一致，签名状态为 `NotSigned`。[正式版校验记录](.tmp/release-v2.0.9/stable/verification.json)
 - 2026-11-29 10:54 通过 GitHub API 确认 v2.0.9 已发布为预发布版，仓库仍为私有，远端标签指向 `d504b91`。从发布页重新下载 `Nexus-2.0.9-setup.exe`，SHA-256 为 `c97ed156adbb9e4c14560b7d86d301907567e5d1a2021016547cbca7c902dc0f`，与验收包一致，签名状态为 `NotSigned`。`main` 提交 `53c48be` 的 [Windows checks](https://github.com/king1033/Nexus/actions/runs/46216507343) 通过。[发布校验记录](.tmp/release-v2.0.9/published/verification.json)
 - 2026-11-29 10:26 对照 CI 配置、Git 历史和 GitHub 只读元数据核对交付文档。候选构建与合并检查的提交归属正确，草稿附件回下载件与候选 EXE 的 SHA-256 一致，签名状态为 `NotSigned`。SSH 证据覆盖七种随包服务端的哈希比对及 Linux x64 实际连接。新增链接、章节锚点和 `git diff --check` 通过。
@@ -48,4 +49,3 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 - 2026-11-29 00:01 在干净的离线 Windows Sandbox（10.0.26100）实测 SHA-256 为 `06e4fae49b4e9fd466634acfc75376a2e470f169cecbb8d36f7ee0c4fd22ffc9` 的 Nexus 2.0.9 安装包。当前用户安装、开始菜单启动、默认数据目录、用户 PATH 上的 `nexus.cmd -g`、`nexus://` 转发和定位均通过。初次自动操作命令面板超时，随后从设置安装命令并实测。单文件冷启动和缺失文件报错后打开有效文件通过；独立 IDE 窗口中 `-n` 打开新窗口，`-r` 在同一窗口句柄打开另一文件，均与界面光标位置一致。通过编辑器修改并保存测试文件，核对磁盘内容与关闭标签后重开的界面一致。Edge 随包扩展完成原生握手，默认创建黄色「Nexus」组，拒绝未分组测试页。其他组色见后续复验。隔离测试切换配置时，两次自动关闭窗口未在 8 秒内结束进程，脚本仅终止对应沙盒测试进程，未判定正常手动退出行为。[安装日志](.tmp/windows-regression/installer-acceptance/results/install.log) · [命令](.tmp/windows-regression/installer-acceptance/results/palette.log) · [协议](.tmp/windows-regression/installer-acceptance/results/protocol.png) · [单文件冷启动](.tmp/windows-regression/installer-acceptance/results/cold-file-first.png) · [独立窗口](.tmp/windows-regression/installer-acceptance/results/separate.log) · [保存重开](.tmp/windows-regression/installer-acceptance/results/editor-reopened.png) · [浏览器结果](.tmp/windows-regression/installer-acceptance/results/sandbox-browser.json)
 - 2026-11-28 23:19 离线构建 Windows x64 Release 和 Inno Setup 安装包。使用锁定依赖和经 SHA-256 核验的 WebView2 SDK。4,927 个构建输入与回归候选一致，核对了本地四种 SSH 服务端的架构、随包二进制及压缩包校验值。安装包 SHA-256 为 `06e4fae49b4e9fd466634acfc75376a2e470f169cecbb8d36f7ee0c4fd22ffc9`。隔离数据目录下，Release 直接打开工作区、带工作区与文件的命令冷启动、`-g` 行列定位及运行中转发通过。单文件冷启动未取得定位证据；Windows Sandbox 启动后未产生安装日志，实际安装入口和独立窗口仍待验收。[构建日志](.tmp/windows-regression/delivery-release-cached-sdk.log) · [打包日志](.tmp/windows-regression/delivery-pack-cached-sdk.log) · [产物校验](.tmp/windows-regression/delivery-local-artifacts.json) · [运行证据](.tmp/windows-regression/release-cold-cli/smoke.log)
 - 2026-11-28 22:44 使用同一冻结源码在 Windows 串行执行 19 批全量测试，覆盖 582 个套件，28 个因宿主约束排除。8,037 项通过、72 项跳过、零失败，无未注册、未结束或空套件。源码 SHA-256 清单前后一致。静态分析无问题，6 个 Windows 定向套件 92 项通过、6 项跳过。[全量证据](.tmp/windows-regression/delivery-full) · [静态分析](.tmp/windows-regression/delivery-analyze.log) · [Windows 定向检查](.tmp/windows-regression/delivery-windows-checks.jsonl)
-- 2026-11-28 22:12 第三轮 Windows 全量覆盖 581 个套件，8,033 项通过、72 项跳过、2 项失败，运行前后源码一致。SSH 主机增删用例复现了单独隐藏的项目被错误恢复，改为记录由移除主机关联隐藏的项目，并验证重载后仍区分两种隐藏来源。主题测试中的 Windows 调试状态替换失败，改用唯一临时目录，短暂拒绝访问时有界重试。修复后，主机、主题、落盘和调试相关 5 个套件共 28 项通过。[第三轮日志](.tmp/windows-regression/candidate-full) · [定向复验](.tmp/windows-regression/host-theme-retry.jsonl)

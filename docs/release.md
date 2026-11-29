@@ -1,5 +1,20 @@
 # Nexus 安装包
 
+Nexus 当前通过 GitHub 私有仓库交付 Windows x64 安装包。正式版与预发布版都只对具备仓库访问权限的用户可见。Release 的版本状态和仓库可见性分别管理。
+
+## 安装与升级
+
+1. 用有仓库访问权限的 GitHub 账号打开 [Releases](https://github.com/king1033/Nexus/releases)，选择所需正式版，从 **Assets** 下载 `Nexus-<version>-setup.exe`。以该版本发布说明为准，不依赖 **Latest** 标记。
+2. 在下载目录打开 PowerShell，执行以下命令，将示例文件名换成实际下载的文件。比对发布说明中的 SHA-256 和签名状态。不一致时停止安装。`NotSigned` 表示未签名，SHA-256 仅用于比对文件，不能证明发布者身份。
+
+   ```powershell
+   $installer = '.\Nexus-2.0.9-setup.exe'
+   Get-FileHash -LiteralPath $installer -Algorithm SHA256
+   Get-AuthenticodeSignature -LiteralPath $installer | Select-Object Status, SignerCertificate
+   ```
+
+3. 运行安装包，建议选择当前用户安装。默认安装位置为 `%LOCALAPPDATA%\Programs\Nexus`，完成后从开始菜单启动。升级时先关闭 Nexus，再用新版安装包手动覆盖安装。[首次启动](../README.md#首次启动) · [上游自动更新设计](auto-update.md)
+
 ## 构建 CI 候选包
 
 [Windows checks](../.github/workflows/checks.yml) 执行静态分析和 Windows 定向测试。[Windows installer](../.github/workflows/release.yml) 由手动触发，为同一提交构建 Windows x64 客户端和各平台 SSH 服务端，并上传构建产物。候选源码的检查证据见 [Windows 候选包验收](development-workflow.md#windows-候选包验收)。
@@ -22,4 +37,8 @@
 
 获得实际发布的独立授权后，从已校验的草稿发布，并保持仓库原有可见性。确认 GitHub 元数据中 `draft` 为 `false`、`prerelease` 为 `true`，标签最终指向原构建提交，仓库仍为私有。从发布页下载实际附件并核对 SHA-256，记录发布地址和校验结果，保留已验证的旧包及其校验记录作为恢复入口。
 
-Nexus 通过安装包手动交付和升级，用户获取新版 EXE 后可直接覆盖安装。BaoCode 的 [自动更新设计](auto-update.md) 为上游资料。
+## 转为私有正式版
+
+1. **转换前核对。** 确认仓库仍为私有，已有预发布满足 [发布门禁](development-workflow.md#合并与发布门禁)。核对标签指向原构建提交，附件是同一份已验收的 EXE。若提交、哈希或签名与验收记录不符，暂停转换。
+2. **在现有 Release 上编辑。** 获授权后，在指定版本的发布页选择 **Edit**，取消预发布标记，更新发布说明中的版本状态，再选择 **Update release**。保留原构建 SHA、SHA-256、签名状态和实测范围，区分随包服务端与已实连目标。发布说明提供与该 EXE 对应的源码及适用的许可证声明入口。不要移动标签、重传同一文件或更改仓库可见性，是否设为 **Latest** 单独决定。
+3. **转换后复核。** 确认 `draft=false`、`prerelease=false`、仓库仍为私有，标签和附件 ID 未变。用有权限的账号从正式版回下载 EXE，对照验收记录核对 SHA-256 与 Authenticode 状态，并在路线图登记结果。若需要签名、重新构建或更换安装包，先按新产物重新验收，不覆盖既有验收记录。
