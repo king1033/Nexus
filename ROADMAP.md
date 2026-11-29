@@ -4,13 +4,11 @@
 
 BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://github.com/baocode-dev/baocode/commit/e71fe9fce1f5ba0734212461e0f0edcdaff6007f)。初始下载目录与该提交的受跟踪文件一致。同步操作见 [README](README.md#同步-baocode-上游)。
 
-## 进行中
-
-1. **用新 CI 候选包复验卸载。** 本地修复包已通过离线沙盒的干净安装和同版本覆盖安装后卸载。下次锁定 CI 包后复验清理 `nexus.cmd` 和对应用户 `PATH`，并保留无关命令、BaoCode 与两款应用数据。[本地卸载核对](.tmp/windows-uninstall-fix/results/uninstall-checks.json)
-2. **代表性 SSH 连接待验收。** 七种已安装服务端与同次 CI 产物逐一匹配。实际连接需在可访问获授权 SSH 测试主机的隔离环境中进行。[Windows 候选包验收](docs/development-workflow.md#windows-候选包验收)
-
 ## 最近完成
 
+- 2026-11-29 09:51 完成 Windows x64 CI 候选包 `46200876994` 的代表性 SSH 验收。Nexus 在 Windows Sandbox 中连接本机 WSL 内的隔离 Linux x64 测试主机，打开远程项目并读取预置文件。[验收记录](.tmp/ci-ssh-46200876994/verification.json)
+- 2026-11-29 08:48 完成 Windows x64 CI 候选包 `46200876994` 的卸载复验。干净安装和同版本覆盖安装后均清理 `nexus.cmd` 及对应用户 `PATH` 条目，BaoCode 和两款应用的数据保留。[卸载核对](.tmp/ci-uninstall-46200876994/results/uninstall-checks.json)
+- 2026-11-29 07:52 完成卸载修复提交 `d504b91` 的 Windows x64 CI 候选包构建，取得安装 EXE 和同次运行的七种 SSH 服务端。[CI 构建](https://github.com/king1033/Nexus/actions/runs/46200876994)
 - 2026-11-29 04:30 修复当前用户卸载后残留 `nexus.cmd` 及用户 `PATH` 的问题。卸载器确认脚本属于当前安装后清理命令和匹配路径，保留用户数据和无关命令。本地新包通过干净安装及原 CI 包同版本覆盖后卸载。[卸载实现](tool/baocode.iss) · [覆盖安装证据](.tmp/windows-uninstall-fix/results/uninstall-overlay.log)
 - 2026-11-29 02:27 完成候选提交 `c1acadb` 的 [Windows 安装包构建](https://github.com/king1033/Nexus/actions/runs/46172174761)。同次运行的 Windows x64 EXE 和七种 SSH 服务端已下载并校验，可进入实机验收。
 - 2026-11-29 01:30 创建私有 GitHub 仓库并推送首次提交。确认仓库可见性为私有，远端 `main` 指向本地候选提交 `c1acadb`。
@@ -28,12 +26,12 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 - 2026-11-28 12:45 按授权删除旧的本地 Git 元数据并独立初始化 `main`。保留源码、安装包和验收证据；未暂存、提交或配置远端。原 BaoCode 源码基线保留为来源记录，不再作为 Git 共同祖先。
 - 2026-11-28 12:36 清理 17 处历史验收 Emoji 缓存、根目录 Flutter 诊断日志和两份无工作流调用的旧 PR 门禁脚本。四份旧沙盒配置及验证脚本改用同一套只读 Chrome／Node 运行时，移除逐文件哈希一致的重复副本，合计清理约 1.31 GiB。保留双语更新记录、历史验收证据和候选安装包。
 - 2026-11-28 11:46 实测当时的 Nexus 2.0.9 本地候选包，覆盖离线 Windows Sandbox 首次安装、开始菜单启动、默认数据目录、编辑保存与重开、系统协议、Chrome 扩展握手，以及 Nexus 会话驱动的浏览器工具调用。
-- 2026-11-28 02:21 移除根目录下旧 Linux、macOS 桌面插件注册产物，以及两个无调用方的旧 CI Action。Windows 客户端与跨平台 SSH 服务端的构建入口保持不变。
-- 2026-11-28 01:57 完成 Nexus 独立的 Windows 安装、数据、启动和扩展身份，不迁移旧版。用同一套「N + 连接节点」图形更新应用、Windows 可执行文件与安装器、浏览器扩展；保留 BaoCode 上游参考素材。安装器明确列出打包入口，且不修改 PATH；`nexus.cmd` 由设置安装。[生成脚本](tool/make_nexus_icons.py)
-- 2026-11-28 00:05 完成本地 Windows Release 启动参数验收，修正独立窗口的 ReasonCode 标题。旧冒烟只检查窗口恢复文件，漏掉了默认主窗口模式的 IDE 工程状态。
 
 ## 最近验证
 
+- 2026-11-29 09:51 在联网 Windows Sandbox 中使用候选包 `46200876994` 和独立测试密钥连接本机 WSL 中的临时 OpenSSH 服务。Nexus 状态栏显示已连接，IDE 文件树列出 `ssh-check.txt`，编辑器正文与远端预置内容一致。首次引导安装的服务端版本为 `2.0.9.42-3eb0936160a4`，SHA-256 与同次 CI 的 Linux x64 二进制一致。实际连接范围为 Linux x64。[校验数据](.tmp/ci-ssh-46200876994/verification.json) · [编辑器截图](.tmp/ci-ssh-46200876994/exchange/remote-file-read.png)
+- 2026-11-29 08:48 使用 [CI 运行 46200876994](https://github.com/king1033/Nexus/actions/runs/46200876994) 的安装包，在离线 Windows Sandbox 实测当前用户干净安装、开始菜单启动、命令面板安装 `nexus.cmd`、CLI 和 `nexus://` 行列定位及卸载。旧 CI 包启用命令后，同版本覆盖及卸载通过。10 个边界用例通过，覆盖脚本归属、符号链接和异常 `PATH`，核对无关条目、注册表值类型和机器 `PATH`。两款应用数据保留，BaoCode 冷启动和协议定位通过。Edge 自动化首次超时，改用新建的隔离配置后验证 BaoCode 原生握手及页面读取通过。安装目录内七种 SSH 服务端及清单均与同次产物匹配。[卸载核对](.tmp/ci-uninstall-46200876994/results/uninstall-checks.json) · [覆盖及边界回归](.tmp/ci-uninstall-46200876994/results/regression.log) · [BaoCode 握手](.tmp/ci-uninstall-46200876994/results/coexist-browser-after-clean-profile.json) · [SSH 文件校验](.tmp/ci-uninstall-46200876994/results/installed-ssh.json)
+- 2026-11-29 07:52 核对 CI 运行 `46200876994` 成功且使用完整提交 `d504b915c82d045ca3cffff591718f80d7e4064e`。下载同次运行的安装包和 SSH 产物，EXE 的 SHA-256 为 `c97ed156adbb9e4c14560b7d86d301907567e5d1a2021016547cbca7c902dc0f`。七种服务端均通过清单、压缩包大小、SHA-256 和解压比对，版本为 `2.0.9.42-3eb0936160a4`。同一提交在本地运行 Windows checks 的静态分析和六个定向测试套件，92 项通过、6 项跳过。[产物校验记录](.tmp/github-ci-candidate/run-46200876994/verification.json) · [静态分析](.tmp/github-ci-candidate/uninstall-fix/analyze.log) · [定向测试](.tmp/github-ci-candidate/uninstall-fix/tests.log)
 - 2026-11-29 04:34 用隔离 Release 和同次 CI 的七种 SSH 服务端编译本地 x64 修复包，核对 1,600 个打包输入及 EXE SHA-256 `dbb719e2978f5ccec2bd0448160ed70a25d66094469b4371e637a58948064878`。离线 Windows Sandbox 实测新包干净安装、UI 启用命令及 CLI 定位，再卸载通过；原 CI 包经命令面板启用后，同版本覆盖安装并卸载通过。10 个边界用例通过，覆盖其他安装、未启用、符号链接、空或缺失 `PATH`、不支持或格式异常的 `PATH`；核对其余条目、原值类型及机器 `PATH` 保留。BaoCode 冷启动、协议定位和浏览器握手复验通过；两款应用的数据标记及 BaoCode 入口保留。Windows 产品标识测试 2 项通过。[候选校验](.tmp/windows-uninstall-fix/installers/final/candidate.json) · [卸载核对](.tmp/windows-uninstall-fix/results/uninstall-checks.json) · [覆盖安装与边界回归](.tmp/windows-uninstall-fix/results/regression.log) · [BaoCode 握手](.tmp/windows-uninstall-fix/results/coexist-browser-after-retry.json)
 - 2026-11-29 03:02 在禁网 Windows Sandbox 验收 [CI 运行 46172174761](https://github.com/king1033/Nexus/actions/runs/46172174761) 的 Nexus 2.0.9 x64 EXE。当前用户干净安装、开始菜单启动、默认数据目录、命令面板安装 `nexus.cmd`、行列定位、单文件冷启动和无效路径恢复、独立窗口 `-n`／`-r`、编辑落盘与重开通过。重复启动的验收脚本曾报非全新状态；先启动的实例独立完成安装并通过核验。七种已安装 SSH 服务端与同次 CI 产物匹配，未连接 SSH 主机。真实 Edge 的共享条件、撤销与恢复通过；Nexus 实际对话经环回测试模型列出共享页、读取其正文并拒绝未共享页，未调用真实模型供应商。[安装与 SSH](.tmp/windows-ci-acceptance/results/browser-staged.log) · [共享边界](.tmp/windows-ci-acceptance/results/boundary-staged-result.json) · [对话](.tmp/windows-ci-acceptance/results/chat-result.png)
 - 2026-11-29 03:02 同一 CI 包与官方 BaoCode 2.0.9 在沙盒并存。双向 URI 均到达正确实例并打开文件至第 3 行第 5 列；BaoCode 首次未自动置前，复测通过，Nexus 卸载后也观察到未自动置前但文件已定位。同一 Edge 中两款扩展各自握手并拒绝访问对方的测试页。Nexus 卸载器返回 0，应用、快捷方式、右键菜单、协议及原生宿主注册均移除，但 `nexus.cmd` 和用户 `PATH` 仍残留，卸载验收未通过。两款应用数据标记保留，BaoCode 的安装文件和注册入口未改变，冷启动、URI 定位及浏览器握手复验通过。[协议和阶段日志](.tmp/windows-ci-acceptance/results/coexist.log) · [双扩展](.tmp/windows-ci-acceptance/results/coexist-browser-dual.json) · [卸载核对](.tmp/windows-ci-acceptance/results/uninstall-checks.json) · [卸载后握手](.tmp/windows-ci-acceptance/results/coexist-browser-after.json)
@@ -51,6 +49,3 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 - 2026-11-28 21:20 Windows 首轮全量分 19 批覆盖 581 个可运行套件，28 个套件因宿主约束排除。源码清单前后一致，8,030 项通过、72 项跳过、6 个错误终态，涉及语言模式、SVG 图标和 Antigravity 用量记录。静态分析无问题，Windows 定向检查 92 项通过、6 项跳过。独立复现了 SVG 图标测试的栈溢出，改用异步读取随包资源后，连同语言模式、Antigravity 和用量代理，4 个套件共 26 项通过。[全量证据](.tmp/windows-regression/approved-full) · [静态分析](.tmp/windows-regression/approved-final-analyze.log) · [Windows 定向检查](.tmp/windows-regression/approved-windows-checks.jsonl) · [修复复验](.tmp/windows-regression/three-fixes.jsonl)
 - 2026-11-28 20:47 Windows 定向复跑中，旁支会话 9 项和嵌套仓库 4 项通过。聊天查找栏仅在显示时挂载其浮层，旁支切换及返回通过桌面语义树检查。[定向回归](.tmp/windows-regression/approved-overlay.jsonl)
 - 2026-11-28 20:44 Windows 定向复验中，输入框、源码管理仓库切换及 CLI 发现相关的 4 个套件通过 230 项、跳过 8 项。侧栏归档、工作区路径和终端文件链接等 5 个套件通过 107 项。手机连接、模型选择、通知、搜索、设置和模型代理的相关用例已复验。长会话跨轮复制用例在本机的定向诊断中从约 8 秒降到约 0.8 秒，复制内容的完整性断言通过。触控板和滚动条用例通过。旁支会话切换的独立复跑仍触发语义树节点漏提交，待定位。[输入框与内核](.tmp/windows-regression/approved-first.jsonl) · [路径](.tmp/windows-regression/approved-paths.jsonl) · [复制与界面](.tmp/windows-regression/approved-chat-retry.jsonl) · [旁支会话](.tmp/windows-regression/approved-aside-node.jsonl)
-- 2026-11-28 17:21 使用固定时钟与倒序编号复现便签合并乱序。修复后，Windows 便签存储和落盘测试共 22 项通过，覆盖附件重定位、重载后编号指向和并发保存。[复现日志](.tmp/windows-regression/stash-merge-before.log) · [回归日志](.tmp/windows-regression/stash-merge-after.log)
-- 2026-11-28 16:45 在 Windows 定向运行便签落盘、代理探测及网络设置测试，33 项通过。覆盖 150 轮双实例并发保存、持续拒绝时保留原文件和清理临时文件、真实环回端口拒连和中文系统错误。`flutter analyze --no-pub --fatal-infos` 无问题。含便签存储的组合测试 45 项通过、1 项失败，唯一失败是本轮未改的同时间戳合并排序；未重跑全量测试或重建安装包。[定向测试](.tmp/windows-save-proxy-fix.Jpd8fS/targeted.log) · [静态分析](.tmp/windows-save-proxy-fix.Jpd8fS/analyze.log) · [组合测试](.tmp/windows-save-proxy-fix.Jpd8fS/after.log)
-- 2026-11-28 16:31 在 Windows 上分批复跑上轮 81 个具名失败套件，1,067 项通过、10 项跳过、220 项失败；上轮 227 个具名失败中有 219 个复现。独立探针确认代理拒绝连接错误码为 `1225`，便签同目标并发替换 150 轮中失败 12 次，最终文件内容均完整。确认部分路径、CRLF、品牌和扩展分发断言与当前行为不一致。未修改应用或测试源码，未重跑全部 609 个根测试文件。[复跑清单](.tmp/windows-test-triage.qF5OYr/rerun-suite-results.tsv) · [排查报告](.tmp/windows-test-triage.qF5OYr/findings.md)
