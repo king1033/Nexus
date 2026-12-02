@@ -1,5 +1,5 @@
-# Redirects for Cloudflare Pages
-# (https://developers.cloudflare.com/pages/configuration/redirects/).
+# Redirects for Nexus's site, previewed locally until it has a domain.
+# baocode.dev stays BaoCode's site: no Nexus redirects on that host.
 
 # Releases are served from R2 at dl.baocode.dev. Builds made before the move
 # look for their updates and remote servers at baocode.dev/releases/.

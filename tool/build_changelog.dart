@@ -1,6 +1,6 @@
 // Writes the site's changelog from the release notes: site/changelog.html
-// (English, baocode.dev/changelog) and site/zh/changelog.html (Chinese,
-// baocode.dev/zh/changelog). Every version with notes in
+// (English, /changelog) and site/zh/changelog.html (Chinese,
+// /zh/changelog). Every version with notes in
 // release-notes/<x.y.z>.<en|zh>.md, newest first, each at #v<x.y.z>, which
 // the app's update notification links to (UpdateController.changelogUrl).
 // A version without notes in a language shows its English ones there, as
@@ -146,8 +146,8 @@ String _html(_Page page, List<(AppVersion, String?)> releases) {
 <link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="/style.css">
 <script src="/head.js"></script>
-<link rel="alternate" hreflang="en" href="https://baocode.dev${_Page.en.url}">
-<link rel="alternate" hreflang="zh" href="https://baocode.dev${_Page.zh.url}">
+<link rel="alternate" hreflang="en" href="${_Page.en.url}">
+<link rel="alternate" hreflang="zh" href="${_Page.zh.url}">
 </head>
 <body>
 <!-- Made by tool/build_changelog.dart from release-notes/: edit those, not this. -->
