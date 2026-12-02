@@ -1,81 +1,35 @@
-"""Regenerate Nexus's in-app, Windows and Chromium icons (requires Pillow).
+"""Generate Nexus platform icons from the brand kit (requires Pillow)."""
 
-Run `python tool/make_nexus_icons.py` after changing the mark or palette.
-BaoCode's upstream web and store assets are not generated here.
-"""
-
+import argparse
 import os
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from make_dev_icons import windows as write_dev_icon
 
 ROOT = Path(__file__).resolve().parents[1]
-BRANDING = ROOT / 'assets/branding'
+BRAND = ROOT / 'docs/branding'
 WINDOWS = ROOT / 'windows/runner/resources'
 EXTENSION = ROOT / 'browser_extension/icons'
 
-# The N's diagonal connects two terminals through a central hub.
-GRID = 48
-ROUTE = ((10, 39), (10, 9), (38, 39), (38, 9))
-STROKE = 6
-NODES = ((10, 9, 5), (24, 24, 5.5), (38, 39, 5))
-TILE = '#2B3FB4'
+
+def brand_frames(sizes):
+    with Image.open(BRAND / 'nexus-icon.png') as image:
+        master = image.convert('RGBA')
+    frames = []
+    for size in sizes:
+        if size in (16, 24, 32):
+            with Image.open(BRAND / f'nexus-icon-{size}.png') as image:
+                frames.append(image.convert('RGBA'))
+        else:
+            frames.append(master.resize((size, size), Image.Resampling.LANCZOS))
+    return frames
 
 
-def write_mark():
-    route = ' '.join(f'{x},{y}' for x, y in ROUTE)
-    svg = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {GRID} {GRID}">',
-        f'  <polyline points="{route}" fill="none" stroke="black"',
-        f'      stroke-width="{STROKE}" stroke-linecap="round" stroke-linejoin="round"/>',
-        *(f'  <circle cx="{x}" cy="{y}" r="{r}"/>' for x, y, r in NODES),
-        '</svg>',
-    ]
-    (BRANDING / 'logo.svg').write_text('\n'.join(svg) + '\n', encoding='utf-8', newline='\n')
-
-
-def icon(size, tile_fraction):
-    # Keep the same mark at every size, with room for the platform's margins.
-    scale = 8
-    canvas = size * scale
-    im = Image.new('RGBA', (canvas, canvas))
-    draw = ImageDraw.Draw(im)
-    tile = round(canvas * tile_fraction)
-    inset = (canvas - tile) // 2
-    draw.rounded_rectangle(
-        (inset, inset, inset + tile - 1, inset + tile - 1),
-        radius=round(tile * .23),
-        fill=TILE,
-    )
-
-    unit = tile * .77 / GRID
-    center = canvas / 2
-
-    def point(x, y):
-        return tuple(round(center + (v - GRID / 2) * unit) for v in (x, y))
-
-    def dot(x, y, r):
-        draw.ellipse((*point(x - r, y - r), *point(x + r, y + r)), fill='white')
-
-    draw.line([point(x, y) for x, y in ROUTE], fill='white', width=round(STROKE * unit))
-    for x, y in ROUTE:
-        dot(x, y, STROKE / 2)
-    for node in NODES:
-        dot(*node)
-    return im.resize((size, size), Image.Resampling.LANCZOS)
-
-
-def main():
-    write_mark()
-    icon(128, .875).save(BRANDING / 'app_icon.png', optimize=True)
-    for size in (16, 32, 48, 128):
-        tile_fraction = .75 if size == 128 else 1
-        icon(size, tile_fraction).save(EXTENSION / f'icon-{size}.png', optimize=True)
-
+def write_windows_icons():
     sizes = (16, 24, 32, 48, 64, 128, 256)
-    frames = [icon(size, .9375) for size in sizes]
+    frames = brand_frames(sizes)
     frames[-1].save(
         WINDOWS / 'app_icon.ico',
         sizes=[(size, size) for size in sizes],
@@ -83,6 +37,44 @@ def main():
     )
     os.chdir(ROOT)  # The upstream Windows badge helper uses repository paths.
     write_dev_icon()
+
+
+def write_web_icons():
+    web = ROOT / 'web'
+    favicon, demo, icon_192, icon_512 = brand_frames((32, 128, 192, 512))
+    favicon.save(web / 'favicon.png', optimize=True)
+    icon_192.save(ROOT / 'site/icon.png', optimize=True)
+    for size, icon in [(192, icon_192), (512, icon_512)]:
+        icon.save(web / f'icons/Icon-{size}.png', optimize=True)
+        # Keep the artwork inside the circular safe zone of a maskable icon.
+        edge = round(size * .55)
+        offset = (size - edge) // 2
+        maskable = Image.new('RGBA', (size, size), '#0A1915')
+        maskable.alpha_composite(
+            icon.resize((edge, edge), Image.Resampling.LANCZOS), (offset, offset)
+        )
+        maskable.convert('RGB').save(web / f'icons/Icon-maskable-{size}.png', optimize=True)
+
+    site_assets = ROOT / 'site/assets'
+    (site_assets / 'logo.svg').write_bytes((BRAND / 'nexus-icon.svg').read_bytes())
+    demo.save(site_assets / 'app_icon.png', optimize=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    platform = parser.add_mutually_exclusive_group()
+    platform.add_argument('--windows-only', action='store_true')
+    platform.add_argument('--extension-only', action='store_true')
+    platform.add_argument('--web-only', action='store_true')
+    args = parser.parse_args()
+    if not (args.extension_only or args.web_only):
+        write_windows_icons()
+    if not (args.windows_only or args.web_only):
+        sizes = (16, 32, 48, 128)
+        for size, frame in zip(sizes, brand_frames(sizes)):
+            frame.save(EXTENSION / f'icon-{size}.png', optimize=True)
+    if not (args.windows_only or args.extension_only):
+        write_web_icons()
 
 
 if __name__ == '__main__':
