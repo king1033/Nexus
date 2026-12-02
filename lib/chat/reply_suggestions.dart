@@ -76,13 +76,23 @@ abstract final class ReplySuggestions {
     _ => const [],
   };
 
-  /// [text] without the suggestions at its end, and without one still
-  /// being written there (streaming): what the agent said. Only at the
-  /// end: one spoken of in the middle of the text, or in code, stays.
-  static String strip(String text) => switch (_tailAt(text)) {
-    final at? => text.substring(0, at),
-    null => text,
-  };
+  /// Removes standalone suggestion markup from prose, including a marker
+  /// still being written at the end. Inline examples and code stay visible.
+  static String strip(String text) {
+    if (!_mightHaveTail(text)) return text;
+    final at = _tailAt(text);
+    final body = at == null ? text : text.substring(0, at).trimRight();
+    final display = StringBuffer();
+    var start = 0;
+    for (final (from, to) in _fencedCode(body)) {
+      display
+        ..write(body.substring(start, from).replaceAll(_standalone, ''))
+        ..write(body.substring(from, to));
+      start = to;
+    }
+    display.write(body.substring(start).replaceAll(_standalone, ''));
+    return display.toString();
+  }
 
   /// The suggestions at the end of [text], each whole; at most [max], none
   /// too long. Accepts both `[next-button:…]` and legacy
@@ -126,16 +136,46 @@ abstract final class ReplySuggestions {
   /// Whole ones (button or legacy XML); then perhaps one under way, its end
   /// not yet whole (not one in code, e.g. `` `[next-button:…]` `` or
   /// `` `<tag>` ``); or the start of its marker/tag.
+  static const _between =
+      r'(?:[ \t]*\r?\n(?:[ \t]*\r?\n)* {0,3}(?![ \t])|[ \t]*)';
   static final _tail = RegExp(
-    '(?:\\s*$_marker$_complete)*'
+    '(?<=^|\\n) {0,3}(?![ \\t])'
+    '(?:$_marker$_complete(?:$_between$_marker$_complete)*)?'
     '(?:'
-    '\\s*$_marker(?<!`)\\[$buttonTag[:：][^\\]\\r\\n]*'
-    '|\\s*(?<=^|\\s)$_marker(\\[[a-z-]*)'
-    '|\\s*$_marker<$tag>(?:[^<`][^<]*)?(?:</?[a-z_]*)?'
-    '|\\s*(<[a-z_]*)'
-    '|\\s*'
-    ')\$',
+    '$_between$_marker\\[$buttonTag[:：][^\\]\\r\\n]*'
+    '|$_between(?<=^|\\s)$_marker(\\[[a-z-]*)'
+    '|$_between$_marker<$tag>(?:[^<`][^<]*)?(?:</?[a-z_]*)?'
+    '|$_between(<[a-z_]*)'
+    ')?[ \\t\\r\\n]*\$',
   );
+
+  static final _standalone = RegExp(
+    '^ {0,3}$_marker$_complete(?:[ \\t]*$_marker$_complete)*[ \\t]*\\r?(?:\\n|\$)',
+    multiLine: true,
+  );
+
+  static final _fenceLine = RegExp(
+    r'^ {0,3}(`{3,}|~{3,})([^\r\n]*)\r?(?:\n|$)',
+    multiLine: true,
+  );
+
+  /// Fence ranges, including unclosed ones while the reply is streaming.
+  static Iterable<(int, int)> _fencedCode(String text) sync* {
+    RegExpMatch? opening;
+    for (final line in _fenceLine.allMatches(text)) {
+      final marker = line[1]!;
+      final rest = line[2]!;
+      if (opening == null) {
+        if (marker[0] == '~' || !rest.contains('`')) opening = line;
+      } else if (marker[0] == opening[1]![0] &&
+          marker.length >= opening[1]!.length &&
+          rest.trim().isEmpty) {
+        yield (opening.start, line.end);
+        opening = null;
+      }
+    }
+    if (opening != null) yield (opening.start, text.length);
+  }
 
   static bool _mightHaveTail(String text) {
     final lb = text.lastIndexOf('[');
@@ -157,13 +197,19 @@ abstract final class ReplySuggestions {
   static int? _tailAt(String text) {
     // Cheap first: neither format's opener, nor the start of one at the end.
     if (!_mightHaveTail(text)) return null;
-    final match = _tail.firstMatch(text);
+    var proseStart = 0;
+    for (final (_, end) in _fencedCode(text)) {
+      proseStart = end;
+    }
+    final match = _tail.allMatches(text, proseStart).firstOrNull;
     if (match == null || match.start == match.end) return null;
-    // A bracket/tag start at the end that is not theirs: none.
-    if (match[1] case final start? when !_buttonOpen.startsWith(start)) {
+    // A bracket/tag start that is not theirs, or has been left behind.
+    if (match[1] case final start?
+        when !_buttonOpen.startsWith(start) || !text.endsWith(start)) {
       return null;
     }
-    if (match[2] case final start? when !_open.startsWith(start)) {
+    if (match[2] case final start?
+        when !_open.startsWith(start) || !text.endsWith(start)) {
       return null;
     }
     final at = match.start;

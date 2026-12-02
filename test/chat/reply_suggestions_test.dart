@@ -18,6 +18,34 @@ String _said(String text) => '<$_t>$text</$_t>';
 String _btn(String text) => '[$_b:$text]';
 
 void main() {
+  test('cleans standalone body tags without offering them as buttons', () {
+    final body =
+        '开始\r\n- ${_btn('旧按钮')} ${_btn('再试')}  \r\n'
+        '${_said('旧选项\r\n另一项')}\r\n结论';
+    expect(ReplySuggestions.strip(body), '开始\r\n结论');
+    expect(ReplySuggestions.of(body), isEmpty);
+    final withTail = '$body\r\n[$_b：查看]';
+    expect(ReplySuggestions.strip(withTail), '开始\r\n结论');
+    expect(ReplySuggestions.of(withTail), ['查看']);
+  });
+
+  test('keeps code, indented examples and inline markers at the end', () {
+    final token = _btn('示例');
+    for (final raw in [
+      '示例 $token',
+      '示例\n    $token',
+      '示例\n```text\n$token',
+      '示例\n~~~~text\n~~~\n$token',
+      '示例\r\n```text\r\n$token\r\n```\r\n结论',
+    ]) {
+      expect(ReplySuggestions.strip(raw), raw);
+      expect(ReplySuggestions.of(raw), isEmpty);
+    }
+    final closed = '```text\n$token\n```';
+    expect(ReplySuggestions.strip('$closed\n$token'), closed);
+    expect(ReplySuggestions.of('$closed\n$token'), ['示例']);
+  });
+
   group('in the text (next-button)', () {
     test('space-separated buttons on the last line are extracted', () {
       final raw = '改好了，测试都过了。\n\n${_btn('帮我看看xxx')} ${_btn('创建一个xxx')}\n';
@@ -167,7 +195,7 @@ void main() {
       ]);
     });
 
-    test('one written as something else leaves all as text', () {
+    test('other markup stays visible beside a standalone legacy tag', () {
       final raw = [
         '好了',
         _said('帮我启动开发服务器'),
@@ -175,7 +203,10 @@ void main() {
             '</｜DSML｜parameter>',
         '</｜DSML｜invoke>',
       ].join('\n');
-      expect(ReplySuggestions.strip(raw), raw);
+      expect(
+        ReplySuggestions.strip(raw),
+        raw.replaceFirst('${_said('帮我启动开发服务器')}\n', ''),
+      );
       expect(ReplySuggestions.of(raw), isEmpty);
     });
 
@@ -283,19 +314,42 @@ void main() {
       ];
     }
 
-    void turn(FakeCli cli, String text) => cli
-      ..push({
-        'type': 'assistant',
-        'parent_tool_use_id': null,
-        'message': {
-          'id': 'msg-${text.hashCode}',
-          'role': 'assistant',
-          'content': [
-            {'type': 'text', 'text': text},
-          ],
-        },
-      })
-      ..push({'type': 'result', 'subtype': 'success', 'is_error': false});
+    void assistant(FakeCli cli, String text) => cli.push({
+      'type': 'assistant',
+      'parent_tool_use_id': null,
+      'message': {
+        'id': 'msg-${text.hashCode}',
+        'role': 'assistant',
+        'content': [
+          {'type': 'text', 'text': text},
+        ],
+      },
+    });
+
+    void turn(FakeCli cli, String text) {
+      assistant(cli, text);
+      cli.push({'type': 'result', 'subtype': 'success', 'is_error': false});
+    }
+
+    test(
+      'only the last assistant text can offer buttons after the turn',
+      () async {
+        final cli = FakeCli();
+        final (:session, launches: _) = start(cli);
+        session.send(const ComposerMessage(text: 'hi'));
+        await pumpEventQueue();
+        assistant(cli, 'First thought\n${_btn('Old button')}');
+        await pumpEventQueue();
+        expect(session.isStreaming, isTrue);
+        expect(session.replySuggestions, isEmpty);
+        turn(cli, 'Final note\n${_btn('Body marker')}\nDone.');
+        await pumpEventQueue();
+        expect(session.isStreaming, isFalse);
+        expect(session.replySuggestions, isEmpty);
+        final last = session.itemAt(session.itemCount - 1) as AssistantTextItem;
+        expect(last.text, 'Final note\nDone.');
+      },
+    );
 
     test('Claude Code is never started to suggest prompts itself', () async {
       final cli = FakeCli();
