@@ -1,10 +1,13 @@
 # The showcase
 
-The website's pictures and short videos of BaoCode, made by the app
-itself: no one takes them by hand, and nothing in them is anyone's real
-data. `run.dart` sets up a made-up developer's machine, builds the
-showcase app, plays its scenes and turns what they took into the files
-in `site/shots/<lang>/`.
+The showcase generates BaoCode screenshots and short videos using scripted
+scenes and demo data. `run.dart` sets up a demo environment, builds the
+showcase app, runs the scenes, and converts their captures. With `--publish`,
+it copies the converted files into `site/shots/<lang>/`.
+
+The top-level PNG and WebP files in [`site/shots/`](../../site/shots/) are
+historical BaoCode assets. The Nexus homepage uses a Windows Sandbox capture
+listed in the [Nexus website guide](../../site/README.md#双语编辑入口).
 
 ```sh
 dart run tool/showcase/run.dart                 # all scenes, en and zh

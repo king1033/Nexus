@@ -19,12 +19,11 @@
         [".cap-card", 3, 90],
         [".mobile-item", 5, 70],
         [".phil-card", 2, 110],
-        [".dl-os", 4, 70]
       ];
       stagger.forEach(([sel, perRow, step]) => {
         document.querySelectorAll(sel).forEach((el, i) => el.style.setProperty("--d", `${(i % perRow) * step}ms`));
       });
-      const targets = document.querySelectorAll(".sec-head, .sec-head-only, .cap-card, .mobile-item, .phil-card, .dl-os");
+      const targets = document.querySelectorAll(".sec-head, .sec-head-only, .cap-card, .mobile-item, .phil-card");
       if (!("IntersectionObserver" in window)) { targets.forEach(show); return; }
       const io = new IntersectionObserver((entries) => {
         entries.forEach((e) => {

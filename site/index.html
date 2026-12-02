@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BaoCode — The Open-Source Control Plane for Claude Code, More Than an Interface</title>
   <meta name="description" content="The open-source control plane for Claude Code: a native 360 FPS interface, Claude Code on any of your machines, control from your phone, your real browser, any model, and usage insights." />
-  <link rel="alternate" hreflang="en" href="https://baocode.dev/" />
-  <link rel="alternate" hreflang="zh" href="https://baocode.dev/zh/" />
+  <link rel="alternate" hreflang="en" href="/" />
+  <link rel="alternate" hreflang="zh" href="/zh/" />
   <link rel="icon" href="/icon.png" />
   <script src="/head.js"></script>
   <link rel="stylesheet" href="/flutter-window.css?v=1125l" />
   <script src="/home/ab09708ff0.js" defer></script>
   <script src="/assets/vendor/iconify-icon.min.js" defer></script>
-  <link rel="stylesheet" href="/home/80b8d7a642.css" />
+  <link rel="stylesheet" href="/home/a47a84271f.css" />
   <script src="/home/dc40fe04a6.js"></script>
   <script src="/home/3c996761b9.js"></script>
 </head>
@@ -21,7 +21,7 @@
     <div class="wrap hdr-in">
       <div class="hdr-left">
         <a class="brand" href="/">
-          <svg class="brand-mark" viewBox="0 0 56 42" fill="none" aria-hidden="true"><path d="M49 42H7V35H49V42ZM7 35H0V14H7V35ZM56 35H49V14H56V35ZM22 28H14V21H22V28ZM43 28H35V21H43V28ZM14 14H7V7H14V14ZM49 14H42V7H49V14ZM42 7H14V0H42V7Z" fill="currentColor"/></svg>
+          <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><image href="/assets/logo.svg" width="64" height="64"/></svg>
           <span>BAOCODE</span>
         </a>
       </div>
@@ -65,15 +65,14 @@
         <p class="hero-sub" data-i18n="heroSub" data-channel-subtitle>Beyond a detail-rich 360 FPS interface: Claude Code on your other machines, control from your phone, deep Windows tuning, 10× faster browser control, a full code editor, any custom API, usage insights, conversation orchestration and Bots.</p>
 
         <div class="dl-hero-wrap">
-          <a class="dl-hero-btn" id="heroDlBtn" href="/dl/macos-arm64">
-            <iconify-icon id="heroDlIcon" icon="simple-icons:apple" width="24" height="24"></iconify-icon>
+          <a class="dl-hero-btn" id="heroDlBtn" href="/download">
+            <iconify-icon icon="simple-icons:windows11" width="24" height="24" aria-hidden="true"></iconify-icon>
             <div class="dl-text">
-              <strong id="heroDlTitle" data-i18n="heroDlTitle">Download BaoCode</strong>
-              <span id="heroDlSub">macOS · Apple Silicon (.dmg)</span>
+              <strong data-i18n="heroDlTitle">View Windows installation guide</strong>
+              <span>Nexus · Windows x64 (.exe)</span>
             </div>
           </a>
-          <a class="dl-all-link" href="/download" data-i18n="heroAllDl">View all platforms</a>
-          <p class="hero-meta"><span data-version>Version 2.0.9</span><span data-i18n="heroFree">Free and open source</span><span data-updated>Updated 26 November 2026</span></p>
+          <p class="hero-meta" data-i18n="dlAccess">Downloading a private release requires access to the GitHub repository.</p>
         </div>
         </div>
         </div>
@@ -253,16 +252,6 @@
             <h2 class="sec-h2" data-i18n="mobH2">Lossless Mobile Companion</h2>
             <p class="sec-sub" data-i18n="mobSub">The exact same live sessions, 400K context breakdowns, model quotas, and SSH remote codebases mirrored natively to iOS and Android.</p>
           </div>
-          <div class="mobile-actions">
-            <a class="pill-outline" href="/dl/ios">
-              <iconify-icon icon="simple-icons:apple" width="14" height="14"></iconify-icon>
-              iOS TestFlight
-            </a>
-            <a class="pill-outline" href="/dl/android">
-              <iconify-icon icon="simple-icons:android" width="14" height="14"></iconify-icon>
-              Android APK
-            </a>
-          </div>
         </div>
 
         <div class="mobile-strip" id="mobileStrip">
@@ -313,76 +302,11 @@
     <section class="sec" id="download">
       <div class="wrap">
         <div class="sec-head-only">
-          <h2 class="sec-h2" data-i18n="dlH2">All Downloads</h2>
-          <p class="sec-sub" data-i18n="dlSub">Every desktop, mobile, and browser package is served from unified latest-release endpoints.</p>
+          <h2 class="sec-h2" data-i18n="dlH2">Download Nexus</h2>
+          <p class="sec-sub" data-i18n="dlSub">The Windows x64 installer is distributed through private GitHub releases.</p>
         </div>
 
-        <div class="dl-matrix">
-          <div class="dl-os">
-            <h3><iconify-icon icon="simple-icons:apple" width="16" height="16"></iconify-icon> macOS <small class="dl-ver" data-version>Version 2.0.9</small></h3>
-            <div class="dl-list">
-              <a class="dl-row" data-file="macos-arm64" href="/dl/macos-arm64">
-                <span>Apple Silicon <span class="fmt">.dmg</span></span>
-                <span class="arch">arm64</span>
-              </a>
-              <a class="dl-row" data-file="macos-x64" href="/dl/macos-x64">
-                <span>Intel <span class="fmt">.dmg</span></span>
-                <span class="arch">x64</span>
-              </a>
-            </div>
-          </div>
-
-          <div class="dl-os">
-            <h3><iconify-icon icon="simple-icons:windows11" width="15" height="15"></iconify-icon> Windows <small class="dl-ver" data-version>Version 2.0.9</small></h3>
-            <div class="dl-list">
-              <a class="dl-row" data-file="windows" href="/dl/windows">
-                <span>Windows 10 / 11 <span class="fmt">.exe</span></span>
-                <span class="arch">x64</span>
-              </a>
-              <a class="dl-row" data-file="windows-arm64" href="/dl/windows-arm64">
-                <span>Windows ARM <span class="fmt">.exe</span></span>
-                <span class="arch">arm64</span>
-              </a>
-            </div>
-          </div>
-
-          <div class="dl-os">
-            <h3><iconify-icon icon="simple-icons:linux" width="16" height="16"></iconify-icon> Linux <small class="dl-ver" data-version>Version 2.0.9</small></h3>
-            <div class="dl-list">
-              <a class="dl-row" data-file="linux-x64" href="/dl/linux-x64">
-                <span>Linux x64 <span class="fmt">.deb</span></span>
-                <span class="arch">x64</span>
-              </a>
-              <a class="dl-row" data-file="linux-arm64" href="/dl/linux-arm64">
-                <span>Linux arm64 <span class="fmt">.deb</span></span>
-                <span class="arch">arm64</span>
-              </a>
-            </div>
-          </div>
-
-          <div class="dl-os">
-            <h3><iconify-icon icon="lucide:smartphone" width="16" height="16"></iconify-icon> <span data-i18n="dlMob">Mobile &amp; Extension</span></h3>
-            <div class="dl-list">
-              <a class="dl-row" href="/dl/ios">
-                <span>iOS <span class="fmt">TestFlight</span></span>
-                <span class="arch" data-mobile-version>Version 0.1.8</span>
-              </a>
-              <a class="dl-row" data-file="androidArm64" href="/dl/android">
-                <span>Android <span class="fmt">.apk</span></span>
-                <span class="arch" data-mobile-version>Version 0.1.8</span>
-              </a>
-              <a class="dl-row" data-file="android" href="/dl/android-universal">
-                <span>Android <span class="fmt" data-i18n="dlUniversal">Universal</span></span>
-                <span class="arch">armv7 · x64</span>
-              </a>
-              <a class="dl-row" href="/dl/chrome-web-store">
-                <span>Chrome <span class="fmt">Store</span></span>
-                <span class="arch" data-extension-version>Version 0.1.0</span>
-              </a>
-            </div>
-          </div>
-        </div>
-        <p class="dl-more"><a href="/download" data-i18n="dlMore">Install notes, QR codes and checksums</a></p>
+        <p class="dl-more"><a href="/download" data-i18n="dlMore">View Windows installation guide</a></p>
       </div>
     </section>
   </main>
@@ -390,7 +314,7 @@
   <footer>
     <div class="wrap foot-in">
       <a class="brand foot-brand" href="/" aria-label="BaoCode">
-        <svg class="brand-mark" viewBox="0 0 56 42" fill="none" aria-hidden="true"><path d="M49 42H7V35H49V42ZM7 35H0V14H7V35ZM56 35H49V14H56V35ZM22 28H14V21H22V28ZM43 28H35V21H43V28ZM14 14H7V7H14V14ZM49 14H42V7H49V14ZM42 7H14V0H42V7Z" fill="currentColor"/></svg>
+        <svg class="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><image href="/assets/logo.svg" width="64" height="64"/></svg>
         <span>BAOCODE</span>
       </a>
       <p class="foot-note"><span data-i18n="fLicense">GPL-3.0 open source</span></p>
@@ -438,8 +362,8 @@
     </div>
   </dialog>
   <script src="/flutter-window.js?v=1125l"></script>
-  <script src="/home/e113fb4f79.js"></script>
-  <script src="/home/b7b5ab3be8.js"></script>
+  <script src="/home/2b031c860d.js"></script>
+  <script src="/home/3e882774ea.js"></script>
   <script src="/home/f3226c45c9.js"></script>
   <script src="/home/3609219eb7.js"></script>
   <script src="/site.js"></script>

@@ -8,7 +8,10 @@ void main() {
   group('download_qr', () {
     test('the codes in site/ are what the tool makes', () {
       final made = downloadQrSvgs();
-      expect(made.keys, containsAll(['site/qr/android.svg', 'site/qr/ios.svg']));
+      expect(
+        made.keys,
+        containsAll(['site/qr/android.svg', 'site/qr/ios.svg']),
+      );
       for (final MapEntry(key: path, value: svg) in made.entries) {
         expect(
           File(path).readAsStringSync(),
@@ -18,29 +21,36 @@ void main() {
       }
     });
 
-    test('each card on both pages shows the code of its own button', () {
-      // The two go together: a code that leads somewhere but the button
-      // leading elsewhere would be a download page that lies.
-      for (final page in ['site/download.html', 'site/zh/download.html']) {
-        final html = File(page).readAsStringSync();
-        expect(html, contains('data-os="android"'), reason: page);
-        expect(html, contains('data-os="ios"'), reason: page);
-        for (final MapEntry(key: os, value: target) in downloadQrTargets.entries) {
-          if (!html.contains('data-os="$os"')) continue;
-          final card = _cardOf(html, os);
+    test(
+      'Nexus download pages link to its releases and the BaoCode website',
+
+      () {
+        for (final page in ['site/download.html', 'site/zh/download.html']) {
+          final html = File(page).readAsStringSync();
+          expect(html, contains('Windows x64'), reason: page);
           expect(
-            _attribute(card, 'img', 'src'),
-            endsWith('qr/$os.svg'),
-            reason: '$page, the $os card',
+            html,
+            contains('https://github.com/king1033/Nexus/releases'),
+            reason: page,
           );
           expect(
-            _attribute(card, 'a', 'href'),
-            target,
-            reason: '$page, the $os card links elsewhere',
+            html,
+            contains(
+              page.startsWith('site/zh/')
+                  ? 'Nexus 暂不支持'
+                  : 'Nexus does not support',
+            ),
+            reason: page,
           );
+          expect(html, contains('href="https://baocode.dev/"'), reason: page);
+          for (final MapEntry(key: os, value: target)
+              in downloadQrTargets.entries) {
+            expect(html, isNot(contains(target)), reason: page);
+            expect(html, isNot(contains('qr/$os.svg')), reason: page);
+          }
         }
-      }
-    });
+      },
+    );
 
     test('a code is a whole number of modules, quiet margin and all', () {
       // The viewBox is what the page scales; a stray fraction would blur it.
@@ -53,19 +63,4 @@ void main() {
       }
     });
   });
-}
-
-/// The `<section>` of [html] that is the phone app's [os] card.
-String _cardOf(String html, String os) {
-  final start = html.indexOf('data-os="$os"');
-  expect(start, greaterThan(-1), reason: 'no $os card');
-  final section = html.lastIndexOf('<section', start);
-  return html.substring(section, html.indexOf('</section>', start));
-}
-
-/// The first [tag] in [card], by its [attribute].
-String _attribute(String card, String tag, String attribute) {
-  final match = RegExp('<$tag [^>]*$attribute="([^"]*)"').firstMatch(card);
-  expect(match, isNotNull, reason: 'no <$tag $attribute> in the card');
-  return match![1]!;
 }

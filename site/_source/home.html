@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Nexus | Windows Agent 编程工作台</title>
+  <!-- build:head -->
+  <link rel="icon" href="/icon.png" />
+  <script src="/head.js" data-nexus-page></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f8f6;
+      --ink: #142b22;
+      --muted: #4d6459;
+      --accent: #146648;
+      --line: #d4e2da;
+      --surface: #fbfdfc;
+      --glow: #e0f1e8;
+      --button: #123b2b;
+      --button-ink: #f4fff8;
+      --shadow: #163b2926;
+      font-family: Inter, "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #101d18;
+      --ink: #eaf5ee;
+      --muted: #adc4b7;
+      --accent: #87e4b7;
+      --line: #354e43;
+      --surface: #182a22;
+      --glow: #204637;
+      --button: #8ee6b9;
+      --button-ink: #0d3021;
+      --shadow: #0006;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.6; }
+    h1, h2, h3, p, figure { margin: 0; }
+    a { color: inherit; text-underline-offset: .24em; }
+    a:hover { color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+    .wrap { width: min(1160px, calc(100% - 64px)); margin-inline: auto; }
+    .top { border-bottom: 1px solid var(--line); }
+    .bar, .footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .bar { min-height: 72px; }
+    .brand { display: inline-flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 750; text-decoration: none; }
+    .brand img { display: block; }
+    .nav { display: flex; align-items: center; gap: clamp(8px, 2vw, 24px); font-size: 14px; }
+    .nav a { white-space: nowrap; text-decoration: none; }
+    .lang { padding: 7px 0; }
+    .theme {
+      display: grid; place-items: center; flex: none; width: 38px; height: 38px;
+      border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink); cursor: pointer;
+    }
+    .theme:hover { color: var(--accent); }
+    .theme::before { content: ""; width: 17px; height: 17px; background: currentColor; mask: url(/assets/theme-auto.svg) center / contain no-repeat; }
+    :root[data-theme-pick="light"] .theme::before { mask-image: url(/assets/theme-light.svg); }
+    :root[data-theme-pick="dark"] .theme::before { mask-image: url(/assets/theme-dark.svg); }
+    .hero { padding-block: clamp(44px, 8vw, 110px) clamp(42px, 6vw, 78px); background: radial-gradient(ellipse at 83% 33%, var(--glow), transparent 60%); }
+    .hero-inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: center; gap: clamp(32px, 5vw, 72px); }
+    .eyebrow { color: var(--accent); font-size: 14px; font-weight: 750; }
+    h1 { margin-top: 14px; font-size: clamp(2.5rem, 4.6vw, 4rem); line-height: 1.13; letter-spacing: -.035em; text-wrap: balance; }
+    :lang(zh) h1 { letter-spacing: -.045em; text-wrap: wrap; }
+    :lang(zh) h1 span { display: inline-block; }
+    .lead { margin-top: 20px; max-width: 49ch; color: var(--muted); font-size: clamp(1rem, 1.5vw, 1.125rem); }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 22px; margin-top: 26px; }
+    .button { display: inline-flex; align-items: center; padding: 10px 18px; border-radius: 8px; background: var(--button); color: var(--button-ink); font-weight: 700; text-decoration: none; }
+    .button:hover { color: var(--button-ink); text-decoration: underline; }
+    .nav .button { padding: 6px 12px; }
+    .fine { margin-top: 12px; color: var(--muted); font-size: 14px; }
+    .preview { padding: clamp(8px, 1.25vw, 15px); border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 22px 50px -26px var(--shadow); }
+    .preview img { display: block; width: 100%; height: auto; border-radius: 9px; }
+    .preview figcaption { margin: 8px 3px 0; color: var(--muted); font-size: 13px; }
+    .workspace { padding-block: 32px 52px; }
+    h2 { font-size: clamp(1.65rem, 3vw, 2.3rem); line-height: 1.2; letter-spacing: -.02em; text-wrap: balance; }
+    .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 24px 0 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+    .step { padding: clamp(20px, 3vw, 32px); }
+    .step + .step { border-inline-start: 1px solid var(--line); }
+    .step-number { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 14px; border-radius: 50%; background: var(--glow); color: var(--accent); font-weight: 750; }
+    .step h3 { font-size: 1.16rem; line-height: 1.3; }
+    .step p, .browser p { margin-top: 10px; color: var(--muted); }
+    .browser { margin-bottom: 48px; padding-block: 28px 30px; border-block: 1px solid var(--line); }
+    .browser p { max-width: 70ch; }
+    .browser a { display: inline-block; margin-top: 14px; color: var(--accent); font-weight: 700; }
+    .download { padding-bottom: 60px; }
+    .download-panel { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: clamp(22px, 4vw, 42px); border: 1px solid var(--line); border-radius: 16px; background: var(--glow); }
+    .download-panel .button { flex: none; }
+    .footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+    .footer-inner { flex-wrap: wrap; padding-block: 22px; }
+    @media (max-width: 840px) {
+      .hero-inner, .steps { grid-template-columns: 1fr; }
+      .step + .step { border-inline-start: 0; border-top: 1px solid var(--line); }
+      .preview { max-width: 640px; }
+    }
+    @media (max-width: 560px) {
+      .wrap { width: calc(100% - 36px); }
+      .bar { min-height: 60px; gap: 10px; }
+      .brand { font-size: 18px; gap: 6px; }
+      .brand img { width: 28px; height: 28px; }
+      .nav .jump { display: none; }
+      .theme { width: 34px; height: 34px; }
+      .download-panel { align-items: flex-start; flex-direction: column; }
+      .download-panel .button { max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="/" data-home><img src="/assets/logo.svg" width="34" height="34" alt="" />Nexus</a>
+      <nav class="nav" aria-label="主导航" data-i18n-attr="aria-label:navLabel">
+        <a class="jump" href="#workspace" data-i18n="navWork">工作台</a>
+        <button class="theme" type="button" data-theme-toggle aria-label="外观：跟随系统" data-i18n-attr="aria-label:themeBtn"></button>
+        <a class="lang" href="/" hreflang="en" lang="en" data-lang-link><span data-i18n="langOther">EN</span></a>
+        <a class="button" href="/download" id="hdrDl" data-i18n="download">下载</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="wrap hero-inner">
+        <div>
+          <p class="eyebrow" data-i18n="platform">Windows x64 桌面应用</p>
+          <h1><span data-i18n="heroTitleStart">在 Windows 上</span><span data-i18n="heroTitleMiddle">管理本地与远程</span> <span data-i18n="heroTitleEnd">Agent 会话</span></h1>
+          <p class="lead" data-i18n="heroLead">用 Nexus 在同一个工作台里与 Claude Code 对话、审阅代码改动、运行终端命令。无论项目在本机还是 SSH 主机，都能看到哪些会话在等你审批或回答，并直接回到对应项目。</p>
+          <div class="actions">
+            <a class="button" href="/download" id="heroDlBtn" data-i18n="heroDownload">查看 Windows 安装说明</a>
+            <a href="#workspace" data-i18n="explore">看看工作台</a>
+          </div>
+          <p class="fine" data-i18n="access">安装包通过 GitHub 私有发行提供，下载需要仓库访问权限。</p>
+        </div>
+        <figure class="preview">
+          <img src="/assets/nexus-windows-workbench.webp" width="1010" height="754" alt="Nexus 在 Windows 上的会话侧栏和 Agent 对话" data-i18n-attr="alt:previewAlt" fetchpriority="high" />
+          <figcaption data-i18n="previewCaption">Nexus Windows 客户端 · 内置演示会话</figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="wrap workspace" id="workspace" aria-labelledby="workspace-title">
+      <h2 id="workspace-title" data-i18n="workTitle">从打开项目到审阅改动</h2>
+      <ol class="steps" role="list">
+        <li class="step">
+          <span class="step-number" aria-hidden="true">1</span>
+          <h3 data-i18n="projectTitle">打开本地或 SSH 项目</h3>
+          <p data-i18n="projectBody">选择本机文件夹，或通过 SSH 打开远程目录。使用远程项目时，Claude Code、文件操作和终端命令都在目标主机上运行。</p>
+        </li>
+        <li class="step">
+          <span class="step-number" aria-hidden="true">2</span>
+          <h3 data-i18n="attentionTitle">先处理需要你的会话</h3>
+          <p data-i18n="attentionBody">在「最近关注」集中查看待审批、待回答、未读回复和已完成的会话，点击条目就能回到对应对话。</p>
+        </li>
+        <li class="step">
+          <span class="step-number" aria-hidden="true">3</span>
+          <h3 data-i18n="reviewTitle">回到工作区审阅改动</h3>
+          <p data-i18n="reviewBody">在对话和 IDE 视图之间切换，用 Git 查看差异、用编辑器检查文件、用终端运行验证命令。</p>
+        </li>
+      </ol>
+    </section>
+    <section class="wrap browser" aria-labelledby="browser-title">
+      <h2 id="browser-title" data-i18n="browserTitle">只共享你选中的标签页</h2>
+      <p data-i18n="browserBody">在 Chrome 或 Edge 加载随安装包提供的扩展。Agent 只能访问精确命名为「Nexus」的黄色标签组。把标签页移出组即可撤销该页的共享，改名或改色可撤销整组共享。</p>
+      <a href="/download#browser" data-i18n="browserGuide">查看扩展加载说明</a>
+    </section>
+    <section class="wrap download" id="download" aria-labelledby="download-title">
+      <div class="download-panel">
+        <div>
+          <h2 id="download-title" data-i18n="downloadTitle">在 Windows 上安装 Nexus</h2>
+          <p class="fine" data-i18n="downloadBody">查看 Windows x64 安装包的下载、校验和覆盖升级步骤。</p>
+        </div>
+        <a class="button" href="/download" data-i18n="installGuide">查看安装说明</a>
+      </div>
+    </section>
+  </main>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <p data-i18n="credits">Nexus 基于开源项目 BaoCode，按 GPL-3.0-only 授权。</p>
+      <a href="/download" data-i18n="download">下载</a>
+    </div>
+  </footer>
+  <script type="application/json" id="i18n">
+{
+  "zh": {
+    "title": "Nexus | Windows Agent 编程工作台",
+    "metaDesc": "用 Nexus 在 Windows 上管理本地与 SSH 项目的 Agent 会话，查看待审批和待回答事项，并回到工作台审阅代码改动。",
+    "navLabel": "主导航",
+    "navWork": "工作台",
+    "themeBtn": "外观：跟随系统",
+    "langOther": "EN",
+    "download": "下载",
+    "platform": "Windows x64 桌面应用",
+    "heroTitleStart": "在 Windows 上",
+    "heroTitleMiddle": "管理本地与远程",
+    "heroTitleEnd": "Agent 会话",
+    "heroLead": "用 Nexus 在同一个工作台里与 Claude Code 对话、审阅代码改动、运行终端命令。无论项目在本机还是 SSH 主机，都能看到哪些会话在等你审批或回答，并直接回到对应项目。",
+    "heroDownload": "查看 Windows 安装说明",
+    "explore": "看看工作台",
+    "access": "安装包通过 GitHub 私有发行提供，下载需要仓库访问权限。",
+    "previewAlt": "Nexus 在 Windows 上的会话侧栏和 Agent 对话",
+    "previewCaption": "Nexus Windows 客户端 · 内置演示会话",
+    "workTitle": "从打开项目到审阅改动",
+    "projectTitle": "打开本地或 SSH 项目",
+    "projectBody": "选择本机文件夹，或通过 SSH 打开远程目录。使用远程项目时，Claude Code、文件操作和终端命令都在目标主机上运行。",
+    "attentionTitle": "先处理需要你的会话",
+    "attentionBody": "在「最近关注」集中查看待审批、待回答、未读回复和已完成的会话，点击条目就能回到对应对话。",
+    "reviewTitle": "回到工作区审阅改动",
+    "reviewBody": "在对话和 IDE 视图之间切换，用 Git 查看差异、用编辑器检查文件、用终端运行验证命令。",
+    "browserTitle": "只共享你选中的标签页",
+    "browserBody": "在 Chrome 或 Edge 加载随安装包提供的扩展。Agent 只能访问精确命名为「Nexus」的黄色标签组。把标签页移出组即可撤销该页的共享，改名或改色可撤销整组共享。",
+    "browserGuide": "查看扩展加载说明",
+    "downloadTitle": "在 Windows 上安装 Nexus",
+    "downloadBody": "查看 Windows x64 安装包的下载、校验和覆盖升级步骤。",
+    "installGuide": "查看安装说明",
+    "credits": "Nexus 基于开源项目 BaoCode，按 GPL-3.0-only 授权。"
+  },
+  "en": {
+    "title": "Nexus | Agent coding workbench for Windows",
+    "metaDesc": "Manage agent sessions across local and SSH projects from Windows, see what needs your input, and review code changes in the Nexus workbench.",
+    "navLabel": "Main navigation",
+    "navWork": "Workbench",
+    "themeBtn": "Appearance: system",
+    "langOther": "中文",
+    "download": "Download",
+    "platform": "Windows x64 desktop app",
+    "heroTitleStart": "Manage local and remote ",
+    "heroTitleMiddle": "agent sessions",
+    "heroTitleEnd": "from Windows",
+    "heroLead": "Use Nexus to work with Claude Code, review code changes, and run terminal commands in one workspace. Across local and SSH projects, see which sessions need your approval or input and jump straight back to them.",
+    "heroDownload": "View Windows install guide",
+    "explore": "Explore the workbench",
+    "access": "The installer is distributed through private GitHub Releases. Repository access is required.",
+    "previewAlt": "Nexus on Windows showing the session sidebar and an agent conversation",
+    "previewCaption": "Nexus for Windows · Built-in demo with the Chinese interface",
+    "workTitle": "From opening a project to reviewing changes",
+    "projectTitle": "Open a local or SSH project",
+    "projectBody": "Open a folder on your PC, or connect to an SSH host and choose a directory. For remote projects, Claude Code, file operations, and terminal commands run on the remote host.",
+    "attentionTitle": "See which sessions need you",
+    "attentionBody": "Open Recent attention to see pending approvals, unanswered questions, unread replies, and completed sessions. Select an item to return to its conversation.",
+    "reviewTitle": "Review changes in the workbench",
+    "reviewBody": "Switch between chat and IDE views to inspect Git diffs, review files in the editor, and run checks in the terminal.",
+    "browserTitle": "Share only the browser tabs you choose",
+    "browserBody": "Load the bundled extension in Chrome or Edge. Agents can access only the yellow tab group named exactly Nexus. Move a tab out to stop sharing it, or rename or recolor the group to stop sharing the entire group.",
+    "browserGuide": "See how to load the extension",
+    "downloadTitle": "Install Nexus for Windows",
+    "downloadBody": "Follow the steps to download, verify, install, or upgrade the Windows x64 package.",
+    "installGuide": "View install guide",
+    "credits": "Nexus is based on the open-source BaoCode project and is licensed under GPL-3.0-only."
+  }
+}
+  </script>
+</body>
+</html>

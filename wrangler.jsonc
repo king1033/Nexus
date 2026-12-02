@@ -1,6 +1,6 @@
-// The website, baocode.dev: site/ as the Worker `baocode`'s static assets,
-// deployed by Cloudflare Workers Builds on a push to main (a preview
-// version on any other branch). docs/release.md, 3 and 7.1.
+// Nexus's website: site/ as the Worker `baocode`'s static assets. Nexus has no
+// domain of its own yet, so no route is registered; build and preview it
+// locally (site/README.md), at http://127.0.0.1:4322/.
 {
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "baocode",
@@ -12,14 +12,8 @@
 		"binding": "ASSETS",
 		"run_worker_first": ["/dl/*"]
 	},
-	"routes": [
-		{
-			"pattern": "baocode.dev",
-			"custom_domain": true
-		}
-	],
-	// Only at baocode.dev: not at baocode.<account>.workers.dev. A branch's
-	// preview version keeps its own address there.
+	// baocode.dev stays BaoCode's site; Nexus registers no route until it has a
+	// domain of its own, and is not published at baocode.<account>.workers.dev.
 	"workers_dev": false,
 	"preview_urls": true,
 	"observability": {

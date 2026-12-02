@@ -258,12 +258,7 @@
     .dl-hero-btn .dl-text { display: flex; flex-direction: column; line-height: 1.25; }
     .dl-hero-btn strong { font-size: 15px; font-weight: 650; letter-spacing: -0.015em; }
     .dl-hero-btn span { font-size: 11.5px; color: var(--cta-sub); margin-top: 2px; }
-    .dl-all-link {
-      font-size: 12.5px; color: var(--ink-2);
-      border-bottom: 1px solid var(--underline); padding-bottom: 1px;
-      transition: color 0.14s ease, border-color 0.14s ease;
-    }
-    .dl-all-link:hover { color: var(--head); border-color: var(--head); }
+
 
     /* Live 1:1 Flutter Window Showcase */
     .window-stage { text-align: left; }
@@ -501,7 +496,6 @@
       border-top: 1px solid var(--line);
       border-bottom: 1px solid var(--line);
     }
-    .mobile-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .mobile-strip {
       display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px;
     }
@@ -562,36 +556,12 @@
     .phil-card p { margin: 0; font-size: 14.5px; line-height: 1.72; color: var(--ink-2); }
 
     /* All Downloads Matrix */
-    .dl-matrix { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 24px; }
-    .dl-os h3 {
-      margin: 0 0 14px; display: flex; align-items: center; gap: 8px;
-      font-size: 15px; font-weight: 620; color: var(--head);
-    }
-    .dl-list { display: flex; flex-direction: column; gap: 10px; }
-    .dl-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 13px 15px; border-radius: 11px;
-      background: var(--card); border: 1px solid var(--line);
-      font-size: 13.5px; color: var(--ink);
-      transition: background-color 0.15s ease, border-color 0.15s ease;
-    }
-    .dl-row:hover { background: var(--card-hi); border-color: rgba(229, 186, 125, 0.35); }
-    .dl-row .fmt {
-      font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px;
-      background: var(--tint); color: var(--ink-2); margin-left: 6px;
-    }
-    .dl-row .arch { white-space: nowrap; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
-
-    .dl-os h3 .dl-ver { margin-left: auto; font-family: var(--mono); font-size: 10.5px; font-weight: 400; color: var(--ink-3); }
     .dl-more { margin: 26px 0 0; font-size: 13px; }
     .dl-more a { color: var(--ink-2); border-bottom: 1px solid var(--underline); padding-bottom: 1px; transition: color 0.14s ease, border-color 0.14s ease; }
     .dl-more a:hover { color: var(--head); border-color: var(--head); }
 
-    /* The release under the hero's download (site.js fills it in from latest.json). */
+    /* The access requirement under the download link. */
     .hero-meta { margin: 2px 0 0; font-size: 12px; color: var(--ink-3); }
-    .hero-meta span { display: inline-block; }
-    .hero-meta span:not(:last-child)::after { content: "·"; margin: 0 7px; }
-
     /* A listed channel (channels.json, site.js): its logo and name in the
        header, and "<logo> <name> × <logo> BaoCode" in the hero's pill.
        Hidden until site.js knows (head.js), their room kept. */
@@ -656,7 +626,6 @@
 
     @media (max-width: 1040px) {
       .mobile-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .dl-matrix { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     .window-shots { display: none; }
     .window-shots img {
@@ -668,7 +637,7 @@
       #baocodeWindowMount { display: none; }
       .window-shots { display: block; }
       .wrap { padding: 0 20px; }
-      .cap-grid, .phil-grid, .dl-matrix { grid-template-columns: 1fr; }
+      .cap-grid, .phil-grid { grid-template-columns: 1fr; }
       .mobile-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
     }
 
@@ -676,7 +645,7 @@
        Opacity + translate/scale only (compositor work); text also unblurs. */
     :root { --rv-ease: cubic-bezier(0.22, 1, 0.36, 1); }
     :where(.reveal-on) :where(.hero-pill, .h1, .hero-sub, .dl-hero-wrap, .mode-bar, #baocodeWindowMount, .window-shots,
-                   .sec-head, .sec-head-only, .cap-card, .mobile-item, .phil-card, .dl-os) {
+                   .sec-head, .sec-head-only, .cap-card, .mobile-item, .phil-card) {
       --rv-y: 18px;
       --rv-blur: 0px;
       --rv-scale: 1;
@@ -685,7 +654,7 @@
     .reveal-on :is(#baocodeWindowMount, .window-shots) { --rv-y: 36px; --rv-scale: 0.975; }
     /* Hidden until shown… */
     .reveal-on :is(.hero-pill, .h1, .hero-sub, .dl-hero-wrap, .mode-bar, #baocodeWindowMount, .window-shots,
-                   .sec-head, .sec-head-only, .cap-card, .mobile-item, .phil-card, .dl-os):not(.is-in) {
+                   .sec-head, .sec-head-only, .cap-card, .mobile-item, .phil-card):not(.is-in) {
       opacity: 0;
       translate: 0 var(--rv-y);
       scale: var(--rv-scale);

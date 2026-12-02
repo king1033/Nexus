@@ -1,25 +1,15 @@
-// Writes site/qr/: the two QR codes the download page's phone cards show
-// (site/download.html and site/zh/download.html; site/style.css draws
-// them). Run from anywhere in the repository:
+// Regenerates the two legacy BaoCode QR assets in site/qr/.
 //
 //   dart run tool/make_download_qr.dart
 //
-// Each encodes that card's own link on the site — /dl/android, /dl/ios —
-// and not the file on dl.baocode.dev: those links are permanent, and
-// site-worker/index.js points them at the release current when the code is
-// scanned, so a code written here (or photographed off the page) keeps
-// working as the phone app is released again. The site has no build step:
-// test/tool/download_qr_test.dart fails while site/qr/ is not what this
-// writes, so run this and commit the files when a target changes.
+// The codes use the stable BaoCode routes /dl/android and /dl/ios. The
+// Worker resolves them to the current mobile releases.
 import 'dart:io';
 
 import 'package:baocode/link/phone_downloads.dart';
 import 'package:qr/qr.dart';
 
-/// Each phone card's target, as site/download.html links it, by the card
-/// it belongs to: the phone app's two downloads (docs/release.md, 10), the
-/// same as Settings → Mobile shows. test/tool/download_qr_test.dart holds
-/// the pages to this.
+/// Legacy BaoCode download route for each mobile platform.
 const downloadQrTargets = phoneDownloadTargets;
 
 /// The colors of the page they are shown on (site/style.css): its ink and

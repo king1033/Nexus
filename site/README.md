@@ -1,54 +1,29 @@
-# baocode.dev
+# Nexus 官网维护
 
-The BaoCode website, hosted on Cloudflare: `site/` is served as it is,
-`/download` being `download.html`.
+从仓库根目录运行：
 
-- The home page, `index.html` and `zh/index.html`, is made from
-  `site-redesign/zcode-style.html` (both languages' words in its `#i18n`
-  block) by `node site-redesign/build.mjs`, into `site-redesign/dist/`
-  with the rest of `site/`; `rsync -a site-redesign/dist/ site/` puts it
-  here. `node site-redesign/serve.mjs` serves `dist/` as the site does,
-  its Content-Security-Policy too. Its scripts and styles go to `home/`,
-  the icons it shows are bundled, nothing is loaded from elsewhere. The
-  other pages share `style.css` (its source `site-redesign/style.css`).
+```bash
+node site/_source/build.mjs
+node site/_source/serve.mjs
+```
 
-- English at the root, Chinese under `zh/` (`/zh/`, `/zh/download`,
-  `/zh/changelog`); each page links to itself in the other language. A
-  change to a page's copy goes into both. The Chinese pages use absolute
-  paths (`/style.css`, `/mocks/…`); the figures are shared.
-- `changelog.html`, `zh/changelog.html`: made by
-  `dart run tool/build_changelog.dart` from `release-notes/`. Edit those.
+构建只使用本地素材，重新生成 `build/site/`。预览监听 `http://127.0.0.1:4322/`；可用环境变量 `PORT` 指定其他本机端口。改动页面、样式或资源后重新构建，再刷新浏览器。
 
-- `import.html`, `import.js`: a site's one-click import of an upstream,
-  handed on to the app (`baocode://provider/import`); `upstreams.html`, how
-  a site adds it. See `docs/upstream-import.md`.
-- Light or dark: the system's, or the one picked with the header's button
-  (kept as `baocode.theme`), set by `head.js` as `<html data-theme>` before
-  the page shows; the styles' light colors are under
-  `:root[data-theme="light"]`, and the home page's scripts follow
-  `window.baoTheme`.
-- `site.js` keeps, on any page, where a visitor came from (`?abc` after
-  any page's address, the site linking here, or direct); `head.js`,
-  `activate.html`, `activate.js`, `channels.json` and `channels/`: the
-  channels listed (lib/channel/). A channel asks to be listed with the
-  `channel` issue template.
-- `readme/`: the README's pictures, by `node site-redesign/readme-shots.mjs`.
-- `mocks/`: the windows in the old home page's figures, drawn in HTML (not
-  screenshots) and framed by it: each drawn at its own width (`data-w`) and
-  scaled to the frame's by `mock.js`; both languages in one file (`.z`,
-  `.e`, `?lang=en`), a theme by `?theme=light|kimbie|dark`, a part shown by
-  `?show=`. Their icons are codicons, in a font of only those used:
-  `tool/make_mock_icons.py` (needs fonttools) remakes it and its rules in
-  `mock.css` after an icon is added.
-- `shots/`: screenshots, `main.png` the README's.
-- `sounds/`: the notification sound the page plays.
-- `reviews/`: the avatars on the home page's reel of what users say (the
-  words are in `site-redesign/zcode-style.html`). "Say a word"
-  under it sends a visitor's to stats.baocode.dev (`/v1/review`, in the
-  private baocode.dev repository), seen on its dashboard.
-- `push.html`, `zh/push.html`: pushing the iPhone app from the user's own
-  scripts (`push.baocode.dev/v1/notify/<key>`, in the private baocode.dev
-  repository), linked from the app's notification settings.
-- `qr/`: the phone cards' QR codes, made by
-  `dart run tool/make_download_qr.dart`.
-- Copy marked `<mark class="todo">` is still to be written.
+| 页面 | 英文 | 简体中文 |
+| --- | --- | --- |
+| 产品首页 | `/` | `/zh/` |
+| Windows x64 安装页 | `/download` | `/zh/download` |
+
+## 双语编辑入口
+
+- 首页的共用模板与中英文文案字典位于 [`_source/home.html`](_source/home.html)。首屏使用 Windows Sandbox 中 Nexus 内置演示会话的[实机截图](assets/nexus-windows-workbench.webp)，英文页图注标明截图为中文界面。
+- 安装页：同时更新 [`download.html`](download.html) 和 [`zh/download.html`](zh/download.html)。下载入口指向 Nexus 的 GitHub 私有发行页，需要仓库访问权限。「BaoCode 官网（第三方）」只提供跳转，不提供 Nexus 不支持的平台下载。
+- 外观：主题与语言切换由 [`head.js`](head.js) 处理；首页样式在首页模板，安装页样式在 [`style.css`](style.css)。
+
+## 产物边界
+
+[`_source/build.mjs`](_source/build.mjs) 只输出这四个页面及必需的脚本、样式、图标、首屏截图与通用响应头。新增公用静态素材时，在构建清单中显式添加。
+
+BaoCode 的 20 张历史截图保留在 [shots/](shots/) 顶层，供历史查阅。旧页面、数据 feed 和旧下载路由随仓库保留，供兼容流程使用。默认预览读取 `build/site/`。
+
+本流程只构建和预览 Nexus 官网，不执行部署。Flutter Web 入口不在官网或当前客户端交付范围内。

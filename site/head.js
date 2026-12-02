@@ -85,6 +85,7 @@
 // filled them in, so ours never flash first; and channels.json is asked
 // for already. Never hidden for long, whatever happens.
 (() => {
+  if (document.currentScript?.hasAttribute('data-nexus-page')) return;
   let kept = null;
   try { kept = JSON.parse(localStorage.getItem('baocode.attribution')); } catch {}
   // A channel kept, or one in the address, replacing whatever is.

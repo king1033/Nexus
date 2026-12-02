@@ -93,28 +93,13 @@ const attribution = (() => {
     return source;
   })();
 
-  // In another site's frame, what this page keeps is kept for that site
-  // alone (the browser keeps a frame's storage apart): /activate, opened
-  // on its own by the channel build's first start, would find nothing. So
-  // there a download, a channel kept, goes by /dl/ in a tab of its own,
-  // the channel with it: the Worker keeps it in a cookie of baocode.dev's
-  // own (site-worker/index.js), and picks the build. A link off the site
-  // (GitHub, the Chrome Web Store by /dl/) opens in a tab of its own too:
-  // most sites refuse to show in a frame.
-  let framedChannel = null;
+  // Other sites may refuse to load inside a frame.
   if (window.top !== window) {
-    ready.then((r) => { framedChannel = r?.source === 'channel' ? r.value : null; });
-    const DESKTOP = new Set(['windows', 'windows-arm64', 'macos-arm64', 'macos-x64', 'linux-x64', 'linux-arm64']);
-    const newTab = (a) => { a.target = '_blank'; a.rel = 'noopener'; };
     document.addEventListener('click', (event) => {
-      const a = event.target.closest?.('a[href]');
-      if (!a) return;
-      if (a.hasAttribute('data-file')) {
-        if (!framedChannel || !DESKTOP.has(a.dataset.file)) return;
-        a.href = `https://baocode.dev/dl/${a.dataset.file}?ch=${encodeURIComponent(framedChannel)}`;
-        newTab(a);
-      } else if (a.origin !== location.origin || a.pathname.startsWith('/dl/')) {
-        newTab(a);
+      const link = event.target.closest?.('a[href]');
+      if (link && link.origin !== location.origin) {
+        link.target = '_blank';
+        link.rel = 'noopener';
       }
     }, true);
   }
@@ -125,8 +110,7 @@ const attribution = (() => {
 // A channel listed in channels.json shows in three
 // places: its logo and name in place of the brand's, "<its logo> <its
 // name> × <our logo> BaoCode" for the home page's title, and its subtitle
-// in place of ours; the visitor's kept source decides, as for the
-// download. Only listed ones, words as text, the logo from /channels/: an
+// in place of ours. Only listed ones, words as text, the logo from /channels/: an
 // address anyone can make up never puts anything on the page. head.js has
 // the places hidden meanwhile, and channels.json asked for.
 const listedChannel = attribution.ready.then(async (kept) => {
@@ -286,114 +270,6 @@ for (const button of document.querySelectorAll('[data-sound]')) {
     if (!audio.paused) { audio.pause(); audio.currentTime = 0; button.classList.remove('playing'); return; }
     audio.play().then(() => button.classList.add('playing'), () => {});
   });
-}
-
-// The release published on dl.baocode.dev, once its manifest loads: the
-// version, the day it was published, and each download's link (ending in its
-// hash, so a release redone is not served from the CDN's cache of the old
-// one) and size. Until then, and if it does not load, the page's own.
-(async () => {
-  if (!document.querySelector('[data-file], [data-version], [data-updated]')) return;
-  try {
-    const ctl = new AbortController();
-    setTimeout(() => ctl.abort(), 4000);
-    const res = await fetch('https://dl.baocode.dev/releases/latest.json', { signal: ctl.signal, cache: 'no-store' });
-    const m = await res.json();
-    const v = String(m.version).split('+')[0];
-    const zh = document.documentElement.lang.startsWith('zh');
-    for (const el of document.querySelectorAll('[data-version]')) el.textContent = zh ? `版本 ${v}` : `Version ${v}`;
-    const published = new Date(m.pubDate);
-    if (!isNaN(published)) {
-      const [y, mo, d] = [published.getFullYear(), published.getMonth(), published.getDate()];
-      const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-      for (const el of document.querySelectorAll('[data-updated]')) {
-        el.textContent = zh ? `更新于 ${y} 年 ${mo + 1} 月 ${d} 日` : `Updated ${d} ${months[mo]} ${y}`;
-      }
-    }
-    showDownloads(m.downloads, v);
-  } catch {}
-})();
-
-// The phone app's, as the desktop's: its own manifest, its own version.
-(async () => {
-  if (!document.querySelector('[data-file^="android"], [data-file="ios"]')) return;
-  try {
-    const ctl = new AbortController();
-    setTimeout(() => ctl.abort(), 4000);
-    const res = await fetch('https://dl.baocode.dev/releases/mobile/latest.json', { signal: ctl.signal, cache: 'no-store' });
-    const m = await res.json();
-    const v = String(m.version).split('+')[0];
-    const zh = document.documentElement.lang.startsWith('zh');
-    for (const el of document.querySelectorAll('[data-mobile-version]')) el.textContent = zh ? `版本 ${v}` : `Version ${v}`;
-    showDownloads(m.downloads, v);
-  } catch {}
-})();
-
-// The browser extension's version, from its own manifest. Its links stay
-// /dl/browser-extension and /dl/chrome-web-store: the zip is too small to
-// be worth a size, and the store's page is the Worker's to know.
-(async () => {
-  if (!document.querySelector('[data-extension-version]')) return;
-  try {
-    const ctl = new AbortController();
-    setTimeout(() => ctl.abort(), 4000);
-    const res = await fetch('https://dl.baocode.dev/releases/extension/latest.json', { signal: ctl.signal, cache: 'no-store' });
-    const m = await res.json();
-    const zh = document.documentElement.lang.startsWith('zh');
-    for (const el of document.querySelectorAll('[data-extension-version]')) el.textContent = zh ? `版本 ${m.version}` : `Version ${m.version}`;
-  } catch {}
-})();
-
-// The home page's Windows button: on Windows on Arm, its Arm64 build. Only
-// Chromium says which (Edge, Chrome); elsewhere it stays x64, which Windows
-// on Arm runs too, emulated. Its link is the manifest's once that is read
-// (showDownloads, by data-file), else the Worker's.
-(async () => {
-  const a = document.querySelector('a[data-windows]');
-  if (!a || !/win/i.test(navigator.userAgentData?.platform || navigator.platform || '')) return;
-  try {
-    const { architecture } = await navigator.userAgentData.getHighEntropyValues(['architecture']);
-    if (architecture !== 'arm') return;
-    a.dataset.file = 'windows-arm64';
-    a.href = '/dl/windows-arm64';
-  } catch {}
-})();
-
-// Each download's link and size, as a manifest gives them.
-function showDownloads(downloads, v) {
-  for (const [os, file] of Object.entries(downloads || {})) {
-    if (!file?.url) continue;
-    for (const a of document.querySelectorAll(`[data-file="${os}"]`)) {
-      a.href = file.url;
-      if (a.classList.contains('button')) a.title = `≈ ${Math.round(file.size / 1e6)} MB`;
-      if (a.hasAttribute('data-name')) a.textContent = `BaoCode ${v}`;
-    }
-    for (const el of document.querySelectorAll(`[data-size="${os}"]`)) {
-      el.textContent = `≈ ${Math.round(file.size / 1e6)} MB`;
-    }
-    showHash(os, file.sha256);
-  }
-  // Whoever came through a channel listed with its account site gets the
-  // channel build, where the manifest has one: anyone else could not use
-  // it (lib/channel/), and gets the standard build.
-  listedChannel.then((channel) => {
-    if (typeof channel?.account?.url !== 'string') return;
-    for (const [os, file] of Object.entries(downloads || {})) {
-      if (!file.channel?.url) continue;
-      for (const a of document.querySelectorAll(`[data-file="${os}"]`)) a.href = file.channel.url;
-      showHash(os, file.channel.sha256);
-    }
-  });
-}
-
-// A download's SHA-256, to check it by (the Windows installers': download
-// page). Its paragraph is shown once one is in.
-function showHash(os, sha256) {
-  if (typeof sha256 !== 'string') return;
-  for (const el of document.querySelectorAll(`[data-sha256="${os}"]`)) {
-    el.textContent = sha256;
-    el.closest('[data-hashes]')?.removeAttribute('hidden');
-  }
 }
 
 // The background grid: tilted, zooming in for ever. Each level of lines is

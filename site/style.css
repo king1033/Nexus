@@ -52,10 +52,10 @@ a:hover { text-decoration-color: var(--ink); }
 .top a { display: inline-flex; align-items: center; text-decoration: none; color: var(--muted); white-space: nowrap; }
 .top a:hover { color: var(--ink); }
 .top a[aria-current="page"] { color: var(--ink); }
-.top .brand { gap: 7px; margin-right: auto; color: var(--ink); font-size: 16px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; }
+.top .brand { gap: 7px; margin-right: auto; color: var(--ink); font-size: 16px; font-weight: 700; letter-spacing: .02em; }
 .top .brand img { display: none; }
-.top .brand::before { content: ""; width: 20px; height: 15px; margin-top: -1px; background: currentColor;
-  -webkit-mask: url(/assets/logo.svg) center / contain no-repeat; mask: url(/assets/logo.svg) center / contain no-repeat; }
+.top .brand::before { content: ""; width: 20px; height: 20px;
+  background: url(/assets/logo.svg) center / contain no-repeat; }
 /* As on the home page: light or dark, the language, then Download last. */
 .top .lang, .top .theme { order: 1; }
 .top a[href$="/download"]:not(.lang) { order: 2; height: 34px; padding: 0 16px; border-radius: 999px; background: var(--cta); color: var(--cta-ink); font-weight: 600; }
@@ -102,6 +102,8 @@ h1 { margin: 0; font: 700 clamp(32px, 4vw, 44px)/1.12 var(--sans); letter-spacin
 .meta { margin: 16px 0 0; font: 13px/1.6 var(--sans); color: var(--faint); }
 .meta span { display: inline-block; }
 .meta span:not(:last-child)::after { content: "·"; margin: 0 8px; }
+.install-guide .meta { margin-bottom: 16px; }
+.install-guide .meta, .install-guide h2::before, .install-guide footer { color: var(--muted); }
 h2 { margin: 64px 0 16px; font: 650 24px/1.3 var(--sans); letter-spacing: -.02em; color: var(--head); counter-increment: h2; }
 h2::before { content: counter(h2); display: inline-block; min-width: 1.5em; color: var(--faint); font-weight: 500; }
 h2.plain { counter-increment: none; }

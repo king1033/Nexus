@@ -6,32 +6,6 @@
       const heroV = new URLSearchParams(location.search).get("hero");
       if (heroV) document.querySelector(".hero")?.setAttribute("data-v", heroV);
 
-      /* The hero's download for the visitor's system. data-file lets site.js
-         put the release's own link on it (or a listed channel's build), and
-         data-windows its Arm64 build on Windows on Arm. */
-      function detectTarget() {
-        const ua = navigator.userAgent || "";
-        const plat = navigator.platform || "";
-        if (/Win/i.test(plat) || /Windows/i.test(ua)) {
-          return { file: "windows", icon: "simple-icons:windows11", sub: "Windows 10 / 11 · x64 (.exe)" };
-        }
-        if (/Linux/i.test(plat) && !/Android/i.test(ua)) {
-          return { file: "linux-x64", icon: "simple-icons:linux", sub: "Linux · x64 (.deb)" };
-        }
-        return { file: "macos-arm64", icon: "simple-icons:apple", sub: "macOS · Apple Silicon (.dmg)" };
-      }
-      const target = detectTarget();
-      const heroBtn = document.getElementById("heroDlBtn");
-      const heroIcon = document.getElementById("heroDlIcon");
-      const heroSub = document.getElementById("heroDlSub");
-      if (heroBtn) {
-        heroBtn.href = `/dl/${target.file}`;
-        heroBtn.dataset.file = target.file;
-      }
-      if (heroBtn && target.file === "windows") heroBtn.dataset.windows = "";
-      if (heroIcon) heroIcon.setAttribute("icon", target.icon);
-      if (heroSub) heroSub.textContent = target.sub;
-
       /* Bilingual ZH / EN switch */
       /* The words of both languages are in #i18n, for build.mjs. */
 
