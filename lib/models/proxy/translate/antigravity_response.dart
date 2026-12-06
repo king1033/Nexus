@@ -16,11 +16,27 @@ import 'common.dart';
 /// thought signature rides in its id ([signedToolId]). A call Gemini wrote
 /// out as text (`call:default_api:Bash{…}`) is made the call it meant.
 class AntigravityResponseTranslator {
-  AntigravityResponseTranslator({required this.model, this.store});
+  AntigravityResponseTranslator({
+    required this.model,
+    this.store,
+    this.errorFallback = 'Antigravity failed',
+    this.emptyReplyError,
+  });
 
   /// The model the reply is told to be of: the one Claude Code asked.
   final String model;
   final SignatureStore? store;
+
+  /// Fallback message when an upstream error payload has no `message`.
+  final String errorFallback;
+
+  /// Direct Gemini requests must return a valid chunk, not an empty reply.
+  final String? emptyReplyError;
+
+  String? get errorMessage => switch (events.lastOrNull) {
+    {'error': {'message': final String message}} => message,
+    _ => null,
+  };
 
   bool _started = false;
   bool _stopped = false;
@@ -53,24 +69,38 @@ class AntigravityResponseTranslator {
     } on FormatException {
       return '';
     }
+    return convertJson(json);
+  }
+
+  /// The events of one decoded Gemini / Code Assist chunk, as server-sent
+  /// events. Accepts either a single JSON object or a JSON array of chunks.
+  String convertJson(Object? json) {
+    if (_failed) return '';
+    if (json is List) {
+      final buffer = StringBuffer();
+      for (final item in json) {
+        buffer.write(convertJson(item));
+      }
+      return '$buffer';
+    }
     final out = <Map<String, Object?>>[];
     if (json case {'error': final Map error}) {
-      _failed = true;
-      out.addAll(_end());
-      out.add({
-        'type': 'error',
-        'error': {
-          'type': 'api_error',
-          'message': '${error['message'] ?? 'Antigravity failed'}',
-        },
-      });
-      return _frames(out);
+      return _error('${error['message'] ?? errorFallback}');
     }
     final chunk = switch (json) {
       {'response': final Map response} => response,
       final Map chunk => chunk,
       _ => const {},
     };
+    if (emptyReplyError != null) {
+      if (chunk['promptFeedback'] case {'blockReason': final String reason}
+          when reason.isNotEmpty) {
+        return _error('Gemini blocked the request: $reason');
+      }
+      if (chunk['candidates'] is! List && chunk['usageMetadata'] is! Map) {
+        return '';
+      }
+    }
     if (chunk['usageMetadata'] case final Map usage) {
       int count(String key) => switch (usage[key]) {
         final num n => n.toInt(),
@@ -112,11 +142,12 @@ class AntigravityResponseTranslator {
         },
       });
     }
-    for (final candidate in (chunk['candidates'] as List?) ?? const []) {
+    final candidates = chunk['candidates'];
+    for (final candidate in candidates is List ? candidates : const []) {
       if (candidate is! Map) continue;
       final content = candidate['content'];
-      final parts = content is Map ? content['parts'] as List? : null;
-      for (final part in parts ?? const []) {
+      final parts = content is Map ? content['parts'] : null;
+      for (final part in parts is List ? parts : const []) {
         if (part is! Map) continue;
         final signature = switch (part['thoughtSignature'] ??
             part['thought_signature']) {
@@ -198,6 +229,9 @@ class AntigravityResponseTranslator {
   /// it stopped and what it used.
   String finish() {
     if (_failed) return '';
+    if (emptyReplyError case final String message when !_started) {
+      return _error(message);
+    }
     final out = <Map<String, Object?>>[];
     if (!_started) {
       // Nothing came: an empty reply, still a whole one.
@@ -205,6 +239,17 @@ class AntigravityResponseTranslator {
     }
     out.addAll(_end());
     return _frames(out);
+  }
+
+  String _error(String message) {
+    _failed = true;
+    return _frames([
+      if (emptyReplyError == null) ..._end(),
+      {
+        'type': 'error',
+        'error': {'type': 'api_error', 'message': message},
+      },
+    ]);
   }
 
   /// A start for a stream that told nothing.

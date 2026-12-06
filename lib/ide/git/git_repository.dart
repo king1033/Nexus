@@ -37,34 +37,29 @@ bool isGitPushRejected(Object error) {
 
 /// `git.autofetchInterval`: seconds between background fetches of the current
 /// branch's remote, so incoming commits appear without a manual Fetch.
-/// Defaults to 3 minutes (180 s, matching VS Code's `git.autofetchPeriod`);
-/// 0 disables it.
+/// Defaults to off (0, matching VS Code's `git.autofetch: false`) so opening
+/// repositories never triggers unexpected credential or keychain prompts.
 abstract final class GitAutoFetchSetting {
   static const settingKey = 'git.autofetchInterval';
-  static const defaultInterval = Duration(minutes: 3);
+  static const defaultInterval = Duration.zero;
 
-  /// The interval currently in force. Starts at [Duration.zero] until [follow]
-  /// is wired at startup, so tests do not run background timers unless they
-  /// opt in.
+  /// The interval currently in force.
   static final ValueNotifier<Duration> interval = ValueNotifier(Duration.zero);
 
   static UserSettings? _settings;
   static VoidCallback? _listener;
 
-  /// Parses [setting] as settings.json keeps it: unset or unrecognized falls
-  /// back to [defaultInterval]; 0, negative, or `false` disables auto-fetch.
+  /// Parses [setting] as settings.json keeps it: unset, 0, negative, `false`,
+  /// or unrecognized falls back to [defaultInterval] (off).
   static Duration parse(Object? setting) => switch (setting) {
-    null => defaultInterval,
-    false => Duration.zero,
-    final int seconds when seconds <= 0 => Duration.zero,
-    final int seconds => Duration(seconds: seconds),
+    final int seconds when seconds > 0 => Duration(seconds: seconds),
     _ => defaultInterval,
   };
 
   /// Value to store in settings.json; null removes the key for the default.
   static int? setting(Duration duration) {
-    if (duration == defaultInterval) return null;
-    return duration <= Duration.zero ? 0 : duration.inSeconds;
+    if (duration <= Duration.zero) return null;
+    return duration.inSeconds;
   }
 
   /// Sets [interval] from [settings] now and whenever it changes.
@@ -233,7 +228,11 @@ class IdeGitRepository extends ChangeNotifier {
         try {
           final (remote, _) = splitUpstream(upstream, await service.remotes());
           if (_disposed) return;
-          await service.fetch(remote: remote, tags: false);
+          await service.fetch(
+            remote: remote,
+            tags: false,
+            nonInteractive: true,
+          );
           fetched = true;
         } catch (_) {
           // Offline, auth failure, or unreachable remote: stay quiet and try
@@ -833,16 +832,37 @@ class IdeGitRepository extends ChangeNotifier {
   /// Whether older commits can be loaded ([loadMoreGraph]).
   bool get graphHasMore => _graphHasMore;
 
-  /// Whose commits the graph has: every branch's, local and remote (null);
+  /// Whose commits the graph has: every branch's, local and remote (empty);
   /// the current branch's and its upstream's ([ideGraphCurrentBranch]);
-  /// one branch's, by its ref (`refs/heads/main`); or those one has that
-  /// another has not ([ideGraphRange]).
-  String? get graphBranch => _graphBranch;
-  String? _graphBranch;
-  set graphBranch(String? value) {
-    if (value == _graphBranch) return;
-    _graphBranch = value;
+  /// one or more refs (`refs/heads/main`, `refs/remotes/...`, `refs/tags/...`);
+  /// or those one has that another has not ([ideGraphRange]).
+  List<String> get graphBranches => _graphBranches;
+  List<String> _graphBranches = const [];
+  set graphBranches(Iterable<String> value) {
+    final next = List<String>.unmodifiable({...value});
+    if (listEquals(next, _graphBranches)) return;
+    _graphBranches = next;
     _reloadGraphFor();
+  }
+
+  /// The sole branch or range shown, or null when showing all or several.
+  String? get graphBranch =>
+      _graphBranches.length == 1 ? _graphBranches.single : null;
+  set graphBranch(String? value) =>
+      graphBranches = value == null ? const [] : [value];
+
+  /// Adds or removes [ref] in [graphBranches]; leaves the Current Branch
+  /// preset ([ideGraphCurrentBranch]) or a range comparison ([ideGraphRange])
+  /// for [ref] alone.
+  void toggleGraphBranch(String ref) {
+    if (graphBranch == ideGraphCurrentBranch ||
+        ideGraphRangeOf(graphBranch) != null) {
+      graphBranches = [ref];
+      return;
+    }
+    final next = [..._graphBranches];
+    if (!next.remove(ref)) next.add(ref);
+    graphBranches = next;
   }
 
   /// Which of their commits it has.
@@ -878,6 +898,22 @@ class IdeGitRepository extends ChangeNotifier {
     return _graphLoad ?? _reloadGraph();
   }
 
+  List<String> _graphLogRefs(String? remoteRef) {
+    if (_graphBranches.isEmpty) {
+      return const ['HEAD', '--branches', '--remotes'];
+    }
+    final refs = <String>{};
+    for (final branch in _graphBranches) {
+      if (branch == ideGraphCurrentBranch) {
+        refs.add('HEAD');
+        if (remoteRef != null) refs.add(remoteRef);
+      } else {
+        refs.add(branch);
+      }
+    }
+    return refs.toList();
+  }
+
   Future<void> _reloadGraph() {
     // A refresh from now on needs another load.
     _graphStale = false;
@@ -905,11 +941,7 @@ class IdeGitRepository extends ChangeNotifier {
           ? await service.mergeBase(headRevision, remoteRevision)
           : null;
       final commits = await service.log(
-        refs: switch (_graphBranch) {
-          null => const ['HEAD', '--branches', '--remotes'],
-          ideGraphCurrentBranch => ['HEAD', ?remoteRef],
-          final ref => [ref],
-        },
+        refs: _graphLogRefs(remoteRef),
         limit: _graphLimit + 1,
         filter: _graphFilter,
         dateOrder: _graphDateOrder,

@@ -346,7 +346,11 @@ abstract interface class ForksConversation {
   /// without the user message [before] (an item id) and what follows when
   /// given, titled [title]: its record, to continue it by; null when it
   /// could not (the kernel says why in the conversation).
-  Future<SessionRecord?> fork({String? before, required String title});
+  Future<SessionRecord?> fork({
+    String? before,
+    String? after,
+    required String title,
+  });
 }
 
 abstract interface class RenamesSession {
@@ -373,6 +377,15 @@ abstract interface class LoadsHistory {
   /// Reads some more of it, before what was ([HistoryPrepended]). Asked
   /// again meanwhile, it is the same reading.
   Future<void> loadEarlier();
+}
+
+/// Finds matches in turns that have not been loaded into the transcript.
+abstract interface class SearchesEarlierHistory {
+  bool get canSearchEarlier;
+
+  Future<List<({String promptUuid, int occurrences})>> searchEarlier(
+    RegExp pattern,
+  );
 }
 
 /// Uses MCP servers, and lets the user see and manage them.

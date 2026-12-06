@@ -1,7 +1,13 @@
 // The chat's keys as keybindings (see keybindings/chat_keybindings.dart):
 // a chat alone, its composer and a prompt's options.
 
+import 'dart:async';
+
 import 'package:bao_markdown/bao_markdown.dart';
+import 'package:baocode/chat/composer/composer.dart';
+import 'package:baocode/chat/composer/composer_embeds.dart';
+import 'package:baocode/chat/composer/composer_mock_data.dart';
+import 'package:baocode/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,7 +25,34 @@ import 'package:baocode/kernel/mock/mock_kernels.dart';
 import 'package:baocode/keybindings/chat_keybindings.dart';
 import 'package:bao_editor/monaco/flutter/keybinding_entry.dart';
 import 'package:baocode/keybindings/keybinding_service.dart';
+import 'package:baocode/ide/ide_hover.dart';
+import 'package:baocode/keybindings/keybindings_sync.dart';
+import 'package:baocode/keybindings/keymap.dart';
+import 'package:baocode/settings/jsonc_file.dart';
+import 'package:baocode/settings/pages/general_page.dart';
+import 'package:baocode/settings/pages/settings_dropdown.dart';
+import 'package:baocode/settings/pages/settings_widgets.dart';
+import 'package:baocode/settings/user_settings.dart';
 import 'package:baocode/theme/app_theme.dart';
+
+import '../encoding_shots.dart';
+
+class _MemorySettings extends UserSettings {
+  _MemorySettings() : super('/unused/settings.json');
+
+  @override
+  final values = <String, Object?>{};
+
+  @override
+  Future<void> update(String key, Object? value) async {
+    if (value == null) {
+      values.remove(key);
+    } else {
+      values[key] = value;
+    }
+    notifyListeners();
+  }
+}
 
 Future<ChatSession> pumpChat(
   WidgetTester tester, {
@@ -149,6 +182,127 @@ void main() {
     await stopTurn(tester, session);
   });
 
+  testWidgets('Ctrl+Enter also sends in the default mode', (tester) async {
+    final session = await pumpChat(tester);
+    await typeText(tester, 'first\nsecond');
+    await press(tester, LogicalKeyboardKey.enter, control: true);
+    expect(sentMessages(session).last, 'first\nsecond');
+    await stopTurn(tester, session);
+  });
+
+  testWidgets('always Ctrl+Enter leaves plain Enter to insert a newline', (
+    tester,
+  ) async {
+    KeybindingService.instance.composerSendShortcut =
+        ComposerSendShortcut.ctrlEnter;
+    final session = await pumpChat(tester);
+    final before = sentMessages(session).length;
+    await typeText(tester, 'hello');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(composerText(tester), 'hello\n');
+    expect(sentMessages(session), hasLength(before));
+
+    await typeText(tester, 'hello');
+    await press(tester, LogicalKeyboardKey.enter, control: true);
+    expect(sentMessages(session).last, 'hello');
+    await stopTurn(tester, session);
+  });
+
+  testWidgets('General changes the live composer shortcut and send hint', (
+    tester,
+  ) async {
+    await loadEncodingShotFonts(tester);
+    tester.view.physicalSize = const Size(1250, 950);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final settings = _MemorySettings();
+    final keybindings = JsoncFile('/unused/keybindings.json');
+    final sync = KeybindingsSync(
+      settings: settings,
+      keybindings: keybindings,
+      catalog: KeymapCatalog(keymapsDir: '/unused/keymaps'),
+    )..start();
+    final session = ChatSession(historyCount: 0);
+    addTearDown(() {
+      sync.dispose();
+      keybindings.dispose();
+      settings.dispose();
+      session.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Row(
+            children: [
+              Expanded(child: GeneralSettingsPage(settings: settings)),
+              Expanded(child: ChatScreen(session: session)),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final row = find.ancestor(
+      of: find.text('Send message'),
+      matching: find.byType(SettingsRow),
+    );
+    final dropdown = find.descendant(
+      of: row,
+      matching: find.byType(SettingsDropdown),
+    );
+    Finder hint(String key) => find.ancestor(
+      of: find.byIcon(Icons.arrow_upward_rounded),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is IdeHover && (widget.message?.endsWith('($key)') ?? false),
+      ),
+    );
+    expect(hint('Enter'), findsOneWidget);
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ctrl+Enter'));
+    await tester.pumpAndSettle();
+    expect(settings[ComposerSendShortcut.settingKey], 'ctrlEnter');
+    expect(hint('Ctrl+Enter'), findsOneWidget);
+    await Scrollable.ensureVisible(tester.element(row), alignment: 0.3);
+    await tester.pumpAndSettle();
+    await encodingShot(tester, 'composer-send-setting-aligned');
+
+    await tester.tap(find.byType(MarkdownEditor));
+    await tester.pump();
+    await typeText(tester, 'hello');
+    final before = sentMessages(session).length;
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(composerText(tester), 'hello\n');
+    expect(sentMessages(session), hasLength(before));
+    await press(tester, LogicalKeyboardKey.enter, control: true);
+    expect(sentMessages(session).last, 'hello');
+    await stopTurn(tester, session);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets('on macOS, Cmd+Enter sends and Ctrl+Enter does not', (
+    tester,
+  ) async {
+    KeybindingService.instance.composerSendShortcut =
+        ComposerSendShortcut.ctrlEnter;
+    final session = await pumpChat(tester);
+    final before = sentMessages(session).length;
+    await typeText(tester, 'hello');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(composerText(tester), 'hello\n');
+    expect(sentMessages(session), hasLength(before));
+
+    await press(tester, LogicalKeyboardKey.enter, control: true);
+    expect(sentMessages(session), hasLength(before));
+
+    await typeText(tester, 'hello');
+    await press(tester, LogicalKeyboardKey.enter, meta: true);
+    expect(sentMessages(session).last, 'hello');
+    await stopTurn(tester, session);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('bound to Ctrl+Enter in keybindings.json, Send leaves Enter '
       'to the text', (tester) async {
     KeybindingService.instance.userEntries = const [
@@ -157,7 +311,11 @@ void main() {
         command: ChatCommandIds.submit,
         when: ChatContextKeys.inChatInput,
       ),
-      KeybindingEntry(key: 'enter', command: '-${ChatCommandIds.submit}'),
+      KeybindingEntry(
+        key: 'enter',
+        command: '-${ChatCommandIds.submit}',
+        when: ChatContextKeys.inChatInput,
+      ),
     ];
     final session = await pumpChat(tester);
     final before = sentMessages(session).length;
@@ -219,6 +377,75 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(SuggestionMenu), findsNothing);
     expect(composerText(tester), '/');
+  });
+
+  testWidgets('Tab browses folders and Enter inserts an unchanged reference', (
+    tester,
+  ) async {
+    final session = ChatSession(historyCount: 0);
+    addTearDown(session.dispose);
+    final previous = Completer<List<Suggestion>>();
+    const file = Suggestion(
+      kind: SuggestionKind.file,
+      label: '含 空格.txt',
+      path: '/remote home/目录/含 空格.txt',
+    );
+    const folder = Suggestion(
+      kind: SuggestionKind.folder,
+      label: '目录',
+      path: '/remote home/目录',
+      folderQuery: '~/目录/',
+    );
+    const spacedFolder = Suggestion(
+      kind: SuggestionKind.folder,
+      label: 'other folder',
+      path: 'other folder',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(
+          body: ComposerVocabulary(
+            commands: const [],
+            suggestFiles: (query) async => switch (query) {
+              '~/o' => previous.future,
+              '~/' => const [folder],
+              '~/目录/' => const [file],
+              'other' => const [spacedFolder],
+              _ => const [],
+            },
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: ChatComposer(session: session),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(MarkdownEditor));
+    await tester.pump();
+    await typeText(tester, '@~/o');
+    await typeText(tester, '@~/');
+    await tester.pump();
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(composerText(tester), '@~/目录/');
+    expect(composer(tester).embeds, isEmpty);
+    previous.complete(const [spacedFolder]);
+    await tester.pump();
+    final menu = tester.widget<SuggestionMenu>(find.byType(SuggestionMenu));
+    expect(menu.matches.single.suggestion, file);
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(composer(tester).embeds, hasLength(1));
+    expect(composerMessage(tester), contains(file.value));
+    expect(sentMessages(session), isEmpty);
+
+    composer(tester).clear();
+    await typeText(tester, '@other');
+    await tester.pump();
+    await press(tester, LogicalKeyboardKey.tab);
+    expect(composer(tester).embeds, hasLength(1));
+    expect(composerMessage(tester), contains(spacedFolder.value));
   });
 
   testWidgets('a / starting a word within the message opens the menu too; '
@@ -374,7 +601,11 @@ void main() {
     expect(input.focusNode!.hasFocus, isTrue);
   });
 
-  testWidgets('Ctrl+Enter allows the tool the agent asks for', (tester) async {
+  testWidgets('Ctrl+Enter approves a tool instead of sending the draft', (
+    tester,
+  ) async {
+    KeybindingService.instance.composerSendShortcut =
+        ComposerSendShortcut.ctrlEnter;
     final session = await pumpChat(
       tester,
       kernel: MockKernels.codex,
@@ -397,11 +628,53 @@ void main() {
     expect(request, isA<ApprovalRequest>());
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(InteractionPanel), findsOneWidget);
+    final editor = tester.widget<MarkdownEditor>(find.byType(MarkdownEditor));
+    editor.focusNode!.requestFocus();
+    await tester.pump();
+    await typeText(tester, 'next prompt');
 
     await press(tester, LogicalKeyboardKey.enter, control: true);
     expect(session.pendingInteraction, isNot(same(request)));
+    expect(composerText(tester), 'next prompt');
     await stopTurn(tester, session);
   });
+
+  testWidgets('on macOS, Cmd+Enter approves a tool instead of sending draft', (
+    tester,
+  ) async {
+    KeybindingService.instance.composerSendShortcut =
+        ComposerSendShortcut.ctrlEnter;
+    final session = await pumpChat(
+      tester,
+      kernel: MockKernels.codex,
+      historyCount: 0,
+    );
+    session.send(const ComposerMessage(text: 'fix the composer'));
+    for (var i = 0; i < 400 && session.isStreaming; i++) {
+      switch (session.pendingInteraction) {
+        case ApprovalRequest():
+          break;
+        case QuestionRequest():
+          session.answer(const QuestionAnswer([], skipped: true));
+        case null:
+      }
+      if (session.pendingInteraction is ApprovalRequest) break;
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final request = session.pendingInteraction;
+    expect(request, isA<ApprovalRequest>());
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(InteractionPanel), findsOneWidget);
+    final editor = tester.widget<MarkdownEditor>(find.byType(MarkdownEditor));
+    editor.focusNode!.requestFocus();
+    await tester.pump();
+    await typeText(tester, 'next prompt');
+
+    await press(tester, LogicalKeyboardKey.enter, meta: true);
+    expect(session.pendingInteraction, isNot(same(request)));
+    expect(composerText(tester), 'next prompt');
+    await stopTurn(tester, session);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   group('a prompt\'s options', () {
     const request = QuestionRequest(

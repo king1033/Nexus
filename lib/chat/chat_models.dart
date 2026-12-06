@@ -7,6 +7,11 @@ sealed class ChatItem {
   const ChatItem();
 }
 
+/// The two runtimes that can take turns in a Claude Code conversation.
+enum ChatRuntime { claudeCode, antigravityAcp }
+
+typedef ChatKernelSwitch = ({ChatRuntime from, ChatRuntime to});
+
 /// What the user sent, as text: mentions and commands are echoed in it
 /// (`@lib/main.dart`, `/plan`), not kept as structure.
 class UserMessageItem extends ChatItem {
@@ -18,11 +23,16 @@ class UserMessageItem extends ChatItem {
     this.usage,
     this.stopped = false,
     this.sentAt,
+    this.finishedAt,
     this.fromAgent,
     this.fromSession,
+    this.kernelSwitch,
   });
 
   final String text;
+
+  /// The confirmed runtime change at this prompt, not just a model selection.
+  final ChatKernelSwitch? kernelSwitch;
 
   /// Sent by a subagent (SendMessage), not typed: what it was given to do,
   /// else its id. Shown as its, and not to be edited.
@@ -37,6 +47,9 @@ class UserMessageItem extends ChatItem {
 
   /// When it was sent, where known: a chat app's times between messages.
   final DateTime? sentAt;
+
+  /// When the assistant's turn replying to this message finished, where known.
+  final DateTime? finishedAt;
 
   /// Sent while the agent was busy: waits for its turn, and can be taken
   /// back until then.
@@ -57,6 +70,8 @@ class UserMessageItem extends ChatItem {
     Duration? worked,
     TurnUsage? usage,
     bool? stopped,
+    DateTime? finishedAt,
+    ChatKernelSwitch? kernelSwitch,
   }) => UserMessageItem(
     text: text,
     queued: queued,
@@ -65,8 +80,10 @@ class UserMessageItem extends ChatItem {
     usage: usage ?? this.usage,
     stopped: stopped ?? this.stopped,
     sentAt: sentAt,
+    finishedAt: finishedAt ?? this.finishedAt,
     fromAgent: fromAgent,
     fromSession: fromSession,
+    kernelSwitch: kernelSwitch ?? this.kernelSwitch,
   );
 }
 
@@ -147,10 +164,49 @@ final imageReferencePattern = RegExp(r'\[Image #(\d+)\]');
 
 /// Plain assistant prose. Supports `inline code` and `- ` bullet lines.
 class AssistantTextItem extends ChatItem {
-  const AssistantTextItem(this.raw);
+  const AssistantTextItem(
+    this.raw, {
+    this.finalReply = false,
+    this.unprompted = false,
+    this.historyId,
+    this.at,
+    this.worked,
+    this.usage,
+  });
 
   /// All of it, as the agent wrote it.
   final String raw;
+
+  /// Marks the last piece of prose in a completed reply.
+  final bool finalReply;
+
+  /// The completed reply belongs to a turn with no visible prompt.
+  final bool unprompted;
+
+  /// UUID of the stored assistant message, for forks through this reply.
+  final String? historyId;
+
+  /// Time and usage stored with an unprompted reply.
+  final DateTime? at;
+  final Duration? worked;
+  final TurnUsage? usage;
+
+  AssistantTextItem copyWith({
+    String? raw,
+    bool? finalReply,
+    bool? unprompted,
+    DateTime? at,
+    Duration? worked,
+    TurnUsage? usage,
+  }) => AssistantTextItem(
+    raw ?? this.raw,
+    finalReply: finalReply ?? this.finalReply,
+    unprompted: unprompted ?? this.unprompted,
+    historyId: historyId,
+    at: at ?? this.at,
+    worked: worked ?? this.worked,
+    usage: usage ?? this.usage,
+  );
 
   /// What it said: without what it suggests the user send next, at its end
   /// ([suggestions]).

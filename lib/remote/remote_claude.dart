@@ -9,6 +9,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:bao_remote/acp.dart' show AgyLaunch;
 import 'package:bao_remote/claude.dart';
 import 'package:bao_remote/client.dart';
 import 'package:bao_remote/files.dart' show IdeFileNotFoundException;
@@ -23,6 +24,7 @@ import '../kernel/claude_code/dart_core_transport.dart';
 import '../kernel/claude_code/process_transport.dart';
 import '../models/launch_environment.dart';
 import 'remote_claude_install.dart';
+import 'remote_host_settings.dart';
 import 'remote_location.dart';
 import 'remote_skills.dart';
 import 'ssh_host.dart';
@@ -51,20 +53,16 @@ Future<ClaudeCodeTransport> startClaude(ClaudeLaunch launch) async {
       ClaudeCore.cli => startClaudeProcess(launch),
     };
   }
-  if (launch.agy) {
-    throw const ClaudeUnavailable(
-      'Antigravity runs on this machine’s projects only',
-      detail: 'Pick another model for a project over SSH.',
-    );
-  }
-  return RemoteClaudeTransport.start(SshHosts.instance[host], launch);
+  final ssh = SshHosts.instance[host];
+  if (launch.agy) return _RemoteAgyTransport.start(ssh, launch);
+  return RemoteClaudeTransport.start(ssh, launch);
 }
 
 /// What runs Claude Code on [host]: as its server saved in the app says;
-/// as ssh reaches it otherwise (one of ~/.ssh/config, one typed), the CLI
-/// where it has one, else BaoCode's own core: the CLI never installed.
+/// otherwise as chosen for that SSH alias, with Automatic as the default.
 SshCore remoteCoreOf(String host) =>
-    SshHosts.instance.savedServers()[host]?.core ?? SshCore.auto;
+    SshHosts.instance.savedServers()[host]?.core ??
+    RemoteHostSettings.instance.core(host);
 
 /// Starts Claude Code on [host] with [start], given the core to run
 /// ([RemoteClient.startClaude]'s `core`: `builtin`, or null for the CLI; a
@@ -141,7 +139,28 @@ Future<ClaudeHistoryPage> readClaudeHistoryPage(
     return ClaudeStorage.readPage(session, turns: turns, before: before);
   }
   final client = await SshHosts.instance[host].ready;
-  return client.claudeHistoryPage(path, turns: turns, before: before);
+  return client.claudeHistoryPage(
+    path,
+    turns: turns,
+    before: before,
+    swarm: true,
+  );
+}
+
+/// Finds earlier turns on the same host that owns the transcript.
+Future<List<IndexedTurnHit>> searchClaudeEarlierHistory(
+  SessionRecord session,
+  RegExp pattern, {
+  required String before,
+}) async {
+  final path = session.path;
+  if (path == null) return const [];
+  final host = RemoteLocation.hostOf(session.cwd);
+  if (host != null) {
+    final client = await SshHosts.instance[host].ready;
+    return client.claudeSearchEarlier(path, pattern, before: before);
+  }
+  return ClaudeStorage.searchEarlier(path, pattern, before: before);
 }
 
 /// What the session [id], run in [cwd], kept of its goal, read where it
@@ -160,14 +179,27 @@ Future<String> forkClaudeSession(
   String id,
   String into, {
   String? before,
+  String? after,
   String? title,
 }) async {
   final host = RemoteLocation.hostOf(cwd);
   if (host == null) {
-    return const ClaudeStorage().fork(id, into, before: before, title: title);
+    return const ClaudeStorage().fork(
+      id,
+      into,
+      before: before,
+      after: after,
+      title: title,
+    );
   }
   final client = await SshHosts.instance[host].ready;
-  return client.claudeFork(id, into, before: before, title: title);
+  return client.claudeFork(
+    id,
+    into,
+    before: before,
+    after: after,
+    title: title,
+  );
 }
 
 /// The setting that keeps Claude Code from asking for the plan usage, as
@@ -211,18 +243,30 @@ class ClaudeCatalog implements SessionCatalog, MovesSessions {
     if (host == null) return local.sessionsIn(cwd);
     final client = await SshHosts.instance[host].ready;
     final path = RemoteLocation.pathOf(cwd);
-    for (final project in await client.claudeProjects()) {
-      if (project.path != path) continue;
-      final record = ClaudeStorage.projectRecord(
-        project,
-        location: (path) => RemoteLocation.of(host, path),
-      );
-      for (final session in record.sessions) {
-        _hostOf[session.id] = host;
-      }
-      return record.sessions;
+    final realFuture = _remoteRealPath(client, path);
+    final projects = await client.claudeProjects();
+    final sessions = ClaudeStorage.sessionsFor(
+      projects,
+      path: path,
+      realPath: await realFuture,
+      cwd: RemoteLocation.of(host, path),
+      paths: RemoteLocation.pathsOf(cwd),
+    );
+    for (final session in sessions) {
+      _hostOf[session.id] = host;
     }
-    return const [];
+    return sessions;
+  }
+
+  static Future<String?> _remoteRealPath(
+    RemoteClient client,
+    String path,
+  ) async {
+    try {
+      return await client.realPath(path);
+    } on Object {
+      return null;
+    }
   }
 
   @override
@@ -368,15 +412,17 @@ class RemoteClaudeTransport implements ClaudeCodeTransport {
   /// Those running, for the quit confirmation's count and to end them.
   static final Set<RemoteClaudeTransport> _live = {};
 
-  static int get running => _live.length;
+  static int get running => _live.length + _RemoteAgyTransport._live.length;
 
   /// Ends them all: for when the app quits.
   static Future<void> stopAll() async {
     final live = [..._live];
-    for (final transport in live) {
+    final agy = [..._RemoteAgyTransport._live];
+    for (final transport in [...live, ...agy]) {
       transport.close();
     }
     await Future.wait([
+      for (final transport in agy) transport.exited,
       for (final transport in live)
         transport.exited.timeout(
           const Duration(seconds: 3),
@@ -516,5 +562,111 @@ class RemoteClaudeTransport implements ClaudeCodeTransport {
     if (_exitCode != null) return;
     unawaited(_process.closeStdin());
     _process.kill();
+  }
+}
+
+/// The ACP adapter already runs on the project host; relay its stream-json
+/// without finding or starting any local Antigravity executable.
+class _RemoteAgyTransport implements ClaudeCodeTransport {
+  _RemoteAgyTransport(this._session) {
+    _live.add(this);
+    _subscription = _session.messages.listen(
+      _messages.add,
+      onError: (Object error) {
+        _messages.add(ClaudeExit.message(RemoteProcess.lostExitCode, '$error'));
+        _finish();
+      },
+      onDone: _finish,
+    );
+  }
+
+  static final Set<_RemoteAgyTransport> _live = {};
+  final RemoteAgySession _session;
+  final _messages = StreamController<Map<String, Object?>>();
+  final _exited = Completer<void>();
+  late final StreamSubscription<Map<String, Object?>> _subscription;
+  bool _closing = false;
+
+  static Future<_RemoteAgyTransport> start(
+    SshHost host,
+    ClaudeLaunch launch,
+  ) async {
+    final client = await _clientOf(host);
+    final name = RemoteLocation.hostName(host.host);
+    final cwd = RemoteLocation.pathOf(launch.cwd);
+    try {
+      return _RemoteAgyTransport(
+        await client.startAgy(
+          AgyLaunch(
+            cwd: cwd,
+            resume: launch.resume,
+            model: launch.model,
+            permissionMode: launch.permissionMode,
+            effort: launch.effort,
+            autocompact: launch.autocompact,
+            persist: launch.persist,
+            directories: [
+              for (final dir in launch.directories)
+                if (RemoteLocation.hostOf(dir) == host.host)
+                  RemoteLocation.pathOf(dir),
+            ],
+            folderInstructions: launch.folderInstructions,
+            instructions: launch.instructions,
+            sdkServers: launch.sdkServers,
+            appendedSystemPrompt: ClaudeLaunch.appendedSystemPrompt,
+          ),
+        ),
+      );
+    } on RemoteException catch (error) {
+      if (error.code == RpcError.methodNotFound) {
+        throw ClaudeUnavailable(
+          'Update the Nexus SSH server on $name to run Antigravity',
+        );
+      }
+      throw ClaudeUnavailable(
+        'Antigravity could not start on $name',
+        detail: error.message,
+      );
+    } on ClaudeFolderGone {
+      rethrow;
+    } on ClaudeUnavailable catch (error) {
+      throw ClaudeUnavailable(
+        '${error.message} (on $name)',
+        detail: error.detail,
+      );
+    } on RpcClosed {
+      throw ClaudeUnavailable('The connection to $name was lost');
+    }
+  }
+
+  @override
+  Stream<Map<String, Object?>> get messages => _messages.stream;
+
+  @override
+  Future<void> get exited => _exited.future;
+
+  @override
+  void write(Map<String, Object?> message) {
+    if (!_closing && !_exited.isCompleted) _session.write(message);
+  }
+
+  @override
+  void close() {
+    if (_closing || _exited.isCompleted) return;
+    _closing = true;
+    unawaited(
+      _session
+          .stop()
+          .timeout(const Duration(seconds: 6))
+          .then<void>((_) => _finish(), onError: (Object _) => _finish()),
+    );
+  }
+
+  void _finish() {
+    if (_exited.isCompleted) return;
+    _live.remove(this);
+    _exited.complete();
+    unawaited(_subscription.cancel());
+    unawaited(_messages.close());
   }
 }

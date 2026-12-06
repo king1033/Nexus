@@ -23,6 +23,18 @@ abstract final class LinkMethods {
   /// `{}`: the [LinkState] now; [LinkEvents.state] follows each change.
   static const state = 'state';
 
+  /// Read-only screen availability (request) and preview (duplex channel).
+  static const screenStatus = 'screenStatus';
+  static const screenStream = 'screenStream';
+
+  /// `{"displayId"?}` returns the selected display ID and its OS pixel modes.
+  static const screenListModes = 'screenListModes';
+
+  /// `{"displayId"?, "width", "height"}` requires screen control permission.
+  static const screenSetResolution = 'screenSetResolution';
+  static const screenClipboardRead = 'screenClipboardRead';
+  static const screenClipboardWrite = 'screenClipboardWrite';
+
   /// `{"session", "window"?, "have"?}`: follows the session,
   /// [LinkEvents.session] bringing all of it at once, then what changes.
   /// With `window` (an int N), only the last N items at first, and more as
@@ -79,6 +91,20 @@ abstract final class LinkMethods {
 
   /// `{"session"}`: stops the turn under way.
   static const stop = 'stop';
+
+  /// `{"session", "id"}`: takes back the queued message `id` before its turn
+  /// starts. Answered with `{"cancelled": bool}`. `unknown` from a desktop
+  /// before queue sync.
+  static const cancelQueued = 'cancelQueued';
+
+  /// `{"session", "id"}`: takes up the queued message `id` at once, stopping
+  /// the turn running for it. `unknown` from a desktop before queue sync.
+  static const sendQueuedNow = 'sendQueuedNow';
+
+  /// `{"session", "id", "index"}`: puts the queued message `id` at `index`
+  /// among those queued (0 is next). `unknown` from a desktop before queue
+  /// sync.
+  static const moveQueued = 'moveQueued';
 
   /// `{"session", "request", "answer"}`: answers what the agent asked (see
   /// [LinkSessionUpdate.interaction]).
@@ -360,6 +386,7 @@ class LinkTask {
     this.command,
     this.summary,
     this.output = false,
+    this.stoppable = true,
   });
 
   factory LinkTask.fromJson(Map<String, Object?> json) => LinkTask(
@@ -374,6 +401,7 @@ class LinkTask {
     command: json['command'] as String?,
     summary: json['summary'] as String?,
     output: json['output'] == true,
+    stoppable: json['stoppable'] != false,
   );
 
   final String id;
@@ -398,6 +426,9 @@ class LinkTask {
   /// It has output to ask for ([LinkMethods.output]).
   final bool output;
 
+  /// Whether the user can stop this task directly via [LinkMethods.stopTask].
+  final bool stoppable;
+
   Map<String, Object?> toJson() => {
     'id': id,
     'kind': kind,
@@ -408,6 +439,7 @@ class LinkTask {
     'command': ?command,
     'summary': ?summary,
     if (output) 'output': true,
+    if (!stoppable) 'stoppable': false,
   };
 }
 
@@ -463,6 +495,12 @@ abstract final class LinkEvents {
 
   /// A [LinkSessionUpdate] of a session followed.
   static const session = 'session';
+
+  /// `{"session", "seq"}`: phone -> desktop acknowledgement that a
+  /// [session] update carrying `seq` arrived, so the desktop caps in-flight
+  /// updates and coalesces changes instead of queueing stale frames over a
+  /// slow link.
+  static const ack = 'ack';
 
   /// The desktop unpaired the phone; the connection ends.
   static const unpaired = 'unpaired';
@@ -743,6 +781,36 @@ class SessionSummary {
   };
 }
 
+/// Availability, OS permissions and current use of the desktop screen.
+class LinkScreenCapability {
+  const LinkScreenCapability({
+    required this.enabled,
+    required this.canControl,
+    required this.permissionScreen,
+    required this.permissionInput,
+    required this.viewing,
+  });
+
+  factory LinkScreenCapability.fromJson(Map<String, Object?> json) =>
+      LinkScreenCapability(
+        enabled: json['enabled'] == true,
+        canControl: json['canControl'] == true,
+        permissionScreen: json['permissionScreen'] != false,
+        permissionInput: json['permissionInput'] != false,
+        viewing: json['viewing'] == true,
+      );
+
+  final bool enabled, canControl, permissionScreen, permissionInput, viewing;
+
+  Map<String, Object?> toJson() => {
+    'enabled': enabled,
+    'canControl': canControl,
+    'permissionScreen': permissionScreen,
+    'permissionInput': permissionInput,
+    'viewing': viewing,
+  };
+}
+
 /// The desktop's projects and agents.
 class LinkState {
   const LinkState({
@@ -751,6 +819,7 @@ class LinkState {
     this.sessions = const [],
     this.bots = const [],
     this.groups = const [],
+    this.screen,
   });
 
   factory LinkState.fromJson(Map<String, Object?> json) => LinkState(
@@ -771,6 +840,12 @@ class LinkState {
       for (final group in (json['groups'] as List?) ?? const [])
         LinkGroup.fromJson(_map(group)),
     ],
+    screen: switch (json['screen']) {
+      final Map<String, Object?> screen => LinkScreenCapability.fromJson(
+        screen,
+      ),
+      _ => null,
+    },
   );
 
   final DeviceInfo device;
@@ -784,7 +859,10 @@ class LinkState {
   /// The group chats of the user and their [bots].
   final List<LinkGroup> groups;
 
+  final LinkScreenCapability? screen;
+
   Map<String, Object?> toJson() => {
+    if (screen case final screen?) 'screen': screen.toJson(),
     'device': device.toJson(),
     'projects': [for (final project in projects) project.toJson()],
     'sessions': [for (final session in sessions) session.toJson()],
@@ -877,6 +955,7 @@ class LinkSessionUpdate {
     this.goal,
     this.context,
     this.quota,
+    this.queued,
   });
 
   factory LinkSessionUpdate.fromJson(Map<String, Object?> json) =>
@@ -913,6 +992,10 @@ class LinkSessionUpdate {
         },
         quota: switch (json['quota']) {
           final Map<String, Object?> map => map,
+          _ => null,
+        },
+        queued: switch (json['queued']) {
+          final List<Object?> list => [for (final entry in list) _map(entry)],
           _ => null,
         },
       );
@@ -965,6 +1048,12 @@ class LinkSessionUpdate {
   /// learned; `left`, a percentage. Times in milliseconds since the epoch.
   final Map<String, Object?>? quota;
 
+  /// The messages waiting in the desktop's queue for this session: each
+  /// `{"id", "item"}` (`item` a `UserMessageItem` encoded by `chat_codec.dart`),
+  /// the next first. Present (empty when none wait) when the desktop and this
+  /// session's kernel support server-side queueing; null when they do not.
+  final List<Map<String, Object?>>? queued;
+
   Map<String, Object?> toJson() => {
     'session': session,
     'start': start,
@@ -979,6 +1068,7 @@ class LinkSessionUpdate {
     'goal': ?goal,
     'context': ?context,
     'quota': ?quota,
+    'queued': ?queued,
   };
 }
 

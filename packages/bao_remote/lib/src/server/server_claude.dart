@@ -28,6 +28,8 @@ class ServerClaude {
          named: _named,
        ) {
     peer.handlers[RemoteProtocol.claudeInstall] = (_, _) => _install();
+    peer.handlers[RemoteProtocol.claudeRefresh] = (_, _) async =>
+        (await _runtime.locate(refresh: true)).executable;
     peer.handlers[RemoteProtocol.claudeUpload] = (params, _) =>
         _upload(paramsOf(params));
   }

@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import '../../ide/ide_hover.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/material_file_icons.dart';
@@ -39,6 +42,51 @@ List<SuggestionMatch> rankGroupedSuggestions(
   return [for (final group in groups.values) ...rankSuggestions(group, query)];
 }
 
+bool _isPath(Suggestion suggestion) =>
+    suggestion.kind == SuggestionKind.file ||
+    suggestion.kind == SuggestionKind.folder;
+
+const _pathLabelStyle = TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600);
+const _pathDetailStyle = TextStyle(fontSize: 11.5);
+
+double _measure(BuildContext context, String text, TextStyle style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}
+
+String _elidePath(BuildContext context, String path, double width) {
+  if (_measure(context, path, _pathDetailStyle) <= width) return path;
+  for (final separator in RegExp(r'[\\/]').allMatches(path)) {
+    final candidate = '…${path.substring(separator.start)}';
+    if (_measure(context, candidate, _pathDetailStyle) <= width) {
+      return candidate;
+    }
+  }
+  final characters = path.characters.toList(growable: false);
+  var from = 1;
+  var to = characters.length;
+  while (from < to) {
+    final middle = (from + to) ~/ 2;
+    final candidate = '…${characters.skip(middle).join()}';
+    if (_measure(context, candidate, _pathDetailStyle) <= width) {
+      to = middle;
+    } else {
+      from = middle + 1;
+    }
+  }
+  return '…${characters.skip(from).join()}';
+}
+
 /// Keyboard-driven popup for @mentions and /commands. The composer owns the
 /// highlighted index; this widget only renders and reports pointer input.
 ///
@@ -61,7 +109,24 @@ class SuggestionMenu extends StatefulWidget {
   final ValueChanged<int> onHighlight;
   final ValueChanged<int> onSelect;
 
-  static const width = 360.0;
+  static const _minWidth = 360.0;
+  static const _maxWidth = 600.0;
+
+  double _width(BuildContext context, double available) {
+    final ceiling = math.min(available, _maxWidth);
+    var width = math.min(ceiling, _minWidth);
+    for (final match in matches) {
+      if (width >= ceiling) break;
+      final suggestion = match.suggestion;
+      if (!_isPath(suggestion)) continue;
+      final label = _measure(context, suggestion.label, _pathLabelStyle);
+      final detail = _measure(context, suggestion.detail, _pathDetailStyle);
+      // Border and list padding, row controls, and the gap between texts.
+      width = math.max(width, label + detail + 76);
+    }
+    return math.min(width.ceilToDouble(), ceiling);
+  }
+
   static const _rowHeight = 30.0;
   static const _headingHeight = 26.0;
   static const _maxVisibleRows = 8;
@@ -128,90 +193,95 @@ class _SuggestionMenuState extends State<SuggestionMenu> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: LayoutBuilder(
+      builder: (context, constraints) =>
+          _buildMenu(context, constraints.maxWidth),
+    ),
+  );
+
+  Widget _buildMenu(BuildContext context, double availableWidth) {
     final entries = _entries;
     final height = entries.isEmpty
         ? SuggestionMenu._rowHeight
         : entries.fold(0.0, (sum, entry) => sum + _heightOf(entry));
     final colors = themeColors;
     // The editor's suggest widget, as the chat input's completions upstream.
-    return Material(
-      type: MaterialType.transparency,
-      child: Container(
-        width: SuggestionMenu.width,
-        decoration: BoxDecoration(
-          color: colors['editorSuggestWidget.background'],
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: colors['editorSuggestWidget.border']),
-          boxShadow: [
-            BoxShadow(
-              color: colors['widget.shadow'],
-              blurRadius: 24,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 7, 10, 3),
-              child: Text(
-                widget.title,
-                style: TextStyle(
-                  color: AppColors.textFaint,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w500,
-                ),
+    return Container(
+      width: widget._width(context, availableWidth),
+      decoration: BoxDecoration(
+        color: colors['editorSuggestWidget.background'],
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors['editorSuggestWidget.border']),
+        boxShadow: [
+          BoxShadow(
+            color: colors['widget.shadow'],
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 7, 10, 3),
+            child: Text(
+              widget.title,
+              style: TextStyle(
+                color: AppColors.textFaint,
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
               ),
             ),
-            // Up to its natural height, less when the window has no room
-            // (the floating layer caps it).
-            Flexible(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight:
-                      height.clamp(
-                        0,
-                        SuggestionMenu._maxVisibleRows *
-                            SuggestionMenu._rowHeight,
-                      ) +
-                      8,
-                ),
-                child: widget.matches.isEmpty
-                    ? Center(
-                        child: Text(
-                          context.l10n.composerNoResults,
-                          style: TextStyle(
-                            color: AppColors.textFaint,
-                            fontSize: 12.5,
-                          ),
+          ),
+          // Up to its natural height, less when the window has no room
+          // (the floating layer caps it).
+          Flexible(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight:
+                    height.clamp(
+                      0,
+                      SuggestionMenu._maxVisibleRows *
+                          SuggestionMenu._rowHeight,
+                    ) +
+                    8,
+              ),
+              child: widget.matches.isEmpty
+                  ? Center(
+                      child: Text(
+                        context.l10n.composerNoResults,
+                        style: TextStyle(
+                          color: AppColors.textFaint,
+                          fontSize: 12.5,
                         ),
-                      )
-                    : ListView.builder(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                        itemExtentBuilder: (index, _) => index < entries.length
-                            ? _heightOf(entries[index])
-                            : null,
-                        itemCount: entries.length,
-                        itemBuilder: (context, at) {
-                          final (:index, :heading) = entries[at];
-                          if (heading != null) return _GroupHeading(heading);
-                          return _SuggestionRow(
-                            match: widget.matches[index],
-                            highlighted: index == widget.highlighted,
-                            onHover: () => widget.onHighlight(index),
-                            onTap: () => widget.onSelect(index),
-                          );
-                        },
                       ),
-              ),
+                    )
+                  : ListView.builder(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                      itemExtentBuilder: (index, _) => index < entries.length
+                          ? _heightOf(entries[index])
+                          : null,
+                      itemCount: entries.length,
+                      itemBuilder: (context, at) {
+                        final (:index, :heading) = entries[at];
+                        if (heading != null) return _GroupHeading(heading);
+                        return _SuggestionRow(
+                          match: widget.matches[index],
+                          highlighted: index == widget.highlighted,
+                          onHover: () => widget.onHighlight(index),
+                          onTap: () => widget.onSelect(index),
+                        );
+                      },
+                    ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -231,8 +301,13 @@ class _SuggestionRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => _buildRow(context, constraints.maxWidth),
+  );
+
+  Widget _buildRow(BuildContext context, double width) {
     final suggestion = match.suggestion;
+    final isPath = _isPath(suggestion);
     final isCommand = suggestion.kind == SuggestionKind.command;
     final colors = themeColors;
     final outline = highlighted
@@ -246,9 +321,26 @@ class _SuggestionRow extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
+    final contentWidth = math.max(0.0, width - (highlighted ? 54 : 36));
+    final labelRoom = suggestion.detail.isEmpty
+        ? contentWidth
+        : math.max(
+            0.0,
+            math.min(contentWidth - 8, math.max(80.0, contentWidth * .65)),
+          );
+    final labelWidth = isPath
+        ? _measure(context, suggestion.label, _pathLabelStyle)
+        : 0.0;
+    final detailRoom = math.max(
+      0.0,
+      contentWidth - math.min(labelRoom, labelWidth) - 8,
+    );
+    final detail = isPath && suggestion.detail.isNotEmpty
+        ? _elidePath(context, suggestion.detail, detailRoom)
+        : suggestion.detail;
     // The editor keeps the focus while the arrows move the highlight: the
     // row says it is the one Enter takes.
-    return Semantics(
+    final row = Semantics(
       button: true,
       selected: highlighted,
       excludeSemantics: true,
@@ -302,20 +394,21 @@ class _SuggestionRow extends StatelessWidget {
                   },
                 ),
                 const SizedBox(width: 6),
-                // A conversation's title takes the room it needs, up to all.
-                if (suggestion.detail.isEmpty)
+                if (suggestion.detail.isEmpty || contentWidth < 60)
                   Expanded(child: label)
                 else ...[
-                  label,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: labelRoom),
+                    child: label,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      suggestion.detail,
+                      detail,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: _pathDetailStyle.copyWith(
                         color: AppColors.textFaint,
-                        fontSize: 11.5,
                       ),
                     ),
                   ),
@@ -334,6 +427,17 @@ class _SuggestionRow extends StatelessWidget {
         ),
       ),
     );
+    if (isPath &&
+        (labelWidth > labelRoom ||
+            detail != suggestion.detail ||
+            (suggestion.detail.isNotEmpty && contentWidth < 60))) {
+      return IdeHover(
+        message: suggestion.value,
+        excludeFromSemantics: true,
+        child: row,
+      );
+    }
+    return row;
   }
 
   TextSpan _highlightedLabel(String label, int offset) {

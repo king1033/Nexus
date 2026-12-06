@@ -26,7 +26,7 @@ import '../lsp/lsp_protocol.dart';
 import '../lsp_ui/lsp_convert.dart';
 
 /// A place in a file the history goes back to.
-typedef NavigationEntry = ({String path, LspPosition position});
+typedef NavigationEntry = ({String path, bool local, LspPosition position});
 
 class NavigationHistoryService extends ChangeNotifier {
   NavigationHistoryService({
@@ -67,7 +67,7 @@ class NavigationHistoryService extends ChangeNotifier {
   NavigationEntry? _here;
 
   /// The file at the front when [_here] was last reset.
-  String? _file;
+  (String, bool)? _file;
 
   /// Set while Go Back / Go Forward moves: that move records nothing.
   bool _navigating = false;
@@ -77,12 +77,16 @@ class NavigationHistoryService extends ChangeNotifier {
 
   /// Where the caret is now, in the active file.
   NavigationEntry? here() {
-    final path = workspace.active?.path;
-    if (path == null) return null;
-    if (_here case final here? when here.path == path) return here;
+    final doc = workspace.active;
+    if (doc == null) return null;
+    if (_here case final here?
+        when here.path == doc.path && here.local == doc.isLocal) {
+      return here;
+    }
     final caret = _caret();
     return (
-      path: path,
+      path: doc.path,
+      local: doc.isLocal,
       position: LspPosition(caret.lineNumber - 1, caret.column - 1),
     );
   }
@@ -92,9 +96,7 @@ class NavigationHistoryService extends ChangeNotifier {
   void record(NavigationEntry? entry) {
     if (entry == null || _navigating) return;
     _lastWentBack = false;
-    if (_back.isEmpty ||
-        _back.last.path != entry.path ||
-        _back.last.position != entry.position) {
+    if (_back.isEmpty || _back.last != entry) {
       _back.add(entry);
       if (_back.length > capacity) _back.removeAt(0);
     }
@@ -107,15 +109,17 @@ class NavigationHistoryService extends ChangeNotifier {
 
   /// The caret moved to [position] in the active file.
   void caretMoved(Position position) {
-    final path = workspace.active?.path;
-    if (path == null) return;
+    final doc = workspace.active;
+    if (doc == null) return;
     final now = (
-      path: path,
+      path: doc.path,
+      local: doc.isLocal,
       position: LspPosition(position.lineNumber - 1, position.column - 1),
     );
     final before = _here;
     if (before != null &&
-        before.path == path &&
+        before.path == now.path &&
+        before.local == now.local &&
         (before.position.line - now.position.line).abs() > threshold) {
       record(before);
     }
@@ -135,15 +139,20 @@ class NavigationHistoryService extends ChangeNotifier {
     _lastWentBack = back;
     _navigating = true;
     unawaited(
-      _open(IdeLocation(entry.path, LspRange(entry.position, entry.position)))
-          .whenComplete(() {
-            // The caret lands after a frame: that move is this navigation's.
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _navigating = false;
-              _here = entry;
-            });
-            WidgetsBinding.instance.scheduleFrame();
-          }),
+      _open(
+        IdeLocation(
+          entry.path,
+          LspRange(entry.position, entry.position),
+          local: entry.local,
+        ),
+      ).whenComplete(() {
+        // The caret lands after a frame: that move is this navigation's.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _navigating = false;
+          _here = entry;
+        });
+        WidgetsBinding.instance.scheduleFrame();
+      }),
     );
     return true;
   }
@@ -172,7 +181,13 @@ class NavigationHistoryService extends ChangeNotifier {
     if (edit == null) return;
     record(here());
     unawaited(
-      _open(IdeLocation(edit.path, LspRange(edit.position, edit.position))),
+      _open(
+        IdeLocation(
+          edit.path,
+          LspRange(edit.position, edit.position),
+          local: edit.local,
+        ),
+      ),
     );
   }
 
@@ -203,6 +218,7 @@ class NavigationHistoryService extends ChangeNotifier {
     final hadEdit = _lastEdit != null;
     _lastEdit = (
       path: doc.path,
+      local: doc.isLocal,
       position: LspPosition(
         change.startLine + lines.length - 1,
         lines.length == 1
@@ -229,7 +245,7 @@ class NavigationHistoryService extends ChangeNotifier {
 
   /// The files of the editors closed, the last last (Reopen Closed
   /// Editor).
-  final List<String> _closed = [];
+  final List<(String, bool)> _closed = [];
 
   bool get canReopenClosed => _closed.isNotEmpty;
 
@@ -272,14 +288,16 @@ class NavigationHistoryService extends ChangeNotifier {
     if (doc.label != null || doc.isUntitled) return;
     final hadClosed = _closed.isNotEmpty;
     _closed
-      ..remove(doc.path)
-      ..add(doc.path);
+      ..remove((doc.path, doc.isLocal))
+      ..add((doc.path, doc.isLocal));
     if (!hadClosed) notifyListeners();
   }
 
   /// The file Reopen Closed Editor opens: the last closed not open again.
-  String? takeClosed() {
-    final open = {for (final doc in workspace.documents) doc.path};
+  (String, bool)? takeClosed() {
+    final open = {
+      for (final doc in workspace.documents) (doc.path, doc.isLocal),
+    };
     while (_closed.isNotEmpty) {
       final path = _closed.removeLast();
       if (!open.contains(path)) {
@@ -297,8 +315,11 @@ class NavigationHistoryService extends ChangeNotifier {
   /// and their edits are no longer watched.
   void documentsChanged() {
     _watchEdits();
-    final open = {for (final doc in workspace.documents) doc.path};
-    bool closed(NavigationEntry entry) => !open.contains(entry.path);
+    final open = {
+      for (final doc in workspace.documents) (doc.path, doc.isLocal),
+    };
+    bool closed(NavigationEntry entry) =>
+        !open.contains((entry.path, entry.local));
     if (!_back.any(closed) && !_forward.any(closed)) return;
     _back.removeWhere(closed);
     _forward.removeWhere(closed);
@@ -316,7 +337,7 @@ class NavigationHistoryService extends ChangeNotifier {
     }
     if (doc == null) return;
     _editors.add(doc.key);
-    final path = doc.path;
+    final path = (doc.path, doc.isLocal);
     final previous = _file;
     final caret = _caret();
     final before =
@@ -324,17 +345,20 @@ class NavigationHistoryService extends ChangeNotifier {
         (previous == null
             ? null
             : (
-                path: previous,
+                path: previous.$1,
+                local: previous.$2,
                 position: LspPosition(caret.lineNumber - 1, caret.column - 1),
               ));
     if (before != null &&
-        before.path != path &&
-        workspace.documents.any((doc) => doc.path == before.path)) {
+        (before.path, before.local) != path &&
+        workspace.documents.any(
+          (doc) => doc.path == before.path && doc.isLocal == before.local,
+        )) {
       record(before);
     }
     _file = path;
     _here = null;
-    recentFiles.add(path);
+    if (!doc.isLocal) recentFiles.add(doc.path);
   }
 
   /// Tells the title bar's arrows (see [IdeWorkspace.navigation]) where

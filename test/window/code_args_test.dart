@@ -15,6 +15,31 @@ void main() {
       expect(args.goto, isFalse);
     });
 
+    test('SSH locations keep their exact spelling, even with -g', () {
+      final args = CodeArgs.parse([
+        '-g',
+        'ssh://dev:2222/srv/my app#1+:2',
+        'ssh://win/C:/Users/me/app',
+      ], cwd: r'C:\work');
+      expect(args.paths, const [
+        CodeTarget('ssh://dev:2222/srv/my app#1+:2'),
+        CodeTarget('ssh://win/C:/Users/me/app'),
+      ]);
+      expect(args.paths.first.atLine, isNull);
+    });
+
+    test('marking a target local preserves the editor location', () {
+      const target = CodeTarget('/w/a.dart', line: 3, column: 4);
+      final local = target.asLocal();
+      expect(
+        local,
+        const CodeTarget('/w/a.dart', line: 3, column: 4, local: true),
+      );
+      expect(local, isNot(target));
+      expect(local.asLocal(), same(local));
+      expect(const CodeTarget('/w/a.dart:3:4', local: true).atLine, local);
+    });
+
     test('-n, -r and their long names; -n wins over -r', () {
       expect(CodeArgs.parse(['-n'], cwd: '/w').newWindow, isTrue);
       expect(CodeArgs.parse(['--new-window'], cwd: '/w').newWindow, isTrue);

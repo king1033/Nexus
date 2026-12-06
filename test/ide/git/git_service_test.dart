@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:bao_agent/encoding.dart';
 import 'package:bao_remote/local.dart' show runGit;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baocode/ide/git/git_model.dart';
@@ -61,6 +62,37 @@ void main() {
   });
 
   tearDown(() => temp.delete(recursive: true));
+
+  test(
+    'Git decodes legacy blobs without altering NUL-delimited output',
+    () async {
+      const original = '-- 远程服务端脚本配置\r\nlocal id = 1\r\n';
+      File(p.join(root, 'lib', 'legacy.txt'))
+          .writeAsBytesSync(TextEncodings.encode(original, 'gbk'));
+      File(p.join(root, 'lib', 'wide.txt'))
+          .writeAsBytesSync(TextEncodings.encode('UTF-16 文件', 'utf16be'));
+      await git(['add', '--', 'lib/legacy.txt', 'lib/wide.txt']);
+      for (final (name, text) in [
+        ('legacy.txt', original),
+        ('wide.txt', 'UTF-16 文件'),
+      ]) {
+        final result = await runGit([
+          'show',
+          ':lib/$name',
+        ], workingDirectory: root);
+        expect(result.exitCode, 0);
+        expect(result.stdout, text);
+      }
+      final raw = await runGit([
+        'diff',
+        '--cached',
+        '--name-only',
+        '-z',
+      ], workingDirectory: root);
+      expect(raw.stdout, 'lib/legacy.txt\u0000lib/wide.txt\u0000');
+    },
+    skip: !hasGit,
+  );
 
   test('status, stage, unstage, discard and commit', () async {
     final service = IdeGitService(p.join(root, 'lib'));

@@ -27,6 +27,7 @@ void watchExitSignals() {
     try {
       signal.watch().listen((_) {
         appExit(signal.name);
+        EventLog.current?.flush();
         exit(128 + signal.signalNumber);
       });
     } on Object {

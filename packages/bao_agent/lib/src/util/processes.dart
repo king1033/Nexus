@@ -265,9 +265,15 @@ class Shell {
   List<String> arguments(String command, String cwdFile) {
     if (kind == ShellKind.cmd) return run(command);
     if (kind == ShellKind.powershell) return _powershell(command, cwdFile);
-    const script =
-        r'eval "$1" < /dev/null; __bao_status=$?; '
-        r'pwd -P >| "$2" 2>/dev/null; exit $__bao_status';
+    // Git Bash can report mounted paths such as /tmp even for directories
+    // under a Windows drive. Ask for the physical native path where supported.
+    final saveCwd = Platform.isWindows && !baoBash
+        ? r'pwd -P -W >| "$2" 2>/dev/null || pwd -P >| "$2" 2>/dev/null; '
+        : r'pwd -P >| "$2" 2>/dev/null; ';
+    final script =
+        r'eval "$1" < /dev/null; __bao_status=$?; ' +
+        saveCwd +
+        r'exit $__bao_status';
     return ['-c', script, p.basename(executable), command, cwdFile];
   }
 

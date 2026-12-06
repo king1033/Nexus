@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:baocode/ide/git/commit_message.dart';
+import 'package:baocode/ide/ide_input.dart';
 import 'package:baocode/ide/ide_notifications.dart';
 import 'package:baocode/kernel/commit_attribution.dart';
 import 'package:baocode/keybindings/import_dialog.dart';
@@ -19,6 +21,7 @@ import 'package:baocode/settings/app_settings.dart';
 import 'package:baocode/settings/pages/general_page.dart';
 import 'package:baocode/settings/pages/settings_dropdown.dart';
 import 'package:baocode/settings/pages/keybindings_page.dart';
+import 'package:baocode/settings/settings_dialog.dart';
 import 'package:baocode/settings/user_settings.dart';
 import 'package:baocode/tips/builtin_tips.dart';
 import 'package:baocode/tips/feature_tips_view.dart';
@@ -399,4 +402,71 @@ void main() {
     await files.argv.load();
     expect(locale.setting, 'en');
   });
+  testWidgets('custom git commit message rules persist in settings.json and '
+      'reset removes the key', (tester) async {
+    addTearDown(() => CommitMessagePromptSetting.current = () => '');
+    await tester.runAsync(start);
+    CommitMessagePromptSetting.current = () => CommitMessagePromptSetting.parse(
+      files.settings[CommitMessagePromptSetting.settingKey],
+    );
+    await pumpApp(tester);
+    tester
+        .widget<SettingsOpener>(find.byType(SettingsOpener).first)
+        .open(SettingsSection.general);
+    await tester.pumpAndSettle();
+    expect(find.byType(GeneralSettingsPage), findsOneWidget);
+
+    final label = find.text('Git commit message rules');
+    await tester.scrollUntilVisible(
+      label,
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(GeneralSettingsPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(label, findsOneWidget);
+
+    final input = find.byWidgetPredicate(
+      (widget) =>
+          widget is IdeInputBox &&
+          widget.semanticsLabel == 'Git commit message rules',
+    );
+    expect(input, findsOneWidget);
+
+    const rules = 'Use Chinese.\nPrefix with emoji.';
+    await tester.enterText(
+      find.descendant(of: input, matching: find.byType(EditableText)),
+      rules,
+    );
+    await tester.pump();
+    // Blur by tapping the label above the input so onSubmitted fires.
+    tester.widget<IdeInputBox>(input).focusNode!.unfocus();
+    await settle(
+      tester,
+      () => files.settings[CommitMessagePromptSetting.settingKey] == rules,
+    );
+    await tester.pump();
+    expect(CommitMessagePromptSetting.current(), rules);
+    expect(
+      File(files.settings.path).readAsStringSync(),
+      contains('"git.commitMessagePrompt"'),
+    );
+
+    final reset = find.text('Reset');
+    expect(reset, findsOneWidget);
+    await tester.tap(reset);
+    await settle(
+      tester,
+      () => !files.settings.values.containsKey(
+        CommitMessagePromptSetting.settingKey,
+      ),
+    );
+    await tester.pump();
+    expect(CommitMessagePromptSetting.current(), '');
+    expect(find.text('Reset'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 }

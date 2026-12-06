@@ -6,17 +6,23 @@ import 'dart:io';
 
 import 'package:bao_remote/client.dart' show RemotePlatform;
 import 'package:bao_remote/local.dart';
+import 'package:baocode/kernel/claude_code/claude_code_transport.dart'
+    show ClaudeLaunch;
 import 'package:baocode/kernel/claude_code/claude_core_setting.dart';
 import 'package:baocode/kernel/claude_code/claude_install_progress.dart';
 import 'package:baocode/kernel/claude_code/claude_path_setting.dart';
 import 'package:baocode/kernel/claude_code/local_claude_io.dart';
 import 'package:baocode/l10n/l10n.dart';
+import 'package:baocode/models/launch_environment.dart'
+    show ClaudeModelVariables;
 import 'package:baocode/remote/remote_status.dart';
 import 'package:baocode/settings/pages/general_page.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
+import 'remote/remote_harness.dart';
 
 /// The Claude Code run on a machine: the newest of the user's builds and
 /// the one BaoCode downloaded for them, downloaded where there is none
@@ -45,6 +51,7 @@ void main() {
   });
   tearDown(() async {
     ClaudeRelease.baseOverride = null;
+    ClaudeEnvironment.shellOverride = null;
     CliLocator.candidatesOverride = null;
     CliLocator.use(null);
     LocalClaude.runtime = null;
@@ -363,6 +370,187 @@ void main() {
     expect(ClaudeRelease.fileOf('win32-x64'), 'claude.exe');
     expect(ClaudeRelease.fileOf('linux-x64'), 'claude');
   });
+
+  File program(String relative, String contents) {
+    final file = File(p.join(home.path, relative))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(contents);
+    expect(Process.runSync('/bin/chmod', ['+x', file.path]).exitCode, 0);
+    return file;
+  }
+
+  test('POSIX fallback shims run with their own bin on PATH', () async {
+    CliLocator.candidatesOverride = null;
+    final npm = program('.npm-global/bin/claude', '#!/usr/bin/env node\n');
+    final older = program('nvm/versions/node/v9.0.0/bin/claude', '#!/bin/sh\n');
+    final newer = program(
+      'nvm/versions/node/v22.0.0/bin/claude',
+      '#!/usr/bin/env node\n',
+    );
+    program('nvm/versions/node/v22.0.0/bin/node', '#!/bin/sh\necho 2.5.0\n');
+    final onPath = program('already-on-path/claude', '#!/bin/sh\n');
+    final bin = onPath.parent.path;
+    final environment = {
+      'HOME': home.path,
+      'NVM_DIR': p.join(home.path, 'nvm'),
+      'PATH': '$bin:/usr/bin:/bin',
+    };
+
+    final found = CliLocator.installed(environment);
+    final paths = found.map((cli) => cli.executable).toList();
+    expect(
+      paths,
+      containsAllInOrder([onPath.path, npm.path, newer.path, older.path]),
+    );
+    expect(found.first.environment, same(environment));
+    final shim = found.firstWhere((cli) => cli.executable == newer.path);
+    expect(shim.environment['PATH'], '${newer.parent.path}:$bin:/usr/bin:/bin');
+    expect(environment['PATH'], '$bin:/usr/bin:/bin');
+    expect(await ClaudeRuntime.askVersion(shim), '2.5.0');
+  });
+
+  test(
+    'remote locate retries a miss once and start picks up a later PATH',
+    () async {
+      final shell = program('login-shell', r'''#!/bin/sh
+root=${0%/*}
+printf '%s\n' asked >> "$root/shell-reads"
+export HOME="$root" PATH=/usr/bin:/bin BAOCODE_CLAUDE_PATH=
+if [ -f "$root/extra-path" ]; then export PATH="$(cat "$root/extra-path"):$PATH"; fi
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -c ]; then shift; exec /bin/sh -c "$1"; fi
+  shift
+done
+exit 1
+''');
+      ClaudeEnvironment.shellOverride = shell.path;
+      final reads = File(p.join(home.path, 'shell-reads'));
+      final pinned = ClaudeEnvironment.of();
+      expect(ClaudeEnvironment.refresh(), same(pinned));
+      expect(reads.existsSync(), isFalse);
+
+      CliLocator.use(null);
+      CliLocator.candidatesOverride = (env) => [
+        for (final dir in (env['PATH'] ?? '').split(':'))
+          if (dir.isNotEmpty && p.isWithin(home.path, dir))
+            p.join(dir, 'claude'),
+      ];
+      final remote = await RemoteHarness.start();
+      addTearDown(remote.close);
+      await expectLater(
+        remote.client.locateClaude(),
+        throwsA(isA<ClaudeNotInstalled>()),
+      );
+      expect(reads.readAsLinesSync(), hasLength(2));
+      await expectLater(
+        runtime.locate(refresh: true),
+        throwsA(isA<ClaudeNotInstalled>()),
+      );
+      expect(reads.readAsLinesSync(), hasLength(3));
+
+      final installed = program('late-bin/claude', r'''#!/bin/sh
+read -r line
+printf '%s\n' "$line"
+''');
+      final extraPath = File(p.join(home.path, 'extra-path'))
+        ..writeAsStringSync(installed.parent.path);
+      final process = await remote.client.startClaude(
+        cwd: home.path,
+        arguments: [],
+      );
+      process.write(utf8.encode('ready\n'));
+      expect(await process.stdout.transform(utf8.decoder).join(), 'ready\n');
+      expect(await process.exitCode, 0);
+      expect(await remote.client.locateClaude(), installed.path);
+      expect(reads.readAsLinesSync(), hasLength(4));
+
+      final replacement = build('replacement-bin', '3.0.0');
+      extraPath.writeAsStringSync(p.dirname(replacement));
+      expect((await runtime.locate()).executable, installed.path);
+      expect((await runtime.locate(refresh: true)).executable, replacement);
+      expect(reads.readAsLinesSync(), hasLength(5));
+      expect(releases.served, isEmpty);
+    },
+  );
+
+  test(
+    'remote provider launch clears host model variables for that process only',
+    () async {
+      final executable = program('fake-claude', r'''#!/bin/sh
+read -r line
+printf '%s\n' "$ANTHROPIC_MODEL" "$ANTHROPIC_BASE_URL" "$ANTHROPIC_DEFAULT_HAIKU_MODEL" "$CLAUDE_CODE_USE_VERTEX" "$CLAUDE_CONFIG_DIR"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --model ] || [ "$1" = --settings ]; then
+    printf '%s\n' "$1" "$2"
+    shift
+  fi
+  shift
+done
+''');
+      final state = p.join(home.path, 'claude-state');
+      CliLocator.use({
+        'PATH': '/usr/bin:/bin',
+        'HOME': home.path,
+        'BAOCODE_CLAUDE_PATH': executable.path,
+        'BAOCODE_CLAUDE_DATA_PATH': state,
+        'ANTHROPIC_MODEL': 'host-model',
+        'ANTHROPIC_BASE_URL': 'https://host.invalid',
+        'ANTHROPIC_DEFAULT_HAIKU_MODEL': 'host-haiku',
+        'CLAUDE_CODE_USE_VERTEX': '1',
+      });
+      final remote = await RemoteHarness.start();
+      addTearDown(remote.close);
+
+      Future<List<String>> start(ClaudeLaunch launch) async {
+        final process = await remote.client.startClaude(
+          cwd: launch.cwd,
+          arguments: launch.arguments,
+          cleared: [if (launch.env != null) ...ClaudeModelVariables.inherited],
+        );
+        process.write(utf8.encode('ready\n'));
+        final lines = await process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .toList();
+        expect(await process.exitCode, 0);
+        return lines;
+      }
+
+      final explicit = await start(
+        ClaudeLaunch(
+          cwd: home.path,
+          model: 'provider-model',
+          env: const {
+            'ANTHROPIC_MODEL': 'provider-model',
+            'ANTHROPIC_BASE_URL': 'https://provider.invalid',
+          },
+        ),
+      );
+      expect(explicit.take(5), ['', '', '', '', state]);
+      expect(explicit.skip(5).take(3), [
+        '--model',
+        'provider-model',
+        '--settings',
+      ]);
+      expect(
+        (jsonDecode(explicit.last) as Map)['env'],
+        allOf(
+          containsPair('ANTHROPIC_MODEL', 'provider-model'),
+          containsPair('ANTHROPIC_BASE_URL', 'https://provider.invalid'),
+        ),
+      );
+
+      final own = await start(ClaudeLaunch(cwd: home.path, model: 'default'));
+      expect(own.take(5), [
+        'host-model',
+        'https://host.invalid',
+        'host-haiku',
+        '1',
+        state,
+      ]);
+      expect(own, isNot(contains('--model')));
+    },
+  );
 
   testWidgets('its download\'s progress over the chat of a local project', (
     tester,

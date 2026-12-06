@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bao_agent/encoding.dart';
 import 'package:bao_agent/src/tools/file_state.dart';
 import 'package:bao_agent/src/tools/read_tool.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -282,6 +283,57 @@ void main() {
         expect(results[2], contains('Nothing would change'));
         expect(results[3], contains('old_string is not in the file'));
         expect(h.file('a.txt'), 'bar bar\nsay “bye”\n');
+      },
+    );
+
+    test(
+      'Read and Edit retain legacy text encoding and refuse a lossy change',
+      () async {
+        h = await Harness.start();
+        const original = '-- 远程服务端脚本配置\r\nlocal id = 1\r\n';
+        final file = File(p.join(h.cwd, 'legacy.txt'));
+        file.writeAsBytesSync(TextEncodings.encode(original, 'gbk'));
+        final utf16 = File(p.join(h.cwd, 'wide.txt'));
+        utf16.writeAsBytesSync(
+          TextEncodings.encode('UTF-16 文件\r\n', 'utf16be'),
+        );
+        h.model.script.addAll([
+          Reply.tool('Read', {'file_path': file.path}),
+          Reply.tool('Edit', {
+            'file_path': file.path,
+            'old_string': 'id = 1',
+            'new_string': 'id = 2',
+          }),
+          Reply.tool('Edit', {
+            'file_path': file.path,
+            'old_string': 'id = 2',
+            'new_string': 'id = 😀',
+          }),
+          Reply.tool('Read', {'file_path': utf16.path}),
+          Reply.tool('Write', {
+            'file_path': utf16.path,
+            'content': 'UTF-16 文件更新\n',
+          }),
+          Reply.text('ok'),
+        ]);
+        await h.turn('exercise both encodings');
+        expect('${h.toolResults[0]['content']}', contains('远程服务端脚本配置'));
+        expect(h.toolResults[1]['is_error'], isNot(true));
+        expect(h.toolResults[2]['is_error'], true);
+        expect('${h.toolResults[2]['content']}', contains('losslessly'));
+        expect(
+          file.readAsBytesSync(),
+          TextEncodings.encode(
+            original.replaceFirst('id = 1', 'id = 2'),
+            'gbk',
+          ),
+        );
+        expect('${h.toolResults[3]['content']}', contains('UTF-16 文件'));
+        expect(h.toolResults[4]['is_error'], isNot(true));
+        expect(
+          utf16.readAsBytesSync(),
+          TextEncodings.encode('UTF-16 文件更新\r\n', 'utf16be'),
+        );
       },
     );
 

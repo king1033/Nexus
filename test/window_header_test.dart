@@ -1,5 +1,4 @@
-import 'dart:io';
-
+import 'package:baocode/chat/widgets/bao_wordmark.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -393,6 +392,33 @@ void main() {
       find.descendant(of: find.byType(ChatScreen), matching: find.text(title)),
       findsOneWidget,
     );
+  }, variant: _windows);
+
+  testWidgets('Check for Updates opens the manual upgrade page', (
+    tester,
+  ) async {
+    final (workspace, _) = await pumpWindowsApp(tester);
+    workspace.layout = WorkspaceLayout.ide;
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.f1);
+    await tester.pumpAndSettle();
+    final palette = find.byType(IdeQuickInput);
+    await tester.enterText(
+      find.descendant(of: palette, matching: find.byType(EditableText)),
+      '>Check for Updates',
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(palette, findsNothing);
+    final dialog = find.byType(SettingsDialog);
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('Update Nexus manually')),
+      findsOneWidget,
+    );
+    expect(find.text('View Nexus Releases'), findsOneWidget);
   }, variant: _windows);
 
   testWidgets('under the settings, the header\'s left is theirs: the chat\'s '
@@ -866,7 +892,7 @@ void main() {
     );
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  testWidgets('About shows the app icon and the version this build is', (
+  testWidgets('About shows the full Nexus logo and build version', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -884,8 +910,8 @@ void main() {
     await tester.pumpAndSettle();
     // version.dart's, which tool/bump_version.dart keeps with pubspec.yaml.
     expect(find.text(currentAppVersion.marketing), findsOneWidget);
-    final icon = tester.widget<Image>(find.byType(Image));
-    expect((icon.image as AssetImage).assetName, aboutIconAsset);
-    expect(File(aboutIconAsset).existsSync(), isTrue);
+    expect(find.byType(NexusWordmark), findsOneWidget);
+    expect(tester.getSize(find.byType(NexusWordmark)), const Size(112, 32));
+    expect(tester.takeException(), isNull);
   });
 }

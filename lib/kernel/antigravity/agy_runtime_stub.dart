@@ -28,7 +28,20 @@ class _NoAgy implements AgyRuntime {
   void warm() {}
 
   @override
-  Future<List<AgyModel>> models() => Future.error(_unavailable);
+  Future<List<AgyModel>> models({bool refresh = false}) =>
+      Future.error(_unavailable);
+
+  @override
+  String? get signedInAccount => null;
+
+  @override
+  Future<AgyQuota> quota({bool refresh = false}) => Future.error(_unavailable);
+
+  @override
+  AgyQuota? get cachedQuota => null;
+
+  @override
+  Stream<void> get quotaChanges => const Stream.empty();
 
   @override
   Future<void> signIn({Future<void>? cancel}) => Future.error(_unavailable);

@@ -135,6 +135,33 @@ void main() {
     expect(transcript.lastTurnUnprompted, isFalse);
   });
 
+  test('a follow-up owns its stats and an empty turn cannot replace them', () {
+    const usage = TurnUsage(outputTokens: 36);
+    const worked = Duration(seconds: 5);
+    final transcript = Transcript()
+      ..apply(const TurnStarted(1, 'prompt'))
+      ..apply(const ItemUpserted(2, 'prompt', UserMessageItem(text: 'Start')))
+      ..apply(const ItemUpserted(3, 'answer', AssistantTextItem('Started.')))
+      ..apply(const TurnEnded(4, 'prompt', worked: Duration(seconds: 2)))
+      ..apply(const TurnStarted(5, 'follow-up', unprompted: true))
+      ..apply(const ItemUpserted(6, 'reply', AssistantTextItem('Finished.')))
+      ..apply(const TurnEnded(7, 'follow-up', worked: worked, usage: usage))
+      ..apply(const TurnStarted(8, 'empty', unprompted: true))
+      ..apply(const TurnEnded(9, 'empty', worked: Duration(seconds: 18)));
+    final prompt = transcript.itemAt(0) as UserMessageItem;
+    final answer = transcript.itemAt(1) as AssistantTextItem;
+    final reply = transcript.itemAt(2) as AssistantTextItem;
+    expect(prompt.worked, const Duration(seconds: 2));
+    expect(answer.finalReply, isTrue);
+    expect(answer.unprompted, isFalse);
+    expect(answer.worked, isNull);
+    expect(reply.finalReply, isTrue);
+    expect(reply.unprompted, isTrue);
+    expect(reply.worked, worked);
+    expect(reply.usage, usage);
+    expect(reply.at, isNotNull);
+  });
+
   test('a turn that ends mid-thought settles it', () {
     final transcript = Transcript()
       ..apply(const TurnStarted(1, 't1'))

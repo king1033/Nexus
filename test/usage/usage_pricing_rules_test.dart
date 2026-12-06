@@ -234,6 +234,24 @@ void main() {
     );
   });
 
+  test('Fable 5.2 has its own USD rates and 2x Fast mode', () {
+    final price = ClaudePrices.of('claude-fable-5-2');
+    expect(price, isNotNull);
+    final standard = price!.parts(
+      _call(cacheRead: 1000000, cacheWrite: 1000000),
+    );
+    expect(standard.input, 8);
+    expect(standard.output, 40);
+    expect(standard.cacheWrite, 10);
+    expect(standard.cacheRead, closeTo(0.2, 1e-9));
+    expect(price.cacheWriteLong, 16);
+    final fast = price.parts(_call(fast: true, geo: 'us', cacheRead: 1000000));
+    expect(fast.input, closeTo(17.6, 1e-9));
+    expect(fast.output, closeTo(88, 1e-9));
+    expect(fast.cacheRead, closeTo(0.44, 1e-9));
+    expect(ClaudePrices.of('claude-fable-5-1')!.input, 10);
+  });
+
   group('prices by date', () {
     final before = DateTime(2026, 10, 20);
     final after = DateTime(2026, 11, 5);

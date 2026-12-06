@@ -67,6 +67,35 @@ void main() {
     ]);
   });
 
+  test(
+    'Fable alias uses 5.2 without changing the default or explicit 5.1',
+    () async {
+      final turn = await asked('fable', firstParty: false);
+      final catalog = ModelCatalog();
+      expect(catalog.resolve('fable[1m]'), 'claude-fable-5-2');
+      expect(catalog.resolve('default'), 'claude-opus-5-5');
+      expect(catalog.info('claude-fable-5-1').inputPrice, 10);
+      final fable = catalog.info('claude-fable-5-2');
+      expect(fable.contextWindow, 1000000);
+      expect(fable.maxOutput, 128000);
+      expect(fable.effortLevels, ['low', 'medium', 'high', 'xhigh', 'max']);
+      expect(fable.canDisableThinking, isFalse);
+
+      expect(turn.body['model'], 'claude-fable-5-2');
+      expect(turn.body['max_tokens'], 64000);
+      expect(turn.body['thinking'], {'type': 'adaptive'});
+      expect(turn.body['output_config'], {'effort': 'high'});
+      await h.dispose();
+
+      final off = await asked(
+        'fable',
+        settings: {'alwaysThinkingEnabled': false},
+        firstParty: false,
+      );
+      expect(off.body['thinking'], isNull);
+    },
+  );
+
   test("a provider's API: the context in the system prompt, the tools "
       'cached, no system messages', () async {
     final request = await asked('claude-sonnet-5-5', firstParty: false);

@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:bao_remote/claude.dart';
 import 'package:bao_remote/client.dart';
 import 'package:baocode/remote/remote_claude.dart';
+import 'package:baocode/remote/remote_host_settings.dart';
 import 'package:baocode/remote/ssh_host.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -106,6 +109,36 @@ void main() {
     expect(tried, [null]);
     expect(outcome, isA<ClaudeNotInstalled>());
   });
+
+  test(
+    'configured alias persists, without overriding an app-saved host',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('nexus-host-core-');
+      final file = '${dir.path}/remote-hosts.json';
+      final previousSettings = RemoteHostSettings.instance;
+      final settings = RemoteHostSettings.instance = RemoteHostSettings(
+        file: file,
+      );
+      addTearDown(() async {
+        RemoteHostSettings.instance.dispose();
+        RemoteHostSettings.instance = previousSettings;
+        settings.dispose();
+        await dir.delete(recursive: true);
+      });
+      settings.setCore('alias', SshCore.builtin);
+      settings.setCore('cli', SshCore.builtin);
+      RemoteHostSettings.instance = RemoteHostSettings(file: file);
+      expect(remoteCoreOf('alias'), SshCore.builtin);
+      expect(remoteCoreOf('cli'), SshCore.cli);
+      expect((await start('alias', model: true, installed: true)).$1, [
+        'builtin',
+      ]);
+      RemoteHostSettings.instance.setCore('alias', SshCore.auto);
+      final reloaded = RemoteHostSettings(file: file);
+      addTearDown(reloaded.dispose);
+      expect(reloaded.core('alias'), SshCore.auto);
+    },
+  );
 
   test('saved with it, read back', () {
     const server = SshServer(hostName: 'x', core: SshCore.cli);

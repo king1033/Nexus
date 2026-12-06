@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:baocode/chat/composer/composer_embeds.dart';
 import 'package:bao_markdown/bao_markdown.dart';
@@ -59,6 +60,7 @@ import 'package:baocode/workspace/preference_store.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -135,10 +137,18 @@ void _bigWindow(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-Widget _app(Widget home) => MaterialApp(
-  theme: buildAppTheme(),
-  home: Material(child: home),
-);
+Widget _app(Widget home, {TransitionBuilder? builder, String? fontFamily}) {
+  final theme = buildAppTheme();
+  return MaterialApp(
+    theme: fontFamily == null
+        ? theme
+        : theme.copyWith(
+            textTheme: theme.textTheme.apply(fontFamily: fontFamily),
+          ),
+    builder: builder,
+    home: Material(child: home),
+  );
+}
 
 /// A conversation in `/p` (the mock's turn: a read of lib/main.dart, a
 /// search, an edit of it) with the side panel at its right.
@@ -152,6 +162,8 @@ Future<({AgentSidePanel panel, ChatSession session, _Files files})> _pumpChat(
   double titleBarInset = 0,
   Widget? leading,
   bool roomComing = false,
+  TransitionBuilder? builder,
+  String? fontFamily,
 }) async {
   _bigWindow(tester);
   final session = ChatSession(
@@ -189,6 +201,8 @@ Future<({AgentSidePanel panel, ChatSession session, _Files files})> _pumpChat(
           ),
         ),
       ),
+      builder: builder,
+      fontFamily: fontFamily,
     ),
   );
   await tester.pumpAndSettle();
@@ -358,6 +372,110 @@ void main() {
     expect(reads, beforeHide);
   });
 
+  testWidgets(
+    'ACP task output updates the read-only terminal without file reads',
+    (tester) async {
+      final shot = Platform.environment['NEXUS_PHASE5C_TASK_SHOT'];
+      const screenshot = ValueKey('task-output-preview');
+      if (shot != null && Platform.isWindows) {
+        await tester.runAsync(() async {
+          for (final (name, file) in [
+            ('Snapshot', 'segoeui.ttf'),
+            ('JetBrains Mono', 'consola.ttf'),
+          ]) {
+            final data = await File(
+              p.join(Platform.environment['WINDIR']!, 'Fonts', file),
+            ).readAsBytes();
+            await (FontLoader(
+              name,
+            )..addFont(Future.value(ByteData.sublistView(data)))).load();
+          }
+        });
+      }
+      var reads = 0;
+      final files = _Files({})
+        ..reader = (_) async {
+          reads++;
+          return 'unexpected file read';
+        };
+      final task = ValueNotifier(
+        KernelTask(
+          id: 'agy-output',
+          description: 'Background checks',
+          kind: KernelTaskKind.command,
+          status: CommandStatus.running,
+          startedAt: DateTime.now(),
+          stoppable: false,
+        ),
+      );
+      addTearDown(task.dispose);
+      final theme = buildAppTheme();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: shot == null
+              ? theme
+              : theme.copyWith(
+                  textTheme: theme.textTheme.apply(fontFamily: 'Snapshot'),
+                ),
+          home: Material(
+            child: Center(
+              child: RepaintBoundary(
+                key: screenshot,
+                child: SizedBox(
+                  width: 640,
+                  height: 270,
+                  child: ValueListenableBuilder(
+                    valueListenable: task,
+                    builder: (_, value, _) => TerminalPreview(
+                      task: value,
+                      files: files,
+                      onStop: () => fail('not stoppable'),
+                      command: 'check-workspace',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(await _previewScreen(tester), contains('Waiting for output'));
+      task.value = task.value.copyWith(
+        outputPreview: 'Checking the workspace...\n',
+      );
+      await tester.pump();
+      expect(
+        await _previewScreen(tester),
+        endsWith('Checking the workspace...'),
+      );
+      task.value = task.value.copyWith(
+        status: CommandStatus.succeeded,
+        outputPreview: 'Checking the workspace...\n12 checks passed.\n',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        await _previewScreen(tester),
+        '\$ check-workspace\nChecking the workspace...\n12 checks passed.',
+      );
+      expect(find.text('Background checks  ·  Completed'), findsOneWidget);
+      expect(find.byIcon(Codicons.debugStop), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      expect(reads, 0);
+      if (shot != null) {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(screenshot),
+        );
+        await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final data = await image.toByteData(format: ImageByteFormat.png);
+          await File(shot).writeAsBytes(data!.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('failed output reads show an error and can be retried', (
     tester,
   ) async {
@@ -522,11 +640,7 @@ void main() {
       await tester.pumpAndSettle();
       final horizontal = find.descendant(
         of: find.byType(FilePreview),
-        matching: find.byWidgetPredicate(
-          (widget) =>
-              widget is SingleChildScrollView &&
-              widget.scrollDirection == Axis.horizontal,
-        ),
+        matching: find.byKey(const ValueKey('file-preview-text-scroll')),
       );
       final controller = tester
           .widget<SingleChildScrollView>(horizontal)
@@ -583,11 +697,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final sideways = find.byWidgetPredicate(
-      (widget) =>
-          widget is SingleChildScrollView &&
-          widget.scrollDirection == Axis.horizontal,
-    );
+    final sideways = find.byKey(const ValueKey('file-preview-text-scroll'));
     expect(sideways, findsOneWidget);
     final oneLine = tester.getSize(find.text('one')).height;
     expect(tester.getSize(find.text(long)).height, closeTo(oneLine, 0.1));
@@ -634,11 +744,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final horizontal = find.byWidgetPredicate(
-      (widget) =>
-          widget is SingleChildScrollView &&
-          widget.scrollDirection == Axis.horizontal,
-    );
+    final horizontal = find.byKey(const ValueKey('file-preview-text-scroll'));
     final controller = tester
         .widget<SingleChildScrollView>(horizontal)
         .controller!;
@@ -1128,7 +1234,29 @@ void main() {
   testWidgets('two levels keep the selected file when switching sections', (
     tester,
   ) async {
-    final (:panel, :session, files: _) = await _pumpChat(tester);
+    final shot = Platform.environment['NEXUS_NARROW_PREVIEW_SHOT'];
+    const boundaryKey = ValueKey('narrow-file-preview-shot');
+    if (shot != null && Platform.isWindows) {
+      await tester.runAsync(() async {
+        final font = FontLoader('PreviewSegoe')
+          ..addFont(
+            File(r'C:\Windows\Fonts\segoeui.ttf')
+                .readAsBytes()
+                .then(ByteData.sublistView),
+          );
+        await font.load();
+        await (FontLoader(
+          'codicon',
+        )..addFont(rootBundle.load('assets/codicons/codicon.ttf'))).load();
+      });
+    }
+    final (:panel, :session, files: _) = await _pumpChat(
+      tester,
+      builder: shot == null
+          ? null
+          : (_, child) => RepaintBoundary(key: boundaryKey, child: child),
+      fontFamily: shot != null && Platform.isWindows ? 'PreviewSegoe' : null,
+    );
     panel.open(session, FileOpenRequest(_local('p/lib/main.dart')));
     await tester.pumpAndSettle();
     expect(find.text('Changes'), findsOneWidget);
@@ -1144,6 +1272,37 @@ void main() {
     panel.width = AgentSidePanel.minWidth;
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+
+    final actions = find.byKey(const ValueKey('file-preview-actions'));
+    final encoding = find.descendant(of: actions, matching: find.text('UTF-8'));
+    final wrap = find.descendant(
+      of: actions,
+      matching: find.byIcon(Codicons.wordWrap),
+    );
+    expect(encoding.hitTestable(), findsOneWidget);
+    await tester.scrollUntilVisible(
+      wrap,
+      40,
+      scrollable: find.descendant(
+        of: actions,
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(wrap.hitTestable(), findsOneWidget);
+    if (shot != null) {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundaryKey),
+      );
+      await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        try {
+          final data = await image.toByteData(format: ImageByteFormat.png);
+          await File(shot).writeAsBytes(data!.buffer.asUint8List());
+        } finally {
+          image.dispose();
+        }
+      });
+    }
   });
 
   testWidgets('the files page lists the project as the IDE\'s explorer; a '
@@ -1959,7 +2118,10 @@ void main() {
         );
       }
       await tester.pumpAndSettle();
-      final strip = find.byType(TabStripScroll);
+      final strip = find.ancestor(
+        of: find.text('long_file_name_9.dart'),
+        matching: find.byType(TabStripScroll),
+      );
       final controller = tester.widget<TabStripScroll>(strip).controller;
       expect(controller.offset, greaterThan(0));
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);

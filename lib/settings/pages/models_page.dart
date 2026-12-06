@@ -59,17 +59,20 @@ const modelTestPrompt =
     'Output the numbers 1 through 120 separated by a single space. '
     'No commas, no newlines, no explanation.';
 
-/// Tests [model] through Claude Code, as a session reaches it: the
-/// provider's environment, the proxy, the upstream.
+/// Tests [model] through its effective protocol. ACP uses the project host
+/// when [location] is remote.
 Future<ClaudeTimedAnswer> testModelThroughClaudeCode(
   ModelProvider provider,
   ProviderModel model, {
   Future<void>? cancel,
-}) => timeClaudeAnswer(
+  String? location,
+}) => timeProviderAnswer(
+  provider,
+  model,
   'Do exactly as asked.',
   modelTestPrompt,
-  model: modelRef(provider.id, model.id),
   cancel: cancel,
+  location: location,
 );
 
 /// Settings → Models: Claude Code as set up on this machine, and the
@@ -80,7 +83,8 @@ class ModelsSettingsPage extends StatefulWidget {
     super.key,
     required this.providers,
     this.listModels = listUpstreamModels,
-    this.testModel = testModelThroughClaudeCode,
+    this.testModel,
+    this.modelTestLocation,
     this.codex,
     this.workspace,
     this.featured,
@@ -90,7 +94,8 @@ class ModelsSettingsPage extends StatefulWidget {
 
   final ModelProviders providers;
   final ModelLister listModels;
-  final ModelTester testModel;
+  final ModelTester? testModel;
+  final String? modelTestLocation;
 
   /// The limit resets of Claude Code's sign-in here; the app's when null.
   final ClaudeResetsService? claudeResets;
@@ -133,6 +138,7 @@ class ModelsSettingsPage extends StatefulWidget {
       ProviderProtocol.anthropic => l10n.modelsProtocolAnthropic,
       ProviderProtocol.openaiChat => 'OpenAI Chat Completions',
       ProviderProtocol.openaiResponses => 'OpenAI Responses',
+      ProviderProtocol.gemini => l10n.modelsProtocolGemini,
       ProviderProtocol.codex => 'ChatGPT (Codex)',
       ProviderProtocol.antigravity => 'Antigravity',
       ProviderProtocol.agy => 'Antigravity ACP',
@@ -253,6 +259,7 @@ class _ModelsSettingsPageState extends State<ModelsSettingsPage> {
           provider: open,
           listModels: widget.listModels,
           testModel: widget.testModel,
+          modelTestLocation: widget.modelTestLocation,
           codex: widget.codex ?? codexService,
           workspace: widget.workspace,
           magpie: _magpie,
@@ -906,7 +913,8 @@ class ProviderSettingsPage extends StatefulWidget {
     required this.listModels,
     required this.onBack,
     this.onOpen,
-    this.testModel = testModelThroughClaudeCode,
+    this.testModel,
+    this.modelTestLocation,
     this.codex,
     this.workspace,
     this.magpie,
@@ -919,7 +927,8 @@ class ProviderSettingsPage extends StatefulWidget {
 
   /// Opens upstream [id]'s page in its place: a copy of it, made.
   final ValueChanged<String>? onOpen;
-  final ModelTester testModel;
+  final ModelTester? testModel;
+  final String? modelTestLocation;
 
   /// The ChatGPT (Codex) providers' accounts; the app's when null.
   final CodexService? codex;
@@ -1219,11 +1228,16 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
         final model = queue.removeAt(0);
         _ModelTest test;
         try {
-          final answer = await widget.testModel(
-            _providerNow,
-            model,
-            cancel: _closed.future,
-          );
+          final provider = _providerNow;
+          final testModel = widget.testModel;
+          final answer = await (testModel != null
+              ? testModel(provider, model, cancel: _closed.future)
+              : testModelThroughClaudeCode(
+                  provider,
+                  model,
+                  cancel: _closed.future,
+                  location: widget.modelTestLocation,
+                ));
           test = _ModelTest(answer: answer);
         } on ClaudeHaikuCancelled {
           return;
@@ -1343,19 +1357,56 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
     await _providers.remove(_provider.id);
   }
 
-  /// Deletes this upstream, once confirmed. Shown in its advanced section,
-  /// or at its foot for Antigravity, which has none.
-  Widget _deleteRow(BuildContext context) {
+  /// The upstream's title, with duplicate and delete right beside it so they
+  /// are easy to find without opening Advanced.
+  Widget _header(BuildContext context) {
     final l10n = context.l10n;
-    return SettingsRow(
-      label: l10n.modelsDelete,
-      description: l10n.modelsDeleteDescription,
-      trailing: IdeButton(
-        label: l10n.modelsDelete,
-        icon: Codicons.trash,
-        secondary: true,
-        onPressed: () => unawaited(_delete()),
+    final provider = _provider;
+    final title = Text(
+      provider.name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: SettingsText.title,
+    );
+    final actions = [
+      if (!_follows && provider.protocol != ProviderProtocol.agy)
+        IdeHover(
+          message: l10n.modelsDuplicateProviderDescription,
+          child: IdeButton(
+            label: l10n.modelsDuplicateProvider,
+            icon: Codicons.copy,
+            secondary: true,
+            onPressed: () => unawaited(_duplicate()),
+          ),
+        ),
+      IdeHover(
+        message: l10n.modelsDeleteDescription,
+        child: IdeButton(
+          label: l10n.modelsDelete,
+          icon: Codicons.trash,
+          secondary: true,
+          onPressed: () => unawaited(_delete()),
+        ),
       ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) =>
+          constraints.maxWidth < SettingsRow.stackBelow
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                title,
+                const SizedBox(height: 10),
+                Wrap(spacing: 6, runSpacing: 6, children: actions),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(child: title),
+                const SizedBox(width: 12),
+                SettingsButtons(children: actions),
+              ],
+            ),
     );
   }
 
@@ -1383,7 +1434,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
           ),
         ),
         const SizedBox(height: 8),
-        Text(provider.name, style: SettingsText.title),
+        _header(context),
         const SizedBox(height: 16),
         _connection(context),
         if (provider.protocol == ProviderProtocol.agy) ...[
@@ -1436,9 +1487,6 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
             onToggle: () => setState(() => _advancedOpen = !_advancedOpen),
             children: _advanced(context),
           ),
-        ] else ...[
-          const SizedBox(height: 16),
-          _deleteRow(context),
         ],
       ],
     );
@@ -1806,15 +1854,20 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
           provider.protocol != ProviderProtocol.agy) ...[
         SettingsRow(
           label: l10n.modelsBaseUrl,
-          description: provider.protocol.proxied
-              ? l10n.modelsBaseUrlOpenAIHint
-              : l10n.modelsBaseUrlAnthropicHint,
+          description: switch (provider.protocol) {
+            ProviderProtocol.gemini => l10n.modelsBaseUrlGeminiHint,
+            ProviderProtocol.anthropic => l10n.modelsBaseUrlAnthropicHint,
+            _ => l10n.modelsBaseUrlOpenAIHint,
+          },
           trailing: _Field(
             value: provider.baseUrl,
             label: l10n.modelsBaseUrl,
-            placeholder: provider.protocol.proxied
-                ? 'https://api.openai.com/v1'
-                : 'https://api.anthropic.com',
+            placeholder: switch (provider.protocol) {
+              ProviderProtocol.gemini =>
+                'https://generativelanguage.googleapis.com/v1beta',
+              ProviderProtocol.anthropic => 'https://api.anthropic.com',
+              _ => 'https://api.openai.com/v1',
+            },
             onCommit: (url) =>
                 unawaited(_save(_providerNow.copyWith(baseUrl: url.trim()))),
           ),
@@ -1968,7 +2021,10 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
           trailing: _Field(
             value: provider.endpointUrl ?? '',
             label: l10n.modelsEndpointUrl,
-            placeholder: '${UpstreamUrls.endpointByBase(provider) ?? ''}',
+            placeholder: UpstreamUrls.endpointPlaceholder(
+              provider,
+              byBase: true,
+            ),
             onCommit: (url) =>
                 unawaited(_save(_providerNow.copyWith(endpointUrl: () => url))),
           ),
@@ -2077,6 +2133,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
               onMove: (ids) => unawaited(_reorderModels(ids)),
               child: _ModelRow(
                 model: model,
+                agy: provider.protocolOf(model) == ProviderProtocol.agy,
                 draggable: shown.length > 1,
                 endpoint: switch (provider.protocolOf(model)) {
                   final protocol when protocol != provider.protocol => protocol,
@@ -2274,7 +2331,12 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
           onChanged: (value) =>
               unawaited(_save(_providerNow.copyWith(preserveThinking: value))),
         ),
-      if (protocols.any((protocol) => protocol.proxied))
+      if (protocols.any(
+        (protocol) =>
+            protocol == ProviderProtocol.openaiChat ||
+            protocol == ProviderProtocol.openaiResponses ||
+            protocol == ProviderProtocol.codex,
+      ))
         SettingsSwitchRow(
           label: l10n.modelsPromptCacheKey,
           description: l10n.modelsPromptCacheKeyDescription,
@@ -2314,18 +2376,6 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
           ),
         ],
       ),
-      if (!_follows)
-        SettingsRow(
-          label: l10n.modelsDuplicateProvider,
-          description: l10n.modelsDuplicateProviderDescription,
-          trailing: IdeButton(
-            label: l10n.modelsDuplicateProvider,
-            icon: Codicons.copy,
-            secondary: true,
-            onPressed: () => unawaited(_duplicate()),
-          ),
-        ),
-      _deleteRow(context),
     ];
   }
 }
@@ -2377,6 +2427,7 @@ Map<String, String> parseHeaders(String text) => {
 class _ModelRow extends StatelessWidget {
   const _ModelRow({
     required this.model,
+    required this.agy,
     this.draggable = false,
     this.endpoint,
     required this.test,
@@ -2388,6 +2439,7 @@ class _ModelRow extends StatelessWidget {
   });
 
   final ProviderModel model;
+  final bool agy;
 
   /// Shows that it can be dragged to a new place (see [_DragRow]).
   final bool draggable;
@@ -2453,6 +2505,7 @@ class _ModelRow extends StatelessWidget {
                         switch (endpoint) {
                           ProviderProtocol.openaiChat => 'Chat Completions',
                           ProviderProtocol.openaiResponses => 'Responses',
+                          ProviderProtocol.gemini => 'Gemini',
                           _ => 'Anthropic',
                         },
                         tooltip:
@@ -2494,7 +2547,7 @@ class _ModelRow extends StatelessWidget {
           SizedBox(
             width: 48,
             child: Text(
-              switch (model.contextWindow) {
+              switch (agy ? null : model.contextWindow) {
                 final tokens? => formatTokens(tokens),
                 null => '—',
               },

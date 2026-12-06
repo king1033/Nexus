@@ -19,6 +19,7 @@ import '../kernel/agent_kernel.dart';
 import '../kernel/kernel_registry.dart';
 import '../kernel/kernel_types.dart';
 import '../l10n/l10n.dart';
+import '../models/model_provider.dart' show parseModelRef;
 import '../models/model_providers.dart';
 import '../theme/workbench_theme.dart' show ColorThemeStorage;
 import '../remote/remote_location.dart';
@@ -195,11 +196,35 @@ class AgentThread {
 
   /// The user named it: a title generated meanwhile is dropped.
   bool _named = false;
+  bool _titling = false;
+  bool _titledByApp = false;
+  String? _fallbackTitle;
 
   /// Last time it started, stopped, or asked something.
   DateTime updatedAt;
   bool pinned;
   bool archived;
+
+  /// When the latest non-interrupted turn finished in this run; null until
+  /// a turn ends here.
+  DateTime? get lastCompletedAt => _lastCompletedAt;
+  DateTime? _lastCompletedAt;
+  int _completedSeq = 0;
+
+  /// Since when it has been waiting on the user ([ThreadStatus.needsInput]).
+  DateTime? get needsInputSince => _needsInputSince;
+  DateTime? _needsInputSince;
+
+  /// Start of the current run, including background tasks.
+  DateTime? get runningSince => _runningSince;
+  DateTime? _runningSince;
+
+  /// The pending approval or question, without opening a closed session.
+  InteractionRequest? get pendingInteraction => _session?.pendingInteraction;
+
+  /// Whether a written plan awaits the user's go-ahead, without opening a
+  /// closed session.
+  bool get canStartPlan => _session?.canStartPlan ?? false;
 
   /// The last turn end the user has seen (see [ChatSession.lastTurnEndSeq]).
   int _seenSeq;
@@ -254,6 +279,7 @@ class AgentThread {
   _Snapshot get _snapshot => (
     status: status,
     background: runsInBackground,
+    lastCompletedSeq: _completedSeq,
     title: title,
     diff: diff,
     kernel: kernel.id,
@@ -269,6 +295,7 @@ class AgentThread {
 typedef _Snapshot = ({
   ThreadStatus status,
   bool background,
+  int lastCompletedSeq,
   String title,
   ({int added, int removed})? diff,
   String kernel,
@@ -335,6 +362,39 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   List<Project> get projects => List.unmodifiable(_projects);
   final List<Project> _projects;
 
+  /// Whether a local launcher can reopen this exact saved SSH project.
+  bool isSavedVisibleRemoteProject(String path) {
+    final host = RemoteLocation.hostOf(path);
+    if (host == null || host.isEmpty) return false;
+    return (_folders.contains(path) ||
+            _recentFolders.contains(path) ||
+            _projects.any((project) => project.path == path)) &&
+        !isHidden(projectAt(path));
+  }
+
+  /// Saved folders on this host, with recently opened ones first.
+  Iterable<String> savedRemoteFoldersOn(String host) sync* {
+    for (final path in {
+      ..._recentFolders,
+      ..._folders,
+      for (final project in _projects) project.path,
+    }) {
+      if (RemoteLocation.hostOf(path) == host &&
+          isSavedVisibleRemoteProject(path)) {
+        yield path;
+      }
+    }
+  }
+
+  /// Whether a local launcher can reopen this exact recent SSH file.
+  bool isSavedVisibleRemoteFile(String path) {
+    final host = RemoteLocation.hostOf(path);
+    return host != null &&
+        host.isNotEmpty &&
+        _recentFiles.contains(path) &&
+        (_sshHosts.contains(host) || savedRemoteFoldersOn(host).isNotEmpty);
+  }
+
   /// The agents, but those about to be deleted ([deleteLater]).
   List<AgentThread> get threads => List.unmodifiable(
     _deleting.isEmpty
@@ -395,6 +455,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     for (final workspace in _workspaces.values) {
       _project(workspace.path);
     }
+    final remoteToList = <Project>[];
     for (final folder in _folders) {
       if (listed.contains(folder)) continue;
       final project = _project(folder);
@@ -406,7 +467,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       if (isHidden(project)) {
         _unlisted.add(folder);
       } else {
-        unawaited(_listKept(project));
+        remoteToList.add(project);
       }
     }
     final demo = await _welcomeNew();
@@ -429,6 +490,23 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       create();
     } else {
       notifyListeners();
+    }
+    // Trigger background remote session listing only after the active view /
+    // selected project is restored, and only for hosts currently shown in the
+    // sidebar or open in a window/pane. Other remote hosts stay idle in
+    // `_unlisted` until the user switches to them, avoiding simultaneous
+    // startup connections against shared jump hosts.
+    final openFolders = {
+      ?_ideFolder,
+      ..._windowFolders,
+      ?_selected?.project.path,
+    };
+    for (final project in remoteToList) {
+      if (listsHost(project.host) || openFolders.contains(project.path)) {
+        unawaited(_listKept(project));
+      } else {
+        _unlisted.add(project.path);
+      }
     }
   }
 
@@ -660,6 +738,12 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     if (_listeners.remove(thread) case final listener?) {
       was.removeListener(listener);
     }
+    // Turn sequences restart with the new session. Keep the unread state
+    // and completion time, but compare future turns against the new sequence.
+    thread._seenSeq = thread.unread ? -1 : 0;
+    thread._completedSeq = 0;
+    thread._needsInputSince = null;
+    thread._runningSince = null;
     thread._session = null;
     thread._goneOnElsewhere = false;
     // Opened anew, and listened to (see [_listen]).
@@ -850,7 +934,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
               resume: session,
               // As it was left, or as a new agent starts.
               settings: _setUp(session.cwd, {
-                ..._preferredSettings,
+                ..._preferredSettingsFor(session.cwd),
                 ...?_agentSettings[session.id],
               }),
               workspace: () => _kernelWorkspace(session.cwd),
@@ -1000,13 +1084,12 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
 
   /// Folders and files the IDE opened, the most recent first.
   ///
-  /// A project hidden from the sidebar is not a selectable recent project
-  /// either. Folders that are not projects yet remain available so opening a
-  /// new folder in the IDE still works as before.
+  /// Hidden projects and SSH folders taken off with a host are not selectable.
   List<String> get recentFolders => List.unmodifiable([
     for (final path in _recentFolders)
-      if (!_projects.any((project) => project.path == path) ||
-          !_hiddenProjects.containsKey(path))
+      if (!_hiddenProjects.containsKey(path) ||
+          (!RemoteLocation.isRemote(path) &&
+              !_projects.any((project) => project.path == path)))
         path,
   ]);
   List<String> get recentFiles => List.unmodifiable(_recentFiles);
@@ -1426,16 +1509,29 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   KernelDescriptor get preferredKernel => _preferredKernel;
   KernelDescriptor _preferredKernel;
 
-  /// The mode, model, context and effort a new agent starts with: the
-  /// last ones picked.
-  Map<String, String> get _preferredSettings => Map.unmodifiable(_settings);
+  /// A remote session inherits its own host's model selection.
+  Map<String, String> _preferredSettingsFor(String? cwd) {
+    final host = cwd == null ? null : RemoteLocation.hostOf(cwd);
+    if (host == null) return Map.unmodifiable(_settings);
+    final key = KernelChoiceKind.model.name;
+    final settings = Map<String, String>.of(_settings)..remove(key);
+    if (_hostModels[host] case final model?) settings[key] = model;
+    return settings;
+  }
 
-  /// The model a new agent starts on: Settings → Models' pick, else the
-  /// one last picked; null for its kernel's own.
-  String? get newAgentModel =>
-      ModelProviders.current.defaultModel ??
-      _settings[KernelChoiceKind.model.name];
+  /// A new session's model preference, before a project setup overrides it.
+  /// Remote aliases keep their own pick and never use a local CLI model ID.
+  String? newAgentModelFor(String cwd) {
+    final fallback = ModelProviders.current.defaultModel;
+    if (RemoteLocation.hostOf(cwd) case final host?) {
+      return _hostModels[host] ??
+          (parseModelRef(fallback) == null ? null : fallback);
+    }
+    return fallback ?? _settings[KernelChoiceKind.model.name];
+  }
+
   final Map<String, String> _settings = {};
+  final Map<String, String> _hostModels = {};
 
   /// Language servers the Fast Ide is not to recommend installing again.
   Set<String> get ignoredServerRecommendations =>
@@ -1753,6 +1849,21 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     if (_unlisted.remove(path)) unawaited(_listKept(_project(path)));
   }
 
+  /// Lists deferred remote projects whose host is now shown in the sidebar.
+  void _listShownRemoteProjects() {
+    if (_unlisted.isEmpty) return;
+    final due = <String>[];
+    for (final path in _unlisted) {
+      final project = _project(path);
+      if (isHidden(project)) continue;
+      if (listsHost(project.host)) due.add(path);
+    }
+    for (final path in due) {
+      _unlisted.remove(path);
+      unawaited(_listKept(_project(path)));
+    }
+  }
+
   /// The order the user dragged projects in, by path.
   final List<String> _projectOrder = [];
 
@@ -1874,11 +1985,11 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   void addSshHost(String host) {
     if (_sshHosts.contains(host)) return;
     _sshHosts.add(host);
-    for (final project in _projects.toList()) {
-      if (project.host == host && _hiddenWithHost.remove(project.path)) {
-        _hiddenProjects.remove(project.path);
-        _listUnlisted(project.path);
-      }
+    for (final path in _hiddenWithHost.toList()) {
+      if (RemoteLocation.hostOf(path) != host) continue;
+      _hiddenWithHost.remove(path);
+      _hiddenProjects.remove(path);
+      _listUnlisted(path);
     }
     _save();
     notifyListeners();
@@ -1890,11 +2001,16 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     _sshHosts.remove(host);
     _sshServers.remove(host);
     final now = DateTime.now();
-    for (final project in _projects) {
+    for (final path in {
+      ..._folders,
+      ..._recentFolders,
+      for (final project in _projects) project.path,
+    }) {
       // Those off already stay as they were (see [addSshHost]).
-      if (project.host == host && !_hiddenProjects.containsKey(project.path)) {
-        _hiddenProjects[project.path] = now;
-        _hiddenWithHost.add(project.path);
+      if (RemoteLocation.hostOf(path) == host &&
+          !_hiddenProjects.containsKey(path)) {
+        _hiddenProjects[path] = now;
+        _hiddenWithHost.add(path);
       }
     }
     if (_sidebarHost == host) _sidebarHost = null;
@@ -1916,6 +2032,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     _sidebarAll = false;
     _save();
     notifyListeners();
+    _listShownRemoteProjects();
   }
 
   /// Whether the sidebar lists the projects and agents of this machine and
@@ -1939,6 +2056,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     _sidebarAll = all;
     _save();
     notifyListeners();
+    if (all) _listShownRemoteProjects();
   }
 
   /// Whether the sidebar lists what is on [host] (this machine for null).
@@ -2015,6 +2133,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     if (listsHost(host) || isHidden(thread.project)) return;
     _sidebarHost = host;
     _save();
+    _listShownRemoteProjects();
   }
 
   /// Moves [project] in [sidebarProjects] to just before [before], or
@@ -2732,8 +2851,13 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     _expandedGroups.removeWhere(gone);
     _projectOrder.retainWhere(paths.contains);
     _pinnedProjects.retainWhere(paths.contains);
-    _hiddenProjects.removeWhere((path, _) => !paths.contains(path));
-    _hiddenWithHost.retainWhere(paths.contains);
+    // A recent-only SSH folder can still be reopened by a local launcher.
+    // Keep its hidden state even when no session catalog lists the folder.
+    bool keepsHidden(String path) =>
+        paths.contains(path) ||
+        (RemoteLocation.isRemote(path) && _recentFolders.contains(path));
+    _hiddenProjects.removeWhere((path, _) => !keepsHidden(path));
+    _hiddenWithHost.retainWhere(keepsHidden);
     _order.removeWhere((path, _) => !paths.contains(path));
     _projectIcons.removeWhere(
       (path, _) => !paths.contains(path) && !path.startsWith(_hostIcon),
@@ -3048,6 +3172,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       _layout = WorkspaceLayout.ide;
     }
     _settings.addAll(strings(kept['settings']));
+    _hostModels.addAll(strings(kept['hostModels']));
     // A provider's model's context (by its number of tokens) was kept as
     // shown, picked or not, before #914: let go once, for each to follow
     // its upstream until one is picked.
@@ -3255,6 +3380,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       'layout': _layout.name,
       if (_paneTabs) 'paneTabs': true,
       'settings': _settings,
+      if (_hostModels.isNotEmpty) 'hostModels': _hostModels,
       'contextPicks': 1,
       'agents': _agentSettings,
       'ignoredRecommendations': [..._ignoredRecommendations],
@@ -3398,8 +3524,8 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   void _add(AgentThread thread) {
     _threads.add(thread);
     thread._onOpened = _listen;
-    if (thread.isOpen) _listen(thread);
     _snapshots[thread] = thread._snapshot;
+    if (thread.isOpen) _listen(thread);
   }
 
   void _listen(AgentThread thread) {
@@ -3411,6 +3537,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     void listener() => _sync(thread);
     _listeners[thread] = listener;
     thread.session.addListener(listener);
+    _snapshots[thread] = thread._snapshot;
   }
 
   /// Keeps the sidebar current as the agent works: names a new agent after
@@ -3426,8 +3553,24 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     } else {
       thread._quietSince ??= DateTime.now();
     }
-    // Renamed in Claude Code (/rename): named so here too.
-    if (session.takeRenamed() case final title?) rename(thread, title);
+    if (session.takeRenamed() case final change?) {
+      final title = change.title;
+      final automatic = change.automatic;
+      if (automatic) {
+        if (!thread._named &&
+            !thread._titledByApp &&
+            thread.record == null &&
+            !isAppFolder(thread.project.path)) {
+          if (thread._wantsTitle || thread._titling) {
+            thread._fallbackTitle = title;
+          } else {
+            thread._title = title;
+          }
+        }
+      } else {
+        rename(thread, title);
+      }
+    }
     // An agent of the app's own (a bot's) is named by it, not by what it
     // was first told, nor by a model.
     if (isAppFolder(thread.project.path)) {
@@ -3452,8 +3595,25 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     }
     // What ends in view is seen, while the window is in front.
     if (_windowActive && isShown(thread)) thread._markSeen();
+    if (session.lastTurnEndSeq > thread._completedSeq) {
+      thread._completedSeq = session.lastTurnEndSeq;
+      if (!session.lastTurnInterrupted) {
+        thread._lastCompletedAt = DateTime.now();
+      }
+    }
+    if (thread.status == ThreadStatus.needsInput) {
+      thread._needsInputSince ??= DateTime.now();
+    } else {
+      thread._needsInputSince = null;
+    }
+    if (thread.shownStatus == ThreadStatus.running) {
+      thread._runningSince ??= DateTime.now();
+    } else {
+      thread._runningSince = null;
+    }
     // Pinned or archived before its first message gave it an id.
     if (thread.pinned || thread.archived) _keepMarks(thread);
+    _keepAside(thread);
     final before = _snapshots[thread];
     final snapshot = thread._snapshot;
     if (snapshot == before) return;
@@ -3478,7 +3638,16 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
         before.permission,
         snapshot.permission,
       );
-      remember(KernelChoiceKind.model, before.model, snapshot.model);
+      final cwd = session.kernelContext.cwd ?? thread.project.path;
+      if (RemoteLocation.hostOf(cwd) case final host?) {
+        if (snapshot.model case final model?
+            when before.model != null && model != before.model) {
+          _hostModels[host] = model;
+          changed = true;
+        }
+      } else {
+        remember(KernelChoiceKind.model, before.model, snapshot.model);
+      }
       remember(KernelChoiceKind.effort, before.effort, snapshot.effort);
       remember(KernelChoiceKind.context, before.context, snapshot.context);
       // And each model's own, for it to go back to (see modelSettingKey):
@@ -3535,6 +3704,24 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
                 null => false,
               },
             });
+
+  /// Marks every unread agent listed in the sidebar as seen without
+  /// touching those waiting on the user ([ThreadStatus.needsInput]).
+  void markAllUnreadSeen() {
+    var changed = false;
+    for (final thread in _threads) {
+      if (thread.archived ||
+          isHidden(thread.project) ||
+          !listsInSidebar(thread) ||
+          thread.shownStatus != ThreadStatus.unread) {
+        continue;
+      }
+      thread._markSeen();
+      _snapshots[thread] = thread._snapshot;
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
 
   /// Marks what shows as seen, while the window is in front; whether any
   /// was unread.
@@ -3886,9 +4073,8 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
         } ??
         _preferredKernel;
     final settings = _setUp(project.path, {
-      ..._preferredSettings,
-      // Settings → Models' pick, if any, over the last one.
-      KernelChoiceKind.model.name: ?ModelProviders.current.defaultModel,
+      ..._preferredSettingsFor(project.path),
+      KernelChoiceKind.model.name: ?newAgentModelFor(project.path),
     });
     final cwd = project.path;
     final thread = AgentThread._(
@@ -3921,11 +4107,13 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     AgentThread thread, {
     ComposerMessage? message,
     String? before,
+    String? after,
   }) async {
     final forked = await _fork(
       thread,
       '${thread.localizedTitle(l10n())} (fork)',
       before: before,
+      after: after,
     );
     if (forked != null && message != null && !message.isEmpty) {
       unawaited(_sendOnceRead(forked, message));
@@ -3951,9 +4139,14 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     AgentThread thread,
     String title, {
     String? before,
+    String? after,
   }) async {
     final session = thread.session;
-    final record = await session.fork(title: title, before: before);
+    final record = await session.fork(
+      title: title,
+      before: before,
+      after: after,
+    );
     if (record == null || _disposed) return null;
     final settings = {
       for (final kind in KernelChoiceKind.values)
@@ -3979,7 +4172,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
           cwd: record.cwd,
           resume: record,
           settings: _setUp(record.cwd, {
-            ..._preferredSettings,
+            ..._preferredSettingsFor(record.cwd),
             ...?_agentSettings[record.id],
           }),
           workspace: () => _kernelWorkspace(record.cwd),
@@ -3995,11 +4188,17 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
 
   // --- Asides (/btw) -----------------------------------------------------
 
-  /// The conversations asked beside others (`/btw`), by their session's
-  /// id: [parent] the one each is listed under, [from] the one it was
-  /// copied from (the parent, or another aside of it), [at] the id of the
-  /// last item of [from]'s it holds, where [from] shows it.
+  /// The conversations asked beside others (`/btw`) or started from another
+  /// conversation (`session_new`), by their session's id: [parent] the one
+  /// each is listed under, [from] the one it came from (the parent, or
+  /// another child of it), [at] the id of the last item of [from]'s it holds
+  /// (for `/btw` cards; null for delegated sub-conversations).
   final Map<String, ({String parent, String from, String? at})> _asides = {};
+
+  /// Sub-conversations attached before their session (or their parent's) had
+  /// an id, moved into [_asides] once both ids are known (see [_keepAside]).
+  final Map<AgentThread, ({AgentThread parent, AgentThread from})>
+  _pendingAsides = Map.identity();
 
   /// What an aside's agent is told with its first message.
   static const asideNote =
@@ -4011,24 +4210,42 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       'again before changing it, and do not undo or overwrite what it is '
       'changing.</system-reminder>';
 
-  /// The conversation [thread] was asked beside (see [askBeside]); null
-  /// for one that was not, or once that one is gone.
-  AgentThread? parentOf(AgentThread thread) => switch (_asides[thread.id]) {
-    (:final parent, from: _, at: _) => _threadWithId(parent),
-    null => null,
-  };
-
-  /// The conversations asked beside [thread], the first asked first.
-  List<AgentThread> asidesOf(AgentThread thread) {
-    final id = thread.id;
-    if (id == null) return const [];
-    return [
-      for (final MapEntry(key: aside, :value) in _asides.entries)
-        if (value.parent == id) ?_threadWithId(aside),
-    ];
+  /// The conversation [thread] is listed under (asked beside via [askBeside],
+  /// or started from via [attachChild]); null for one that is not, or once
+  /// that one is gone.
+  AgentThread? parentOf(AgentThread thread) {
+    if (_pendingAsides[thread] case (:final parent, from: _)) {
+      return _threads.contains(parent) ? parent : null;
+    }
+    return switch (_asides[thread.id]) {
+      (:final parent, from: _, at: _) => _threadWithId(parent),
+      null => null,
+    };
   }
 
-  /// The conversations each one has asked beside it, of those that have.
+  /// The sub-conversations listed under [thread], the first started first.
+  List<AgentThread> asidesOf(AgentThread thread) {
+    final result = <AgentThread>[];
+    final id = thread.id;
+    if (id != null) {
+      for (final MapEntry(key: aside, :value) in _asides.entries) {
+        if (value.parent == id) {
+          if (_threadWithId(aside) case final child?) result.add(child);
+        }
+      }
+    }
+    for (final MapEntry(key: child, :value) in _pendingAsides.entries) {
+      if (identical(value.parent, thread) &&
+          _threads.contains(child) &&
+          !result.contains(child)) {
+        result.add(child);
+      }
+    }
+    return result;
+  }
+
+  /// The sub-conversations each conversation has listed under it, of those
+  /// that have.
   Map<AgentThread, List<AgentThread>> get asidesByParent {
     final byId = {for (final thread in _threads) ?thread.id: thread};
     final asides = <AgentThread, List<AgentThread>>{};
@@ -4040,7 +4257,75 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
         asides.putIfAbsent(parent, () => []).add(child);
       }
     }
+    for (final MapEntry(key: child, :value) in _pendingAsides.entries) {
+      if (!_threads.contains(child) || !_threads.contains(value.parent)) {
+        continue;
+      }
+      final list = asides.putIfAbsent(value.parent, () => []);
+      if (!list.contains(child)) list.add(child);
+    }
     return asides;
+  }
+
+  /// Lists [child] as a second-level conversation under [from] (or [from]'s
+  /// parent, keeping nesting to one level), persisting once both have session
+  /// ids.
+  void attachChild(AgentThread child, AgentThread from) {
+    final parent = parentOf(from) ?? from;
+    if (identical(child, parent) ||
+        !_threads.contains(child) ||
+        !_threads.contains(parent)) {
+      return;
+    }
+    final (childId, parentId) = (child.id, parent.id);
+    if (childId != null && parentId != null) {
+      _pendingAsides.remove(child);
+      _asides[childId] = (
+        parent: parentId,
+        from: from.id ?? parentId,
+        at: null,
+      );
+      _save();
+    } else {
+      _pendingAsides[child] = (parent: parent, from: from);
+    }
+    notifyListeners();
+  }
+
+  /// Moves pending sub-conversation links involving [thread] into [_asides]
+  /// once session ids are available.
+  void _keepAside(AgentThread thread) {
+    if (_pendingAsides.isEmpty) return;
+    final id = thread.id;
+    if (id == null) return;
+    var saved = false;
+    if (_pendingAsides[thread] case (:final parent, :final from)) {
+      final root = parentOf(parent) ?? parent;
+      if (root.id case final parentId?) {
+        _pendingAsides.remove(thread);
+        _asides[id] = (parent: parentId, from: from.id ?? parentId, at: null);
+        saved = true;
+      }
+    }
+    for (final entry in [..._pendingAsides.entries]) {
+      final child = entry.key;
+      final childId = child.id;
+      if (childId == null) continue;
+      if (identical(entry.value.parent, thread) ||
+          identical(entry.value.from, thread)) {
+        final root = parentOf(entry.value.parent) ?? entry.value.parent;
+        if (root.id case final parentId?) {
+          _pendingAsides.remove(child);
+          _asides[childId] = (
+            parent: parentId,
+            from: entry.value.from.id ?? parentId,
+            at: null,
+          );
+          saved = true;
+        }
+      }
+    }
+    if (saved) _save();
   }
 
   /// The conversations asked beside [thread] where it shows them: after
@@ -4115,23 +4400,35 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   /// Makes [aside] a conversation of its own, no longer listed under the
   /// one it was asked beside, nor shown from it.
   void detach(AgentThread aside) {
+    final pending = _pendingAsides.remove(aside) != null;
     final id = aside.id;
-    if (id == null || _asides.remove(id) == null) return;
-    _save();
+    final stored = id != null && _asides.remove(id) != null;
+    if (!pending && !stored) return;
+    if (stored) _save();
     notifyListeners();
   }
 
-  /// [thread]'s and its asides' panes: where an aside of theirs shows in
-  /// place of the one shown (see [_focus]).
+  /// [thread]'s and its sub-conversations' panes: where a sub-conversation
+  /// shows in place of the one shown (see [_focus]). When a parent and a
+  /// sibling are split side by side, opening another sibling replaces the
+  /// sibling pane so the parent stays visible beside it.
   AgentThread? _familyPane(AgentThread thread) {
     final root = parentOf(thread) ?? thread;
-    return _grid.panes
+    final family = _grid.panes
         .where(
           (pane) =>
               !identical(pane, thread) &&
               (identical(pane, root) || identical(parentOf(pane), root)),
         )
-        .firstOrNull;
+        .toList();
+    if (family.isEmpty) return null;
+    if (!identical(thread, root)) {
+      if (family.where((pane) => !identical(pane, root)).firstOrNull
+          case final sibling?) {
+        return sibling;
+      }
+    }
+    return family.first;
   }
 
   /// Forgets the asides of sessions gone, and those whose parent is.
@@ -4153,6 +4450,8 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     if (listener != null) thread.session.removeListener(listener);
     _snapshots.remove(thread);
     if (_draftKeys.remove(thread) case final key?) _forgetDraft(key);
+    _pendingAsides.remove(thread);
+    _pendingAsides.removeWhere((_, value) => identical(value.parent, thread));
     _threads.remove(thread);
     _leave(thread);
     _closeIdeChats(thread);
@@ -4253,12 +4552,19 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   ) {
     final session = thread.session;
     if (agentImageTitle(text, images, l10n()) case final title?) {
-      thread._title = title;
+      thread
+        .._title = title
+        .._fallbackTitle = null
+        .._titledByApp = true;
       session.rename(title);
       return;
     }
-    if (titler == null || !session.canRename) return;
+    if (titler == null || !session.canRename) {
+      _finishTitle(thread, null);
+      return;
+    }
     final model = session.selected(KernelChoiceKind.model);
+    thread._titling = true;
     unawaited(
       _idOf(thread)
           .then(
@@ -4269,12 +4575,28 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
               session: id,
             ),
           )
-          .then((title) {
-            if (title == null || thread._named) return;
-            if (_disposed || !_threads.contains(thread)) return;
-            _retitle(thread, title);
-          }),
+          .then(
+            (title) => _finishTitle(thread, title),
+            onError: (Object _, StackTrace _) => _finishTitle(thread, null),
+          ),
     );
+  }
+
+  void _finishTitle(AgentThread thread, String? title) {
+    final fallback = thread._fallbackTitle;
+    thread
+      .._titling = false
+      .._fallbackTitle = null;
+    if (thread._named || _disposed || !_threads.contains(thread)) return;
+    final generated = title?.trim();
+    if (generated != null && generated.isNotEmpty) {
+      thread._titledByApp = true;
+      _retitle(thread, generated);
+    } else if (fallback != null) {
+      thread._title = fallback;
+      _snapshots[thread] = thread._snapshot;
+      notifyListeners();
+    }
   }
 
   /// [thread]'s id, once its agent has told it (a new one's, as it
@@ -4300,10 +4622,13 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
 
   void rename(AgentThread thread, String title) {
     final trimmed = title.trim();
-    if (trimmed.isEmpty || trimmed == thread._title) return;
+    if (trimmed.isEmpty) return;
+    final alreadyNamed = trimmed == thread._title && thread._named;
     thread
       .._named = true
-      .._wantsTitle = false;
+      .._wantsTitle = false
+      .._fallbackTitle = null;
+    if (alreadyNamed) return;
     // Kept here too: its CLI takes the name only once running.
     if (thread._id case final id?) {
       _names[id] = trimmed;
@@ -4424,8 +4749,21 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     _turnsRun.remove(thread);
     if (_draftKeys.remove(thread) case final key?) _forgetDraft(key);
     _threads.remove(thread);
+    final project = thread.project;
+    // An empty project no longer has a session catalog entry to restore it.
+    if (_projects.contains(project) &&
+        !isHidden(project) &&
+        !_folders.contains(project.path) &&
+        !_threads.any(
+          (other) => other.project == project && other.id != null,
+        )) {
+      _folders.add(project.path);
+      if (save) _save();
+    }
     if (leave) _leave(thread);
     // Left: an aside no more (see [deleteAll] for those yet to leave).
+    _pendingAsides.remove(thread);
+    _pendingAsides.removeWhere((_, value) => identical(value.parent, thread));
     if (leave && id != null && _asides.remove(id) != null && save) _save();
     _closeIdeChats(thread, save: save);
     var stopped = Future<void>.value();

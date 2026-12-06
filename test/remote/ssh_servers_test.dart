@@ -23,6 +23,51 @@ void main() {
     auth: SshAuth.password,
   );
 
+  test('only canonical unpadded OpenSSH SHA-256 jump pins are valid', () {
+    final valid = 'SHA256:${'A' * 43}';
+    expect(SshServer.isJumpFingerprint(valid), isTrue);
+    for (final invalid in [
+      '$valid=',
+      '$valid\n',
+      ' $valid',
+      'SHA256:${'A' * 42}B',
+      'SHA256:${'A' * 42}-',
+      'MD5:00',
+      '',
+    ]) {
+      expect(SshServer.isJumpFingerprint(invalid), isFalse, reason: invalid);
+    }
+  });
+
+  test('jump pins are optional, round-trip, and are not OpenSSH options', () {
+    final pin = 'SHA256:${'A' * 43}';
+    final json = {...prod.toJson(), 'jumpEd25519Fingerprint': pin};
+    final configured = SshServer.fromJson(json)!;
+    expect(configured.jumpEd25519Fingerprint, pin);
+    expect(configured.toJson(), json);
+    expect(configured, isNot(prod));
+    expect(prod.toJson(), isNot(contains('jumpEd25519Fingerprint')));
+    expect(SshServer.fromJson(prod.toJson()), prod);
+    expect(
+      SshServer.fromJson({...json, 'jumpEd25519Fingerprint': 'bad'})!
+          .jumpEd25519Fingerprint,
+      'bad',
+    );
+    expect(
+      SshServer.fromJson({...json, 'jumpEd25519Fingerprint': 1})!
+          .jumpEd25519Fingerprint,
+      isNotNull,
+    );
+    final options = sshServersConfig(
+      {'prod': configured, 'bastion': bastion},
+      ssh: r'C:\OpenSSH\ssh.exe',
+      configFile: r'C:\config',
+      windows: true,
+    );
+    expect(options, isNot(contains(pin)));
+    expect(options, contains(sshServerAlias('bastion')));
+  });
+
   group('sshServersConfig', () {
     test('a Host each, a jump through another as a ProxyCommand to its '
         'Host, the includes last', () {
@@ -47,9 +92,81 @@ void main() {
       );
       expect(
         config,
-        contains('  PreferredAuthentications password,keyboard-interactive\n'),
+        contains('  PreferredAuthentications keyboard-interactive,password\n'),
       );
-      expect(config.trim(), endsWith('Host *\nInclude /home/me/.ssh/config'));
+      expect(config, contains('Host *\nInclude /home/me/.ssh/config\n'));
+      expect(
+        config.trim(),
+        endsWith(
+          'Host *\n'
+          '  StrictHostKeyChecking accept-new\n'
+          '  ServerAliveInterval 30\n'
+          '  ServerAliveCountMax 6\n'
+          '  TCPKeepAlive no',
+        ),
+      );
+    });
+
+    test('controlPath enables jump-host multiplexing on POSIX only and '
+        'lets user ~/.ssh/config override it', () async {
+      final posix = sshServersConfig(
+        const {},
+        ssh: '/usr/bin/ssh',
+        configFile: '/data/state/ssh_config',
+        includes: ['/home/me/.ssh/config'],
+        controlPath: '/tmp/bc-test/%C',
+      );
+      expect(posix, contains('Include /home/me/.ssh/config\n'));
+      expect(posix, contains('  ControlMaster auto\n'));
+      expect(posix, contains('  ControlPath /tmp/bc-test/%C\n'));
+      expect(posix, contains('  ControlPersist 30m\n'));
+
+      final win = sshServersConfig(
+        const {},
+        ssh: r'C:\ssh.exe',
+        configFile: r'C:\cfg',
+        windows: true,
+        controlPath: '/tmp/bc-test/%C',
+      );
+      expect(win, isNot(contains('ControlMaster')));
+      expect(win, contains('  ServerAliveInterval 30\n'));
+      expect(win, contains('  ServerAliveCountMax 6\n'));
+      expect(win, contains('  TCPKeepAlive no\n'));
+
+      final ssh = findSsh(Platform.environment);
+      if (ssh == null || Platform.isWindows) return;
+      final dir = Directory.systemTemp.createTempSync('baocode-mux-cfg-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final userCfg = File(p.join(dir.path, 'user_config'))
+        ..writeAsStringSync(
+          'Host no-mux\n'
+          '  HostName 10.0.0.9\n'
+          '  ControlMaster no\n'
+          'Host with-mux\n'
+          '  HostName 10.0.0.10\n',
+        );
+      final cfg = File(p.join(dir.path, 'ssh_config'))
+        ..writeAsStringSync(
+          sshServersConfig(
+            const {},
+            ssh: ssh,
+            configFile: p.join(dir.path, 'ssh_config'),
+            includes: [userCfg.path],
+            controlPath: '/tmp/bc-test/%C',
+          ),
+        );
+      final noMux = await Process.run(ssh, ['-G', '-F', cfg.path, 'no-mux']);
+      expect(noMux.exitCode, 0);
+      expect('${noMux.stdout}', contains('controlmaster false\n'));
+      final withMux = await Process.run(ssh, [
+        '-G',
+        '-F',
+        cfg.path,
+        'with-mux',
+      ]);
+      expect(withMux.exitCode, 0);
+      expect('${withMux.stdout}', contains('controlmaster auto\n'));
+      expect('${withMux.stdout}', contains('controlpersist 1800\n'));
     });
 
     test('a jump typed, with its port; one that goes round left out', () {

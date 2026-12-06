@@ -23,10 +23,12 @@ import 'chat/composer/composer_files.dart' show ComposerFile, pastedAsPicture;
 import 'chat/chat_width.dart';
 import 'chat/reply_scroll.dart';
 import 'chat/edit_detail.dart';
+import 'chat/message_times.dart';
 import 'chat/user_message_style.dart';
 import 'chat/widgets/chat_minimap.dart';
 import 'chat/widgets/pixel_loader.dart';
 import 'chat/resume_after_reset.dart';
+import 'chat/auto_keep_changes_setting.dart';
 import 'chat/rewind_files_setting.dart';
 import 'chat/widgets/turn_footer.dart' show LiveTurnStatsSetting;
 import 'customize/customization_store.dart';
@@ -39,6 +41,9 @@ import 'diagnostics/key_watch.dart';
 import 'extensions/theme_extensions.dart';
 import 'ide/editor_minimap_setting.dart';
 import 'ide/editor_word_wrap.dart';
+import 'ide/explorer_compact_folders.dart';
+import 'ide/file_encoding.dart' show FileEncodingSettings, keepFileEncodings;
+import 'ide/git/commit_message.dart' show CommitMessagePromptSetting;
 import 'ide/git/git_repository.dart';
 import 'ide/git/repository_scan.dart';
 import 'ide/language_mode.dart';
@@ -46,6 +51,7 @@ import 'ide/lsp/language_features.dart';
 import 'ide/lsp/lsp_process.dart';
 import 'ide/lsp/packs/language_packs.dart';
 import 'ide/terminal/pty.dart';
+import 'ide/terminal/terminal_clipboard.dart' show TerminalCopyOnSelection;
 import 'ide/terminal/terminal_colors.dart';
 import 'ide/terminal/terminal_instance.dart';
 import 'icons/emoji_sheet.dart';
@@ -70,6 +76,9 @@ import 'kernel/queued_messages.dart';
 import 'keybindings/keybindings_sync.dart';
 import 'link/link_host.dart';
 import 'link/link_quota.dart';
+import 'link/screen_viewing_notice.dart';
+import 'link/windows_screen_capture.dart';
+import 'link/windows_screen_inventory.dart';
 import 'keybindings/keymap.dart';
 import 'keybindings/vscode_import.dart';
 import 'l10n/l10n.dart';
@@ -81,6 +90,7 @@ import 'models/model_providers.dart';
 import 'models/model_runtime.dart';
 import 'models/model_welcome.dart';
 import 'network/network_proxy.dart';
+import 'notifications/attention_host.dart';
 import 'notifications/attention_settings.dart';
 import 'platform/memory_budget.dart';
 import 'platform/native_md_clipboard.dart';
@@ -94,6 +104,7 @@ import 'platform/open_requests.dart';
 import 'platform/shell_command.dart';
 import 'remote/project_host.dart';
 import 'remote/remote_claude.dart';
+import 'remote/remote_location.dart';
 import 'remote/remote_skills.dart';
 import 'remote/ssh_host.dart';
 import 'search/claude_conversation_search.dart';
@@ -191,7 +202,10 @@ Future<void> main(List<String> arguments) async {
   // they change on disk.
   final files = kIsWeb ? null : SettingsFiles.instance;
   await files?.load();
-  if (files != null) keepLanguageModes(files.storage);
+  if (files != null) {
+    keepLanguageModes(files.storage);
+    keepFileEncodings(files.storage);
+  }
   files?.watch();
   if (files != null) {
     // Settings → Network: the proxy every request and Claude Code go
@@ -222,7 +236,7 @@ Future<void> main(List<String> arguments) async {
     unawaited(ResumeAfterReset.current.load());
   }
   final workspace = Workspace(
-    preferences: PreferenceStore.file(),
+    preferences: PreferenceStore.file(null, true),
     // Beside state.json: written as the user types.
     drafts: kIsWeb
         ? null
@@ -238,6 +252,16 @@ Future<void> main(List<String> arguments) async {
     // A new user: ~/BaoCode, and the demo conversation there.
     welcome: kIsWeb ? null : Welcome.io(),
   )..load();
+  // Wire saved SSH servers and the active remote host before any background
+  // remote session listing starts during `workspace.load()`, so startup
+  // restores never race `WorkbenchState.initState()` and pop 2FA dialogs for
+  // background hosts.
+  SshHosts.instance.savedServers = () => workspace.sshServers;
+  SshHosts.instance.activeHost = () {
+    final location = workspace.current?.project.path;
+    return (location == null ? null : RemoteLocation.hostOf(location)) ??
+        workspace.sidebarHost;
+  };
   // The conversations' titles and projects, kept with their calls.
   UsageLedger.titleOf = (session) => switch (workspace.threads
       .where((thread) => thread.id == session)
@@ -272,10 +296,21 @@ Future<void> main(List<String> arguments) async {
       '${workspace.threads.length} agents, '
       '${workspace.projects.length} projects, '
       '${bots?.bots.length ?? 0} bots';
+  final screenDisplays = AppPlatform.isWindows
+      ? WindowsScreenInventory()
+      : null;
+  unawaited(screenDisplays?.start());
   final link = kIsWeb
       ? null
       : LinkHost(
           workspace: workspace,
+          screenDisplays: screenDisplays,
+          refreshScreenDisplays: screenDisplays?.refreshIfEmpty,
+          listScreenModes: screenDisplays?.listModes,
+          startScreenControl: screenDisplays?.startControl,
+          startScreenCapture: screenDisplays == null
+              ? null
+              : startWindowsScreenCapture,
           customizations: customizations,
           bots: bots,
           quota: LinkQuota(
@@ -322,6 +357,7 @@ Future<void> main(List<String> arguments) async {
           ),
     hasTray: () =>
         AttentionSettings.parse(files?.settings.values ?? const {}).tray,
+    ensureTray: () => ChannelAttentionHost.instance.ensureTray(),
   );
   await windows.start();
   // The `code` command of the remote hosts' terminals (see ServerCli).
@@ -652,6 +688,11 @@ void followSettingsFiles(SettingsFiles files) {
     files.settings,
     () => files.settings[SidebarTimes.settingKey],
   );
+  // Settings → Appearance: whether conversation messages show their times.
+  MessageTimes.follow(
+    files.settings,
+    () => files.settings[MessageTimes.settingKey],
+  );
   // Settings → Browser: whether the agents may use the user's browsers,
   // and which one they use.
   BrowserBridge.instance
@@ -687,9 +728,21 @@ void followSettingsFiles(SettingsFiles files) {
   EditorWordWrap.follow(files.settings);
   // Whether the code editors show their minimap.
   EditorMinimap.follow(files.settings);
+  TerminalCopyOnSelection.follow(files.settings);
+  // Whether the explorer compresses single-child folders into one row.
+  ExplorerCompactFolders.follow(files.settings);
+  // Default file character encoding (`files.encoding`) and auto-guessing.
+  FileEncodingSettings.follow(files.settings);
   // settings.json's git.autofetchInterval: seconds between background
-  // fetches of the current branch's remote (180 s by default, 0 for off).
+  // fetches of the current branch's remote (off by default).
   GitAutoFetchSetting.follow(files.settings);
+  CommitMessagePromptSetting.current = () => CommitMessagePromptSetting.parse(
+    files.settings[CommitMessagePromptSetting.settingKey],
+  );
+  AutoKeepChangesSetting.current = () => AutoKeepChangesSetting.enabled(
+    files.settings[AutoKeepChangesSetting.settingKey],
+  );
+  AutoKeepChangesSetting.changes = files.settings;
 }
 
 /// The channel build's first start (lib/channel/): to set up while it is
@@ -866,6 +919,7 @@ class _BaoCodeAppState extends State<BaoCodeApp>
         appEvent('app', 'quit cancelled: the update would not start');
         return AppExitResponse.cancel;
       }
+      await _settings.link?.prepareForExit();
       // What is queued behind the turns stopped, back in the composers.
       await _workspace.keepQueued();
       await Future.wait([
@@ -875,11 +929,11 @@ class _BaoCodeAppState extends State<BaoCodeApp>
         stopLspProcesses(),
         ?widget.themeExtensions?.dispose(),
         stopPtyProcesses(),
-        ?_settings.link?.stopAdvertising(),
       ]);
       // The remote hosts' servers end, and all they run with them.
       await SshHosts.instance.closeAll();
       appExit(updating ? 'quit to update' : 'quit');
+      EventLog.current?.flush();
       return AppExitResponse.exit;
     },
   );
@@ -1064,7 +1118,7 @@ class _BaoCodeAppState extends State<BaoCodeApp>
             );
           },
           child: _themeTransition.wrap(
-            child ?? const SizedBox.shrink(),
+            _screenViewingNotice(window, child ?? const SizedBox.shrink()),
             canvas: AppColors.windowCanvas,
           ),
         ),
@@ -1102,6 +1156,19 @@ class _BaoCodeAppState extends State<BaoCodeApp>
             ),
     ),
   );
+
+  Widget _screenViewingNotice(AppWindow window, Widget child) {
+    final host = _settings.link;
+    if (!AppPlatform.isWindows ||
+        !identical(window, _windows.chat) ||
+        host == null) {
+      return child;
+    }
+    return ScreenViewingNotice(
+      authorization: host.screenViewingAuthorization,
+      child: child,
+    );
+  }
 
   /// [app] with no semantics on Windows and macOS: only a screen reader
   /// would read them, and the app makes no claim to work with one. Windows'

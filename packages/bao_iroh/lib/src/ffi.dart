@@ -94,16 +94,17 @@ external void biConnectionClosed(int req, int handle);
 )
 external void biConnectionClose(int handle, int code);
 
+// A closed or released stream can invoke the callback synchronously.
 @Native<Void Function(Int64, Int64, Pointer<Uint8>, Size)>(
   symbol: 'bi_stream_send',
-  isLeaf: true,
 )
 external void biStreamSend(int req, int handle, Pointer<Uint8> data, int len);
 
 @Native<Void Function(Int64, Int64)>(symbol: 'bi_stream_recv', isLeaf: true)
 external void biStreamRecv(int req, int handle);
 
-@Native<Void Function(Int64, Int64)>(symbol: 'bi_stream_finish', isLeaf: true)
+// Like send, finish can invoke the callback before returning.
+@Native<Void Function(Int64, Int64)>(symbol: 'bi_stream_finish')
 external void biStreamFinish(int req, int handle);
 
 @Native<Void Function(Int64)>(symbol: 'bi_stream_reset', isLeaf: true)

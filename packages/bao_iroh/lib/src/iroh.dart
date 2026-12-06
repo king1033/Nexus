@@ -258,14 +258,15 @@ class IrohEndpoint {
   /// Binds an endpoint as [secret] (an ed25519 key's 32-byte seed) for
   /// [alpn]. [relays] are its relays' URLs (none: direct only). [port], the
   /// UDP port wanted (any other if taken, unless [strictPort]; 0, any).
-  /// [accept]: takes connections ([incoming]). [ip] false: relays only
-  /// (under test).
+  /// [accept]: takes connections ([incoming]). [portmap] allows automatic
+  /// mappings using UPnP, NAT-PMP and PCP. [ip] false: relays only (under test).
   static Future<IrohEndpoint> bind({
     required Uint8List secret,
     required String alpn,
     List<String> relays = const [],
     int port = 0,
     bool strictPort = false,
+    bool portmap = true,
     bool accept = false,
     bool ip = true,
     Duration keepAlive = const Duration(seconds: 5),
@@ -278,6 +279,7 @@ class IrohEndpoint {
         'relays': relays,
         'port': port,
         'strictPort': strictPort,
+        'portmap': portmap,
         'accept': accept,
         'ip': ip,
         'keepAliveMs': keepAlive.inMilliseconds,

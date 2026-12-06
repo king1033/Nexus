@@ -106,26 +106,26 @@ class _TerminalPreviewState extends State<TerminalPreview> {
   @override
   void didUpdateWidget(TerminalPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.task.id != widget.task.id ||
+    final sourceChanged =
+        oldWidget.task.id != widget.task.id ||
         oldWidget.files != widget.files ||
-        oldWidget.task.outputFile != widget.task.outputFile) {
+        oldWidget.task.outputFile != widget.task.outputFile;
+    if (sourceChanged) {
       _generation++;
       _reading = false;
       _readAgain = false;
       _text = '';
       _error = null;
     }
-    if (!identical(oldWidget.task, widget.task) ||
-        oldWidget.files != widget.files) {
-      _sync();
-    }
+    if (sourceChanged || oldWidget.task.status != widget.task.status) _sync();
     _print();
   }
 
   /// The screen: the command, then its output; else why there is none.
   String get _screenText {
     final l10n = context.l10n;
-    final output = _text.isNotEmpty ? _text : widget.task.summary ?? '';
+    final preview = widget.task.outputPreview ?? _text;
+    final output = preview.isNotEmpty ? preview : widget.task.summary ?? '';
     return [
       if (widget.command case final command?)
         '\x1b[2m\$ \x1b[22m${highlightShellAnsi(command)}\n',
@@ -259,7 +259,7 @@ class _TerminalPreviewState extends State<TerminalPreview> {
                   tooltip: l10n.commonRefresh,
                   onPressed: () => unawaited(_read()),
                 ),
-              if (_running)
+              if (_running && widget.task.stoppable)
                 IdeActionButton(
                   icon: Codicons.debugStop,
                   tooltip: l10n.chatStop,
@@ -282,7 +282,7 @@ class _TerminalPreviewState extends State<TerminalPreview> {
           child: TerminalView(
             _terminal,
             skipShell: widget.skipShell,
-            onKill: _running ? widget.onStop : null,
+            onKill: _running && widget.task.stoppable ? widget.onStop : null,
             onOpenLink: widget.onOpenLink,
             background: widget.background,
           ),

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:bao_editor/monaco/flutter/editor_document_model.dart';
 import 'package:bao_editor/monaco/vs/editor/common/core/range.dart';
 import 'package:baocode/ide/file_service.dart';
+import 'package:baocode/ide/file_encoding.dart';
 import 'package:baocode/ide/file_views.dart';
 import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:baocode/ide/ide_workspace.dart';
@@ -444,8 +445,7 @@ void main() {
 
       workspace.edit(notes.path, '# notes\nmore\n');
       await workspace.save(doc);
-      // Its line endings kept, as for the project's files.
-      expect(notes.readAsStringSync(), '# notes\r\nmore\r\n');
+      expect(notes.readAsStringSync(), '# notes\nmore\n');
       expect(doc.dirty, isFalse);
 
       // Changed elsewhere since: not written over.
@@ -460,6 +460,109 @@ void main() {
       // The project folder itself is never deleted.
       await expectLater(files.delete(project.path), throwsA(anything));
       expect(project.existsSync(), isTrue);
+    },
+  );
+
+  test(
+    'editor reopens, saves and copies encoded files without losing text',
+    () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'nexus-workspace-encoding-',
+      );
+      final root = await temp.resolveSymbolicLinks();
+      addTearDown(() => temp.delete(recursive: true));
+      final source = File(p.join(root, 'source.txt'));
+      const original = '-- 远程服务端脚本配置\r\nlocal id = 1\r\n';
+      final gbk = TextEncodings.encode(original, 'gbk');
+      await source.writeAsBytes(gbk);
+      final workspace = IdeWorkspace(root, watch: (_) => const Stream.empty());
+      addTearDown(workspace.dispose);
+      await workspace.open(source.path);
+      final doc = workspace.active!;
+      expect(
+        (doc.encoding, doc.encodingGuessed, doc.text),
+        ('gbk', true, original),
+      );
+      await workspace.reopenWithEncoding(doc, 'gbk');
+      expect((doc.encoding, doc.encodingGuessed), ('gbk', false));
+      addTearDown(() => FileEncodingOverrides.instance.set(source.path, null));
+      await expectLater(
+        workspace.reopenWithEncoding(doc, 'invalid'),
+        throwsFormatException,
+      );
+      expect(FileEncodingOverrides.instance.of(source.path), 'gbk');
+      final lf = original.replaceAll('\r\n', '\n');
+      workspace.edit(source.path, '$lf😀');
+      await expectLater(
+        workspace.saveWithEncoding(doc, 'windows1252'),
+        throwsFormatException,
+      );
+      expect((doc.encoding, doc.dirty), ('gbk', true));
+      expect(await source.readAsBytes(), gbk);
+      await workspace.saveWithEncoding(doc, 'utf8bom');
+      expect((doc.encoding, doc.dirty), ('utf8bom', false));
+      expect(
+        await source.readAsBytes(),
+        TextEncodings.encode('$lf😀', 'utf8bom'),
+      );
+      final target = File(p.join(root, 'copy.txt'));
+      addTearDown(() => FileEncodingOverrides.instance.set(target.path, null));
+      final copy = (await workspace.saveTo(doc, target.path))!;
+      expect(copy.encoding, 'utf8bom');
+      expect(await target.readAsBytes(), await source.readAsBytes());
+    },
+  );
+
+  test(
+    'dirty editor reload does not accept an external BOM-only change',
+    () async {
+      final temp = await Directory.systemTemp.createTemp('nexus-external-bom-');
+      final root = await temp.resolveSymbolicLinks();
+      addTearDown(() => temp.delete(recursive: true));
+      final file = await File(p.join(root, 'original.txt'))
+          .writeAsString('original');
+      final workspace = IdeWorkspace(root, watch: (_) => const Stream.empty());
+      addTearDown(workspace.dispose);
+      await workspace.open(file.path);
+      workspace.edit(file.path, 'my edits');
+      final other = TextEncodings.encode('original', 'utf8bom');
+      await file.writeAsBytes(other);
+      await workspace.reload([file.path]);
+      final doc = workspace.active!;
+      expect((doc.text, doc.encoding, doc.dirty), ('my edits', 'utf8', true));
+      await expectLater(
+        workspace.save(doc),
+        throwsA(isA<IdeFileConflictException>()),
+      );
+      expect(await file.readAsBytes(), other);
+    },
+  );
+
+  test(
+    'untitled encoding save cancellation and failure leave the editor intact',
+    () async {
+      final temp = await Directory.systemTemp.createTemp(
+        'nexus-untitled-encoding-',
+      );
+      addTearDown(() => temp.delete(recursive: true));
+      final workspace = IdeWorkspace(
+        temp.path,
+        watch: (_) => const Stream.empty(),
+      );
+      addTearDown(workspace.dispose);
+      final untitled = workspace.newUntitled();
+      workspace.edit(untitled.path, '中文😀');
+      workspace.askSavePath = (_) async => null;
+      await workspace.saveWithEncoding(untitled, 'gbk');
+      expect((untitled.isUntitled, untitled.encoding), (true, 'utf8'));
+      final target = File(p.join(temp.path, 'bad.txt'));
+      workspace.askSavePath = (_) async => target.path;
+      await expectLater(
+        workspace.saveWithEncoding(untitled, 'gbk'),
+        throwsFormatException,
+      );
+      expect(await target.exists(), isFalse);
+      expect(untitled.text, '中文😀');
     },
   );
 

@@ -110,14 +110,22 @@ class UsageOverview extends StatelessWidget {
           label: l10n.ustatCacheHit,
           value: UsageFormat.percent(t.cacheHitRate, digits: 1),
           // What it saved first: cut short, the tokens go.
-          detail: [
-            if (t.cost.savedText case final saved?) l10n.ustatCacheSaved(saved),
-            l10n.ustatCacheDetail(
-              UsageFormat.tokens(t.cacheRead),
-              UsageFormat.tokens(t.cacheWrite),
-            ),
-          ].join(' · '),
-          trend: trend((t) => t.cacheHitRate),
+          detail: t.cacheHitRate == null
+              ? (t.prompt > 0 ? l10n.ustatCacheUnreported : null)
+              : [
+                  if (t.cost.savedText case final saved?)
+                    l10n.ustatCacheSaved(saved),
+                  l10n.ustatCacheDetail(
+                    UsageFormat.tokens(t.cacheRead),
+                    UsageFormat.tokens(t.cacheWrite),
+                  ),
+                ].join(' · '),
+          trend:
+              summary.buckets.every(
+                (bucket) => bucket.totals.cacheHitRate != null,
+              )
+              ? trend((t) => t.cacheHitRate!)
+              : const [],
         ),
         UsageStatTile(
           icon: Codicons.zap,

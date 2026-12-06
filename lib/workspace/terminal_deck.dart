@@ -633,6 +633,7 @@ class _TasksTab extends StatelessWidget {
     ];
     final command = tasks.commandOf(task);
     final output = task.outputFile;
+    final preview = task.outputPreview;
     void copy(String text) =>
         unawaited(Clipboard.setData(ClipboardData(text: text)));
     return [
@@ -655,7 +656,9 @@ class _TasksTab extends StatelessWidget {
       [
         if (command != null)
           IdeMenuAction(l10n.termCopyCommand, onSelected: () => copy(command)),
-        if (output != null)
+        if (preview != null && preview.isNotEmpty)
+          IdeMenuAction(l10n.termCopyOutput, onSelected: () => copy(preview))
+        else if (output != null)
           IdeMenuAction(
             l10n.termCopyOutput,
             onSelected: () => unawaited(

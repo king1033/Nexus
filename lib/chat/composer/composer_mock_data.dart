@@ -14,6 +14,7 @@ class Suggestion {
     this.group,
     this.id = '',
     this.path,
+    this.folderQuery,
   });
 
   /// A conversation titled [title] to refer to, by its session's [id],
@@ -27,7 +28,8 @@ class Suggestion {
        detail = '',
        icon = null,
        group = project,
-       path = null;
+       path = null,
+       folderQuery = null;
 
   /// The stash numbered [number], titled [title], listed under [heading].
   Suggestion.stash({
@@ -40,7 +42,8 @@ class Suggestion {
        icon = null,
        group = heading,
        id = '$number',
-       path = null;
+       path = null,
+       folderQuery = null;
 
   final SuggestionKind kind;
 
@@ -60,6 +63,9 @@ class Suggestion {
   /// What a file's or folder's tag refers to, when [detail] only shows
   /// where it is (e.g. a workspace folder's file, by its absolute path).
   final String? path;
+
+  /// A folder's browse query, for paths typed with an alias like `~/`.
+  final String? folderQuery;
 
   /// Value serialized into the sent message.
   String get value => switch (kind) {

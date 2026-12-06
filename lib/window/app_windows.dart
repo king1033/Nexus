@@ -15,6 +15,7 @@ import '../ide/ide_dialog.dart';
 import '../ide/ide_quick_input.dart';
 import '../ide/ide_workspace.dart';
 import '../l10n/l10n.dart';
+import '../platform/event_log.dart';
 import '../platform/local_paths.dart'
     if (dart.library.io) '../platform/local_paths_io.dart'
     as local;
@@ -217,6 +218,7 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
     Future<String?> Function(String path)? takeFile,
     Future<bool> Function(String path)? exists,
     bool Function()? hasTray,
+    Future<bool> Function()? ensureTray,
     Future<AppExitResponse> Function()? quit,
     Future<void> Function()? nextFrame,
     bool? quitsWithLastWindow,
@@ -226,6 +228,7 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
        _takeFile = takeFile ?? local.takeFile,
        _exists = exists ?? local.exists,
        _hasTray = hasTray ?? (() => false),
+       _ensureTrayOverride = ensureTray,
        _quitOverride = quit,
        _nextFrame = nextFrame ?? (() => WidgetsBinding.instance.endOfFrame),
        _quitsWithLastWindow =
@@ -266,7 +269,11 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
   final Future<String?> Function(String path) _takeFile;
   final Future<bool> Function(String path) _exists;
   final bool Function() _hasTray;
+  final Future<bool> Function()? _ensureTrayOverride;
   final Future<AppExitResponse> Function()? _quitOverride;
+
+  Future<bool> _ensureTray() =>
+      _ensureTrayOverride?.call() ?? Future.value(_hasTray());
 
   Future<AppExitResponse> _quit() => (_quitOverride ?? _exit)();
 
@@ -374,15 +381,26 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
   /// The IDE's window last in front.
   AppWindow? get recentIde => _mru.where((window) => window.isIde).firstOrNull;
 
-  static String _key(String path) => p.canonicalize(path);
+  static String _key(String path) =>
+      RemoteLocation.isRemote(path) ? path : p.canonicalize(path);
+
+  /// Whether [folder] has [path] in it on the same machine.
+  static bool _contains(String folder, String path) {
+    if (RemoteLocation.hostOf(folder) != RemoteLocation.hostOf(path)) {
+      return false;
+    }
+    final paths = RemoteLocation.pathsOf(path);
+    final root = RemoteLocation.pathOf(folder);
+    final file = RemoteLocation.pathOf(path);
+    return paths.equals(root, file) || paths.isWithin(root, file);
+  }
 
   /// The window of [folder] that has [path] in it (the deepest folder).
   AppWindow? _containing(String path) {
     AppWindow? best;
     for (final window in _ide) {
       final folder = window.folder;
-      if (folder == null) continue;
-      if (!p.equals(folder, path) && !p.isWithin(folder, path)) continue;
+      if (folder == null || !_contains(folder, path)) continue;
       if (best == null || best.folder!.length < folder.length) best = window;
     }
     return best;
@@ -767,11 +785,29 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
       return;
     }
     final folders = <CodeTarget>[], files = <CodeTarget>[];
-    for (final path in args.paths) {
-      final target = await _located(path);
-      (await _isDirectory(target.path) ? folders : files).add(target);
+    for (final target in args.paths) {
+      if (RemoteLocation.isRemote(target.path)) {
+        // A launcher may reopen only locations the user already chose here.
+        // Classify them from saved state without making an SSH request.
+        if (workspace.isSavedVisibleRemoteProject(target.path)) {
+          folders.add(target);
+        } else if (workspace.isSavedVisibleRemoteFile(target.path)) {
+          files.add(target);
+        }
+        continue;
+      }
+      final located = await _located(target);
+      if (await _isDirectory(located.path)) {
+        folders.add(located);
+      } else {
+        files.add(located.asLocal());
+      }
     }
-    await _openCode(args, folders, files);
+    if (args.paths.isEmpty || folders.isNotEmpty || files.isNotEmpty) {
+      await _openCode(args, folders, files);
+    }
+    // A rejected SSH request on a cold launch must leave a usable window.
+    if (_started && !_mru.any((window) => window.shown)) showChat();
   }
 
   /// What the `code` command asks in a terminal of [host]'s (see
@@ -787,6 +823,9 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
     final args = CodeArgs.parse(arguments, cwd: cwd);
     if (args.opensNothing) {
       return "Nexus's remote code command only opens files and folders.";
+    }
+    if (args.paths.any((target) => RemoteLocation.isRemote(target.path))) {
+      return "Nexus's remote code command takes paths on this host.";
     }
     Future<String?> typeOf(String path) =>
         stat(path).then((type) => type, onError: (Object _) => null);
@@ -839,11 +878,61 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
         await showFolder(folder.path);
       }
     }
+    final localFiles = <CodeTarget>[];
+    final remoteFiles = <String, List<CodeTarget>>{};
+    for (final file in files) {
+      final host = RemoteLocation.hostOf(file.path);
+      if (host == null) {
+        localFiles.add(file);
+      } else if (_remoteFileFolder(host, file.path, reuse: args.reuseWindow)
+          case final folder?) {
+        (remoteFiles[folder] ??= []).add(file);
+      }
+    }
+    for (final MapEntry(key: folder, value: targets) in remoteFiles.entries) {
+      if (await showFolder(folder, files: targets) == null) continue;
+      for (final target in targets) {
+        workspace.addRecentFile(target.path);
+      }
+    }
     await openFiles(
-      files,
+      localFiles,
       newWindow: args.newWindow && folders.isEmpty,
       reuse: args.reuseWindow,
     );
+  }
+
+  /// The IDE resolves a file using its own filesystem. Keep every remote
+  /// target on its named host, even when reusing the last used window.
+  String? _remoteFileFolder(String host, String path, {required bool reuse}) {
+    final open = multi
+        ? _mru.where((window) => window.isIde).map((window) => window.folder)
+        : [workspace.ideFolder];
+    final sameHost = open.nonNulls.where(
+      (folder) =>
+          RemoteLocation.hostOf(folder) == host &&
+          !workspace.isHidden(workspace.projectAt(folder)),
+    );
+    if (sameHost.firstOrNull case final folder? when reuse) return folder;
+    final saved = workspace.savedRemoteFoldersOn(host);
+    String? closest;
+    for (final folder in [...sameHost, ...saved]) {
+      if (_contains(folder, path) &&
+          (closest == null || closest.length < folder.length)) {
+        closest = folder;
+      }
+    }
+    if (closest != null) return closest;
+    if (sameHost.firstOrNull ?? saved.firstOrNull case final folder?) {
+      return folder;
+    }
+    // A known host can have a recent file without a saved project. Use the
+    // file's own folder unless the user previously hid it.
+    final parent = RemoteLocation.of(
+      host,
+      RemoteLocation.pathsOf(path).dirname(RemoteLocation.pathOf(path)),
+    );
+    return workspace.isHidden(workspace.projectAt(parent)) ? null : parent;
   }
 
   /// [target], or the file it names at a line: `a.vue:58:11` given without
@@ -851,7 +940,7 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
   /// a.vue at line 58, column 11, unless there is a file of that name.
   Future<CodeTarget> _located(CodeTarget target) async {
     final at = target.atLine;
-    if (at == null || RemoteLocation.isRemote(target.path)) return target;
+    if (at == null) return target;
     if (await _exists(target.path) || !await _exists(at.path)) return target;
     return at;
   }
@@ -871,7 +960,8 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
     }
     final plain = <String>[];
     for (final path in paths) {
-      if (!path.endsWith(CodeArgs.requestFileSuffix)) {
+      if (RemoteLocation.isRemote(path) ||
+          !path.endsWith(CodeArgs.requestFileSuffix)) {
         plain.add(path);
         continue;
       }
@@ -1042,7 +1132,7 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
       }
       await openFiles([
         for (final file in files)
-          if (!file.directory) CodeTarget(file.path),
+          if (!file.directory) CodeTarget(file.path, local: true),
       ], from: window != null && window.isIde ? window : null);
     }());
     return true;
@@ -1162,6 +1252,18 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
   }
 
   Future<void> _hideChat() async {
+    final hasOtherShown = _mru.any((w) => !w.isChat && w.shown);
+    var trayChecked = false;
+    if (!hasOtherShown && _quitsWithLastWindow && _hasTray()) {
+      trayChecked = true;
+      if (!await _ensureTray()) {
+        // Hidden only with a tray icon up to bring it back (#1107).
+        appEvent('tray', 'close without tray icon: minimizing');
+        await host.leaveFullScreen(chat.viewId);
+        await host.minimize(chat.viewId);
+        return;
+      }
+    }
     chat._shown = false;
     _mru
       ..remove(chat)
@@ -1175,14 +1277,25 @@ class AppWindows extends ChangeNotifier implements WindowHostEvents {
       WindowControls.activeViewId = front.viewId;
       if (!front.isChat) unawaited(host.focus(front.viewId));
     }
-    await _quitIfNoneShows();
+    await _quitIfNoneShows(trayChecked: trayChecked);
   }
 
   /// On Windows, the app goes with its last window, unless the tray keeps
   /// it; quitting cancelled, the chat's window shows again.
-  Future<void> _quitIfNoneShows() async {
-    if (!_quitsWithLastWindow || _hasTray()) return;
+  Future<void> _quitIfNoneShows({bool trayChecked = false}) async {
+    if (!_quitsWithLastWindow) return;
     if (_mru.any((w) => w.shown)) return;
+    if (_hasTray()) {
+      if (trayChecked || await _ensureTray()) return;
+      // The tray icon is not up: leave the chat window on the taskbar
+      // instead of hiding the app with no way back (#1107).
+      appEvent('tray', 'last window closed without tray icon: minimizing chat');
+      chat._shown = true;
+      _changed();
+      await host.minimize(chat.viewId);
+      _save();
+      return;
+    }
     if (await _quit() == AppExitResponse.cancel) showChat();
   }
 

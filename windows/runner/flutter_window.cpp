@@ -67,6 +67,8 @@ bool FlutterWindow::OnCreate() {
   // The IDE's windows, views of this engine beside this one (see
   // lib/window/window_host.dart).
   app_windows_ = std::make_unique<AppWindows>(messenger, GetHandle());
+  screen_displays_ =
+      std::make_unique<ScreenDisplayChannel>(messenger, GetHandle());
 
   // Notifications, the taskbar button's count and the tray icon (see
   // lib/notifications/).
@@ -120,6 +122,7 @@ void FlutterWindow::OnDestroy() {
   stash_ = nullptr;
   login_window_ = nullptr;
   app_windows_ = nullptr;
+  screen_displays_ = nullptr;
   ReleaseView();
 
   if (const HWND window = GetHandle()) {
@@ -170,6 +173,12 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   if (message == hang_watchdog::kPingMessage) {
     hang_watchdog::Answer();
     return 0;
+  }
+
+  if (screen_displays_ != nullptr &&
+      (message == WM_DISPLAYCHANGE || message == WM_DEVICECHANGE ||
+       message == WM_WTSSESSION_CHANGE)) {
+    screen_displays_->OnWindowMessage(message, wparam, lparam);
   }
 
   // Work the stash did in the background, to finish here.

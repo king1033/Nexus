@@ -39,6 +39,7 @@ Future<SshServerFormResult?> editSshServer(
         : workspace.hostLabel(host),
     hasPassword: kept,
     jumps: {...workspace.sshHosts, ...configHosts}.toList(),
+    savedJumps: workspace.sshServers,
     labelOf: workspace.hostLabel,
   );
   if (result == null) return null;

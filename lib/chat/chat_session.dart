@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:bao_remote/acp.dart' show SwarmSnapshot;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
@@ -12,6 +13,7 @@ import '../kernel/prompt_suggestions.dart';
 import '../kernel/transcript.dart';
 import '../platform/native_path.dart';
 import '../remote/remote_location.dart';
+import 'auto_keep_changes_setting.dart';
 import 'chat_feed.dart';
 import 'chat_models.dart';
 import 'composer/composer_draft.dart';
@@ -154,7 +156,9 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
       usage: usage ?? (historyCount > 0 ? MockConversation.usage : null),
       queuedInPlace: _queuedInPlace,
     );
+    if (AutoKeepChangesSetting.current()) _keptSeq = _transcript.lastSeq;
     draft.addListener(_draftChanged);
+    AutoKeepChangesSetting.changes?.addListener(_autoKeepChanged);
     _connect(kernel ?? this.kernels.first);
   }
 
@@ -209,12 +213,16 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   }
 
   void _apply(KernelEvent event) {
-    if (event case SessionRenamed(:final title)) {
-      _renamed = title;
+    if (event is SessionRenamed) {
+      if (!event.automatic || _renamed?.automatic != false) _renamed = event;
       notifyListeners();
       return;
     }
     if (event is KernelInfoChanged || _transcript.apply(event)) {
+      if (AutoKeepChangesSetting.current()) {
+        _keptSeq = _transcript.lastSeq;
+        _keptPaths.clear();
+      }
       _cache.clear();
       _timeQuiet();
       _reviewEvent(event);
@@ -254,6 +262,9 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
       _review = review
         ..session = sessionId
         ..addListener(_reviewChanged);
+      if (AutoKeepChangesSetting.current() && review.changes.isNotEmpty) {
+        unawaited(review.keepAll());
+      }
       notifyListeners();
       return review;
     }, onError: (Object _) => null);
@@ -334,6 +345,18 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   Future<void> loadEarlier() => switch (_kernel) {
     final LoadsHistory kernel => kernel.loadEarlier(),
     _ => Future.value(),
+  };
+
+  bool get canSearchEarlier => switch (_kernel) {
+    SearchesEarlierHistory(:final canSearchEarlier) => canSearchEarlier,
+    _ => false,
+  };
+
+  Future<List<({String promptUuid, int occurrences})>> searchEarlier(
+    RegExp pattern,
+  ) => switch (_kernel) {
+    final SearchesEarlierHistory kernel => kernel.searchEarlier(pattern),
+    _ => Future.value(const []),
   };
 
   /// The id the kernel keeps this conversation under, once known.
@@ -621,32 +644,49 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   /// [ForksConversation.fork]): all of it but a turn under way, or up to
   /// the user's message [before] (by its id) when given; null when it
   /// could not.
-  Future<SessionRecord?> fork({required String title, String? before}) async {
+  Future<SessionRecord?> fork({
+    required String title,
+    String? before,
+    String? after,
+  }) async {
     if (_kernel case final ForksConversation kernel when kernel.canFork) {
-      before ??= switch (_transcript.activeTurn) {
-        final turn? when _transcript.indexOf(turn) != null => turn,
-        _ => null,
-      };
-      return kernel.fork(before: before, title: title);
+      if (after == null) {
+        before ??= switch (_transcript.activeTurn) {
+          final turn? when _transcript.indexOf(turn) != null => turn,
+          _ => null,
+        };
+      }
+      return kernel.fork(before: before, after: after, title: title);
     }
     return null;
   }
 
-  /// Where a fork from the end of the turn item [index] ends (see [fork]):
-  /// before the user's next message, by its id, or at the end (null) when
-  /// none follows. Null where it cannot be forked there: one that cannot
-  /// be forked at all, or a next message of an earlier history read whole,
-  /// which has no id.
-  ({String? before})? forkCutAfter(int index) {
+  /// A stored reply can be forked through its own message. Other footers
+  /// use the next visible prompt, or the end if none follows.
+  ({String? before, String? after})? forkCutAfter(int index) {
     if (!canFork) return null;
-    for (var i = index + 1; i < _transcript.length; i++) {
-      if (_transcript.itemAt(i) is! UserMessageItem) continue;
-      return switch (_transcript.idAt(i)) {
-        final id? => (before: id),
-        null => null,
-      };
+    final reply = _transcript.itemAt(index);
+    if (reply case AssistantTextItem(unprompted: true, :final historyId?)) {
+      return (before: null, after: historyId);
     }
-    return (before: null);
+    final historyId = reply is AssistantTextItem ? reply.historyId : null;
+    for (var i = index + 1; i < _transcript.length; i++) {
+      switch (_transcript.itemAt(i)) {
+        case AssistantTextItem(unprompted: true) when historyId != null:
+          return (before: null, after: historyId);
+        case UserMessageItem(queued: false):
+          return switch (_transcript.idAt(i)) {
+            final id? => (before: id, after: null),
+            null => null,
+          };
+        default:
+          continue;
+      }
+    }
+    if (historyId != null && _transcript.activeTurnUnprompted) {
+      return (before: null, after: historyId);
+    }
+    return (before: null, after: null);
   }
 
   /// The id of the last item a fork made now would hold (see [fork]): all
@@ -825,7 +865,13 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   /// The background commands ended and cleared from [terminalTasks], by id.
   final Set<String> _clearedTasks = {};
 
+  bool canStopTask(KernelTask task) =>
+      task.stoppable &&
+      task.status == CommandStatus.running &&
+      _kernel is RunsBackgroundTasks;
+
   void stopTask(KernelTask task) {
+    if (!canStopTask(task)) return;
     if (_kernel case final RunsBackgroundTasks kernel) kernel.stopTask(task.id);
   }
 
@@ -860,6 +906,18 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
       return () => kernel.moveToBackground(id!);
     }
     return null;
+  }
+
+  SwarmSnapshot? get swarm => _transcript.swarm;
+
+  /// A worker's original card, if its page is already in the conversation.
+  AgentItem? swarmWorker(String name) {
+    final index = _transcript.indexOf('swarm-worker:$name');
+    if (index == null) return null;
+    return switch (_transcript.itemAt(index)) {
+      final AgentItem agent => agent,
+      _ => null,
+    };
   }
 
   /// The subagent [task] runs, wherever it shows: in the conversation
@@ -919,7 +977,8 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   /// Stops what the tool call [id] runs, e.g. a subagent; null unless it
   /// runs as a task the kernel can stop.
   VoidCallback? stopOf(String? id) => switch (_runningTask(id)) {
-    final task? when _kernel is RunsBackgroundTasks => () => stopTask(task),
+    final task? when task.stoppable && _kernel is RunsBackgroundTasks =>
+      () => stopTask(task),
     _ => null,
   };
 
@@ -1042,9 +1101,11 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
     if (cwd == null) return path;
     final paths = RemoteLocation.pathsOf(cwd);
     path = nativePath(path, paths);
-    return paths.isAbsolute(path)
-        ? path
-        : paths.join(RemoteLocation.pathOf(cwd), path);
+    return paths.normalize(
+      paths.isAbsolute(path)
+          ? path
+          : paths.join(RemoteLocation.pathOf(cwd), path),
+    );
   }
 
   Iterable<({int seq, FileChange change, String? turnId})> get _pendingEdits {
@@ -1054,6 +1115,10 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
           edit.seq > settled &&
           edit.seq > (_keptPaths[_absolute(edit.change.path)] ?? -1),
     );
+  }
+
+  void _autoKeepChanged() {
+    if (!_disposed && AutoKeepChangesSetting.current()) keepAllChanges();
   }
 
   void keepAllChanges() {
@@ -1206,14 +1271,14 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   /// the user wrote it (null for what the app sends): the agent is told as
   /// that changes ([UserPlace]). [notes] go to the agent with it, not
   /// shown (each a `<system-reminder>`).
-  void send(
+  String? send(
     ComposerMessage message, {
     bool now = false,
     OpenEditor? Function()? editor,
     UserPlace? from,
     List<String> notes = const [],
   }) {
-    if (message.isEmpty || !canSend) return;
+    if (message.isEmpty || !canSend) return null;
     int? targetIndex;
     final isAgentMessage = message.text.trimLeft().startsWith('<agent-message');
     if (!isAgentMessage && _editBeforeIds != null) {
@@ -1255,6 +1320,7 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
         kernel.moveQueued(turn.id, targetIndex);
       }
     }
+    return turn.id;
   }
 
   /// Where the agent finds [images] as files: they reach it as pictures
@@ -1295,11 +1361,13 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   /// their ids: the next first. Not in the conversation until taken up.
   List<(String, UserMessageItem)> get queued => _transcript.queued;
 
-  /// Takes back the queued message [id].
-  void cancelQueued(String id) {
+  /// Takes back the queued message [id]; returns whether it was cancelled
+  /// before starting.
+  Future<bool> cancelQueued(String id) async {
     if (_kernel case final QueuesMessages kernel) {
-      unawaited(kernel.cancelQueued(id));
+      return kernel.cancelQueued(id);
     }
+    return false;
   }
 
   /// Queued ids that followed a message taken back via [editQueued]: resending
@@ -1440,11 +1508,10 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
     if (_kernel case final RenamesSession kernel) kernel.rename(title);
   }
 
-  String? _renamed;
+  SessionRenamed? _renamed;
 
-  /// The name it was last given in the agent itself (Claude Code's
-  /// `/rename`), once: null after.
-  String? takeRenamed() {
+  /// The name announced by the agent, once: null after.
+  SessionRenamed? takeRenamed() {
     final renamed = _renamed;
     _renamed = null;
     return renamed;
@@ -1459,6 +1526,7 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   void dispose() {
     _disposed = true;
     draft.removeListener(_draftChanged);
+    AutoKeepChangesSetting.changes?.removeListener(_autoKeepChanged);
     _quietTimer?.cancel();
     _review
       ?..removeListener(_reviewChanged)

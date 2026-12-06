@@ -28,6 +28,8 @@ class ChatItemView extends StatelessWidget {
     super.key,
     required this.item,
     this.expanded = false,
+    this.latestTodo = false,
+    this.historicalTodo = false,
     this.onToggle,
     this.onEdit,
     this.onMoveToBackground,
@@ -38,6 +40,15 @@ class ChatItemView extends StatelessWidget {
 
   final ChatItem item;
   final bool expanded;
+
+  /// Whether this item is the latest todo-list call of its turn (rendered as
+  /// the numbered task card).
+  final bool latestTodo;
+
+  /// Whether this item is an earlier todo-list snapshot superseded by a newer
+  /// one in the same turn (rendered as an ultra-light milestone row without
+  /// the `Todos x/y` prefix).
+  final bool historicalTodo;
   final VoidCallback? onToggle;
 
   /// Starts editing a user message.
@@ -58,10 +69,35 @@ class ChatItemView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final view = _build();
+    if (item case UserMessageItem(kernelSwitch: (:final from, :final to))) {
+      final theme = Theme.of(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            context.l10n.noticeKernelSwitched(
+              _runtimeName(from),
+              _runtimeName(to),
+            ),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          view,
+        ],
+      );
+    }
     // Steps line up on the left: the history centers what is narrower
     // than its column.
     return isStep(item) ? SizedBox(width: double.infinity, child: view) : view;
   }
+
+  static String _runtimeName(ChatRuntime runtime) => switch (runtime) {
+    ChatRuntime.claudeCode => 'Claude Code',
+    ChatRuntime.antigravityAcp => 'Antigravity ACP',
+  };
 
   Widget _build() {
     return switch (item) {
@@ -69,8 +105,14 @@ class ChatItemView extends StatelessWidget {
         :final text,
         fromAgent: final agent?,
         :final fromSession,
+        :final sentAt,
       ) =>
-        AgentMessageCard(agent: agent, text: text, session: fromSession),
+        AgentMessageCard(
+          agent: agent,
+          text: text,
+          session: fromSession,
+          sentAt: sentAt,
+        ),
       UserMessageItem(:final text, :final images) => UserMessageBubble(
         text: text,
         images: images,
@@ -126,6 +168,8 @@ class ChatItemView extends StatelessWidget {
           images: images,
           imageFiles: imageFiles,
           expanded: expanded,
+          latestTodo: latestTodo,
+          historicalTodo: historicalTodo,
           onToggle: onToggle,
           onSetGoal: onSetGoal,
         ),

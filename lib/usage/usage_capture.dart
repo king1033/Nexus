@@ -564,6 +564,7 @@ class UsageMeter {
   /// The request followed whole, while debugging.
   UsageTrace? trace;
   var _input = 0, _output = 0, _cacheRead = 0, _cacheWrite = 0;
+  bool _cacheReported = false;
   var _reasoning = 0;
   var _responseBytes = 0;
   String? _serviceTier;
@@ -659,6 +660,13 @@ class UsageMeter {
   /// what it says of the reasoning, the service tier it answered at and
   /// the web searches it ran, which are not passed on.
   void upstreamLine(String line) {
+    if (!_cacheReported &&
+        (line.contains('cached_tokens') ||
+            line.contains('cache_write_tokens') ||
+            line.contains('cache_creation_tokens') ||
+            line.contains('cachedContentTokenCount'))) {
+      _cacheReported = _reportsUpstreamCache(line);
+    }
     // OpenAI's `reasoning_tokens`; Gemini's (Antigravity's) `thoughtsTokenCount`.
     if (line.contains('reasoning_tokens') ||
         line.contains('thoughtsTokenCount')) {
@@ -685,6 +693,39 @@ class UsageMeter {
         if (whole > _searchesWhole) _searchesWhole = whole;
       }
     }
+  }
+
+  bool _reportsUpstreamCache(String line) {
+    Object? raw;
+    try {
+      raw = jsonDecode(line.startsWith('data:') ? line.substring(5) : line);
+    } on FormatException {
+      return false;
+    }
+    return _reportsCacheValue(raw);
+  }
+
+  bool _reportsCacheValue(Object? raw) {
+    if (raw is List) return raw.any(_reportsCacheValue);
+    if (raw is! Map) return false;
+    final response = raw['response'] is Map ? raw['response'] as Map : raw;
+    final usage = response['usage'];
+    if (usage is Map) {
+      for (final key in ['prompt_tokens_details', 'input_tokens_details']) {
+        if (usage[key] case final Map details) {
+          for (final name in [
+            'cached_tokens',
+            'cache_write_tokens',
+            'cache_creation_tokens',
+          ]) {
+            if (details[name] case final num count when count >= 0) return true;
+          }
+        }
+      }
+    }
+    final metadata = response['usageMetadata'];
+    final cached = metadata is Map ? metadata['cachedContentTokenCount'] : null;
+    return cached is num && cached >= 0;
   }
 
   void _line(String line) {
@@ -737,6 +778,12 @@ class UsageMeter {
     // final, and some upstreams give the input only there.
     if (at('input_tokens') case final n? when n > 0) _input = n;
     if (at('output_tokens') case final n? when n > 0) _output = n;
+    if (protocol == 'anthropic') {
+      _cacheReported |= [
+        'cache_read_input_tokens',
+        'cache_creation_input_tokens',
+      ].any((key) => usage[key] is num && (usage[key] as num) >= 0);
+    }
     if (at('cache_read_input_tokens') case final n? when n > 0) {
       _cacheRead = n;
     }
@@ -825,6 +872,7 @@ class UsageMeter {
       compacted: info.compacted,
       input: _input,
       output: _output,
+      cacheReported: _cacheReported,
       cacheRead: _cacheRead,
       cacheWrite: _cacheWrite,
       reasoning: _reasoning,

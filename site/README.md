@@ -26,4 +26,8 @@ node site/_source/serve.mjs
 
 BaoCode 的 20 张历史截图保留在 [shots/](shots/) 顶层，供历史查阅。旧页面、数据 feed 和旧下载路由随仓库保留，供兼容流程使用。默认预览读取 `build/site/`。
 
+旧 README 截图工具需要显式运行 `node site/_source/serve.mjs --legacy-shots`。该模式读取 `site/` 并提供 `/__shots`，默认预览下该地址返回 404。[截图工具](_source/readme-shots.mjs)
+
+`9be7492` 收尾了旧源码目录迁移，并将历史页和更新日志生成器的语言链接改为站内路径。复核时 14 份构建产物与迁移前的验收结果一致，四个产品页面可访问，旧截图模式的入口及 12 个引用资源可访问，更新日志生成测试通过。
+
 本流程只构建和预览 Nexus 官网，不执行部署。Flutter Web 入口不在官网或当前客户端交付范围内。

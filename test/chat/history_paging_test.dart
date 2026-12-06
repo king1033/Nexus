@@ -1,23 +1,31 @@
 import 'dart:async';
 
-import 'package:bao_remote/claude.dart' show ClaudeHistoryPage;
+import 'package:bao_remote/claude.dart' show ClaudeHistoryPage, IndexedTurnHit;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:baocode/chat/chat_find.dart';
 import 'package:baocode/chat/chat_history_view.dart';
+import 'package:baocode/chat/chat_models.dart';
 import 'package:baocode/chat/chat_session.dart';
+import 'package:baocode/ide/ide_find_widget.dart';
 import 'package:baocode/kernel/agent_kernel.dart';
 import 'package:baocode/kernel/claude_code/claude_code_kernel.dart';
 import 'package:baocode/kernel/mock/mock_kernels.dart';
 import 'package:baocode/theme/app_theme.dart';
 import 'package:baocode/chat/selection/chat_selection.dart';
 
+import '../encoding_shots.dart';
 import '../kernel_test.dart' show FakeCli;
 
 /// Turns [from] to [to], a prompt and an answer each.
-List<Map<String, Object?>> _turns(int from, int to) => [
+List<Map<String, Object?>> _turns(
+  int from,
+  int to, {
+  Map<int, String> extra = const {},
+}) => [
   for (var n = from; n <= to; n++) ...[
     {
       'type': 'user',
@@ -31,7 +39,11 @@ List<Map<String, Object?>> _turns(int from, int to) => [
         'id': 'm$n',
         'role': 'assistant',
         'content': [
-          {'type': 'text', 'text': 'Answer $n.\n\n${'More of it. ' * 40}'},
+          {
+            'type': 'text',
+            'text':
+                'Answer $n.${extra.containsKey(n) ? ' ${extra[n]}' : ''}\n\n${'More of it. ' * 40}',
+          },
         ],
       },
     },
@@ -42,8 +54,11 @@ List<Map<String, Object?>> _turns(int from, int to) => [
 /// as [earlier] completes; shown.
 Future<ChatSession> _open(
   WidgetTester tester,
-  Completer<ClaudeHistoryPage> earlier,
-) async {
+  Completer<ClaudeHistoryPage> earlier, {
+  ClaudeHistorySearch? searchHistory,
+  Future<ClaudeHistoryPage> Function(String before)? readEarlier,
+  GlobalKey? historyKey,
+}) async {
   tester.view.physicalSize = const Size(1000, 700);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -57,10 +72,11 @@ Future<ChatSession> _open(
       descriptor,
       context,
       start: (_) async => FakeCli(),
+      searchHistory: searchHistory,
       readHistoryPage: (session, {required turns, before}) async =>
           before == null
           ? ClaudeHistoryPage(_turns(11, 20), earlier: 'u11')
-          : earlier.future,
+          : readEarlier?.call(before) ?? earlier.future,
     ),
   );
   final session = ChatSession(
@@ -81,7 +97,9 @@ Future<ChatSession> _open(
   await tester.pumpWidget(
     MaterialApp(
       theme: buildAppTheme(),
-      home: Scaffold(body: ChatHistoryView(feed: session)),
+      home: Scaffold(
+        body: ChatHistoryView(key: historyKey, feed: session),
+      ),
     ),
   );
   await tester.pump();
@@ -89,7 +107,201 @@ Future<ChatSession> _open(
   return session;
 }
 
+ChatFind _chatFind(WidgetTester tester) =>
+    tester.widget<ChatFindBar>(find.byType(ChatFindBar)).find;
+
+Future<void> _findFrames(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 void main() {
+  testWidgets(
+    'find reads through pages and reveals the indexed turn, not a Markdown-only hit',
+    (tester) async {
+      final key = GlobalKey();
+      final cursors = <String>[];
+      final queries = <(String, String)>[];
+      await loadEncodingShotFonts(tester);
+      final session = await _open(
+        tester,
+        Completer<ClaudeHistoryPage>(),
+        historyKey: key,
+        searchHistory: (_, pattern, {required before}) async {
+          queries.add((before, pattern.pattern));
+          return const [
+            IndexedTurnHit(promptUuid: 'u4', occurrences: 2),
+            IndexedTurnHit(promptUuid: 'u9', occurrences: 1),
+          ];
+        },
+        readEarlier: (before) async {
+          cursors.add(before);
+          return switch (before) {
+            'u11' => ClaudeHistoryPage(
+              _turns(6, 10, extra: {9: '[label](https://example.com/needle)'}),
+              earlier: 'u6',
+            ),
+            'u6' => ClaudeHistoryPage(
+              _turns(1, 5, extra: {4: '**needle** and needle'}),
+            ),
+            _ => throw StateError('Unexpected cursor $before'),
+          };
+        },
+      );
+
+      ChatHistoryView.find(key, query: 'needle');
+      await tester.pump();
+      expect(
+        tester.widget<IdeFindWidget>(find.byType(IdeFindWidget)).searching,
+        isTrue,
+      );
+      await _findFrames(tester);
+      expect(queries, [('u11', 'needle')]);
+      expect(cursors, ['u11', 'u6']);
+      final chatFind = _chatFind(tester);
+      expect(chatFind.searchingEarlier, isFalse);
+      expect(chatFind.matches, hasLength(2));
+      final target =
+          session.itemAt(chatFind.currentMatch!.item) as AssistantTextItem;
+      expect(target.text, contains('Answer 4.'));
+      expect(chatFind.currentMatch!.occurrence, 0);
+      final shown = find
+          .textContaining('needle and needle', findRichText: true)
+          .first;
+      expect(
+        tester
+            .getRect(find.byType(ChatHistoryView))
+            .contains(tester.getCenter(shown)),
+        isTrue,
+      );
+      final prompt = find.text('Question 4', findRichText: true);
+      expect(prompt, findsWidgets);
+      for (var i = 0; i < prompt.evaluate().length; i++) {
+        expect(
+          tester.getTopLeft(shown).dy,
+          greaterThan(tester.getBottomLeft(prompt.at(i)).dy),
+        );
+      }
+      await encodingShot(tester, '4a-find-earlier-highlight');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  testWidgets(
+    'a changed query or closed find bar discards pending history hits',
+    (tester) async {
+      final key = GlobalKey();
+      final pending = <Completer<List<IndexedTurnHit>>>[];
+      var pages = 0;
+      final session = await _open(
+        tester,
+        Completer<ClaudeHistoryPage>(),
+        historyKey: key,
+        searchHistory: (_, pattern, {required before}) {
+          final result = Completer<List<IndexedTurnHit>>();
+          pending.add(result);
+          return result.future;
+        },
+        readEarlier: (_) async {
+          pages++;
+          return ClaudeHistoryPage(_turns(1, 10));
+        },
+      );
+      ChatHistoryView.find(key, query: 'needle');
+      await _findFrames(tester);
+      expect(pending, hasLength(1));
+      await tester.enterText(find.byType(EditableText), 'Answer 19.');
+      pending.first.complete(const [
+        IndexedTurnHit(promptUuid: 'u3', occurrences: 1),
+      ]);
+      await _findFrames(tester);
+      final chatFind = _chatFind(tester);
+      expect(
+        (session.itemAt(chatFind.currentMatch!.item) as AssistantTextItem).text,
+        startsWith('Answer 19.'),
+      );
+
+      await tester.enterText(find.byType(EditableText), 'again');
+      await _findFrames(tester);
+      expect(pending, hasLength(2));
+      chatFind.hide();
+      pending.last.complete(const [
+        IndexedTurnHit(promptUuid: 'u8', occurrences: 1),
+      ]);
+      await _findFrames(tester);
+      expect(pages, 0);
+      expect(chatFind.currentMatch, isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  testWidgets(
+    'previous from the first loaded match reveals the last match in the earlier turn',
+    (tester) async {
+      final key = GlobalKey();
+      var searches = 0;
+      final session = await _open(
+        tester,
+        Completer<ClaudeHistoryPage>(),
+        historyKey: key,
+        searchHistory: (_, pattern, {required before}) async {
+          searches++;
+          return const [IndexedTurnHit(promptUuid: 'u8', occurrences: 2)];
+        },
+        readEarlier: (_) async => ClaudeHistoryPage(
+          _turns(6, 10, extra: {8: 'Answer 19. Answer 19.'}),
+        ),
+      );
+      ChatHistoryView.find(key, query: 'Answer 19.');
+      await _findFrames(tester);
+      final chatFind = _chatFind(tester);
+      expect(chatFind.matches, hasLength(1));
+      expect(searches, 0);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shift);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shift);
+      await _findFrames(tester);
+      expect(searches, 1);
+      final target =
+          session.itemAt(chatFind.currentMatch!.item) as AssistantTextItem;
+      expect(target.text, startsWith('Answer 8.'));
+      expect(chatFind.currentMatch!.occurrence, 1);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    },
+  );
+
+  testWidgets('find stops if the history cursor does not advance', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    var pages = 0;
+    final session = await _open(
+      tester,
+      Completer<ClaudeHistoryPage>(),
+      historyKey: key,
+      searchHistory: (_, pattern, {required before}) async => const [
+        IndexedTurnHit(promptUuid: 'u2', occurrences: 1),
+      ],
+      readEarlier: (before) async {
+        pages++;
+        return ClaudeHistoryPage(_turns(6, 10), earlier: before);
+      },
+    );
+    ChatHistoryView.find(key, query: 'needle');
+    await _findFrames(tester);
+    expect(pages, 1);
+    expect(session.prependedCount, 0);
+    final chatFind = _chatFind(tester);
+    expect(chatFind.searchingEarlier, isFalse);
+    expect(chatFind.currentMatch, isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   testWidgets('earlier turns go before the first shown, which stays where '
       'it is, not a frame of them shown in its place', (tester) async {
     final earlier = Completer<ClaudeHistoryPage>();

@@ -1,13 +1,16 @@
 // One question to Claude Haiku, through Claude Code, for the small jobs
 // the app does itself: commit messages, agents' titles.
 
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:bao_remote/client.dart' show SshCore;
+import 'package:bao_remote/acp.dart' show AgyProbeAnswer, AgyUnavailable;
+import 'package:bao_remote/client.dart' show RpcCancelled, RpcClosed, SshCore;
 
 import '../../channel/channel_setup.dart';
 import '../../chat/chat_models.dart' show ImageAttachment;
-import '../../models/model_provider.dart' show ProviderProtocol;
+import '../../models/model_provider.dart'
+    show ModelProvider, ProviderModel, ProviderProtocol;
 import '../../models/model_providers.dart';
 import '../../models/model_runtime.dart';
 import '../../remote/remote_claude.dart';
@@ -243,21 +246,77 @@ String claudeHaikuMessage(
   },
 });
 
-/// Asks [model] (a [modelRef]) [prompt] through Claude Code, as
-/// [askClaudeHaiku] does, and times its answer as it streams: how soon
-/// its first text came, how fast the rest. On this machine.
+/// Times an explicit connectivity test for a configured [modelRef].
 Future<ClaudeTimedAnswer> timeClaudeAnswer(
   String system,
   String prompt, {
   required String model,
+  String? location,
   Future<void>? cancel,
 }) async {
   final custom = ModelProviders.current.resolve(model);
   if (custom == null) throw ClaudeHaikuException('No model $model.');
   final (provider, info) = custom;
+  return timeProviderAnswer(
+    provider,
+    info,
+    system,
+    prompt,
+    location: location,
+    cancel: cancel,
+  );
+}
+
+/// Times [model] through ACP when its effective protocol is Antigravity;
+/// other models keep their local Claude Code connectivity test.
+Future<ClaudeTimedAnswer> timeProviderAnswer(
+  ModelProvider provider,
+  ProviderModel model,
+  String system,
+  String prompt, {
+  String? location,
+  Future<void>? cancel,
+}) async {
+  if (provider.protocolOf(model) == ProviderProtocol.agy) {
+    final host = location == null ? null : RemoteLocation.hostOf(location);
+    try {
+      final answer = host == null
+          ? await platform.timeAgyAnswer(
+              system,
+              prompt,
+              model: model.id,
+              cancel: cancel,
+            )
+          : await _testRemoteAgy(
+              SshHosts.instance[host],
+              system,
+              prompt,
+              model.id,
+              cancel,
+            );
+      return ClaudeTimedAnswer(
+        answer.text,
+        firstText: answer.firstText,
+        lastText: answer.lastText,
+        outputTokens: answer.outputTokens,
+      );
+    } on AgyUnavailable catch (error) {
+      throw ClaudeHaikuException(switch ((host, error)) {
+        (null, AgyUnavailable(signIn: true)) =>
+          'Sign in to Antigravity in Settings → Models → Antigravity.',
+        (null, AgyUnavailable(notInstalled: true)) =>
+          'Install Antigravity in Settings → Models → Antigravity.',
+        (_, AgyUnavailable(signIn: true)) =>
+          'Sign in to Antigravity on the SSH host, then retry.',
+        (_, AgyUnavailable(notInstalled: true)) =>
+          'Install Antigravity on the SSH host, then retry.',
+        _ => '$error',
+      });
+    }
+  }
   final Map<String, String> env;
   try {
-    env = await providerLaunchEnvironment(provider, info.id);
+    env = await providerLaunchEnvironment(provider, model.id);
   } on Object catch (error) {
     throw ClaudeHaikuException('${provider.name}: $error');
   }
@@ -265,9 +324,53 @@ Future<ClaudeTimedAnswer> timeClaudeAnswer(
     system,
     prompt,
     cancel: cancel,
-    model: info.id,
+    model: model.id,
     env: env,
   );
+}
+
+Future<AgyProbeAnswer> _testRemoteAgy(
+  SshHost host,
+  String system,
+  String prompt,
+  String model,
+  Future<void>? cancel,
+) async {
+  const disconnected = ClaudeHaikuException(
+    'Connect to the project’s SSH host to test its Antigravity models.',
+  );
+  final client = host.client;
+  if (client == null || host.state != SshHostState.connected) {
+    throw disconnected;
+  }
+  final lost = Completer<void>();
+  void checkHost() {
+    if (!lost.isCompleted &&
+        (host.state != SshHostState.connected ||
+            !identical(host.client, client))) {
+      lost.complete();
+    }
+  }
+
+  host.addListener(checkHost);
+  try {
+    final answer = await client.testAgyModel(
+      model: model,
+      system: system,
+      prompt: prompt,
+      cancel: Future.any([lost.future, ?cancel]),
+    );
+    checkHost();
+    if (lost.isCompleted) throw disconnected;
+    return answer;
+  } on RpcCancelled {
+    if (lost.isCompleted) throw disconnected;
+    throw const ClaudeHaikuCancelled();
+  } on RpcClosed {
+    throw disconnected;
+  } finally {
+    host.removeListener(checkHost);
+  }
 }
 
 /// An answer, and how it came.

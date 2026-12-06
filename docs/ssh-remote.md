@@ -1,6 +1,6 @@
 # SSH 远程项目
 
-Nexus 的 Windows 客户端可通过「打开远程项目」选择 SSH 主机和目录。安装包内的服务端用于引导对应平台的目标主机。随包范围和构建入口见 [Nexus 安装包](release.md)，安装包验收见 [AI 开发工作流](development-workflow.md#windows-候选包验收)。
+Nexus 的 Windows 客户端可通过「打开远程项目」选择 SSH 主机和目录。安装包内的服务端用于引导对应平台的目标主机。随包范围和构建入口见 [Nexus 安装包](release.md)，安装包验收见 [AI 开发工作流](../workflows/development-workflow.md#windows-候选包验收)。
 
 下文保留 BaoCode 上游的 SSH 设计和协议。第 1、13、15 节的验证状态及待办记录的是上游情况，Nexus 的验收进度见 [路线图](../ROADMAP.md)。
 
@@ -101,6 +101,8 @@ Nexus 的 Windows 客户端可通过「打开远程项目」选择 SSH 主机和
 - **上传、下载的进度**（#722）：拖进/粘贴到远程项目的本机文件、从远程项目复制/拖出/“下载...”/“另存为...”到本机的文件，超过 0.3 秒就在通知里显示进度（文件数和百分比，大文件按 512 KB 一段算进度），可以取消；取消时正传到一半的那个文件会被删掉。远程项目资源管理器的右键菜单里，“另存为...”换成“下载...”：单个文件弹保存框，文件夹或多选时选一个本机文件夹，里面已有同名的先问是否替换。
 - **打开文件（远程）**：远程项目里，菜单栏的“打开文件...”浏览的是远端服务器的目录（从该项目所在目录开始），选中的文件按它在那里的路径打开，而不是只能开本机文件（VS Code 的 Remote-SSH 一样）。命令面板里也有“打开远程文件...”（`baocode.remote.openFile`）。
 
+- **对话里的文件引用**：在远程项目的输入框中键入 `@~/` 浏览该主机的家目录。选中目录后按 `Tab` 继续浏览，按 `Enter` 插入选中的文件或目录引用。名称含空格的目录可以插入引用，无法用 `Tab` 连续下钻。
+
 ### 2.3 断线与重连
 
 远端的服务端是**常驻会话**（第 4 节第 5 步）：ssh 断了，服务端和它启动的终端、Claude Code、语言服务器都继续跑，重连后接回同一个会话。
@@ -183,10 +185,10 @@ Nexus 的 Windows 客户端可通过「打开远程项目」选择 SSH 主机和
 2. **找服务端二进制**：先找应用目录里的（见第 9 节）；安装包里只有 `servers.json` 时，第一次用到某个平台才从 dl.baocode.dev 下载；开发时没有就从源码编译。都没有就报错。
 3. **探测**：执行 `ssh <参数> <主机> sh -s`，通过 stdin 送一段脚本，返回：
    - `uname -s` 和 `uname -m`：换成平台名 `linux-x64`、`linux-arm64`、`darwin-x64`、`darwin-arm64`、`windows-x64`、`windows-arm64`（`SshLauncher.platform`），都不是就报 `unsupported`；没有 `sh` 回答（Windows 的 cmd / PowerShell），或 `uname -s` 是 Git Bash、MSYS2、Cygwin 这类 Windows 上的 Unix shell，就改用 PowerShell 再探测一次，之后按 Windows 主机走（见下面“Windows 主机”）；是但应用没有这个平台的构建（比如在 Apple silicon 上本地打包、没编 Intel 版），报 `This build of the app has no server for macOS x64` 这类 `server` 失败，什么都不上传；
-   - `~/.baocode-server/<VERSION>/baocode-server` 是否已经存在；
+   - `~/.nexus-server-builds/<VERSION>/baocode-server` 是否已经存在；
    - 远端有没有 `gzip`。
 4. **上传**（只在远端还没有这个版本时）：经 ssh 的 stdin 发送二进制，有 gzip 时先压缩，先写到临时文件 `.upload-<随机串>`，`chmod 755` 后再改名就位。所以连接中途断开也不会留下半个文件。
-5. **启动**：执行 `ssh <参数> <主机> ~/.baocode-server/<VERSION>/baocode-server --session <会话 id>`（`ServerSession`，`server_session.dart`）。这个进程只是一座**桥**：它先以脱离 ssh 会话的方式（`ProcessStartMode.detached`，sshd 的 SIGHUP 收不到）拉起这个会话的**守护进程** `baocode-server --daemon <id>`，守护进程监听 `~/.baocode-server/run/<id>`（Unix socket，目录 700；路径太长就放到 `/tmp/baocode-server-<uid>/`），桥再把自己的 stdin/stdout 接到这个 socket 上。断线后重连执行的是 `... --session <id> --resume`：找不到这个会话就输出 `BAOCODE-GONE` 退出。stdin/stdout 上跑的是可续传通道（`ResumableChannel`，见第 8 节），里面是 JSON-RPC；stderr 只留最后 50 行，用来报错。守护进程的日志在 `~/.baocode-server/run/<id>.log`，会话正常结束时删掉。
+5. **启动**：执行 `ssh <参数> <主机> ~/.nexus-server-builds/<VERSION>/baocode-server --session <会话 id>`（`ServerSession`，`server_session.dart`）。这个进程只是一座**桥**：它先以脱离 ssh 会话的方式（`ProcessStartMode.detached`，sshd 的 SIGHUP 收不到）拉起这个会话的**守护进程** `baocode-server --daemon <id>`，守护进程监听 `~/.baocode-server/run/<id>`（Unix socket，目录 700；路径太长就放到 `/tmp/baocode-server-<uid>/`），桥再把自己的 stdin/stdout 接到这个 socket 上。断线后重连执行的是 `... --session <id> --resume`：找不到这个会话就输出 `BAOCODE-GONE` 退出。stdin/stdout 上跑的是可续传通道（`ResumableChannel`，见第 8 节），里面是 JSON-RPC；stderr 只留最后 50 行，用来报错。守护进程的日志在 `~/.baocode-server/run/<id>.log`，会话正常结束时删掉。
 6. **握手**：发送 `initialize`，服务端回复 `RemoteHello`：协议版本、构建版本、平台（os/arch/libc）、pid、家目录、数据目录。协议版本不一致就断开。
 
 ssh 参数固定为：
@@ -217,6 +219,14 @@ ssh 参数固定为：
 - 连接已保存的服务器时，`SshHosts` 把所有已保存的服务器写成一份 ssh 配置（数据目录 `state/ssh_config`，`sshServersConfig`），每台一个 `Host baocode-…`，末尾 `Include` 用户的 `~/.ssh/config` 和系统的配置，然后用 `-F` 连这个别名。跳板机写成 `ProxyCommand`，用同一个 ssh 和同一份配置连跳板机的别名（`ProxyJump` 会去 PATH 里找 ssh，而且 `-F` 的路径不加引号，带空格就坏）；跳板机绕回自己的不写。
 - 表单里的密码存在钥匙串 `ssh-server:<主机名>:password`。ssh 问密码时，按提示里的 `user@host` 认出是目标还是跳板机，取对应的密码（`SshHosts._savedPasswordId`）；被拒就删掉，弹窗重问。
 
+### Windows 客户端：复用单级跳板登录
+
+先在 Nexus 保存跳板，填写用户名，选择「密码」，确认跳板支持键盘交互认证。再编辑目标服务器，选择这台跳板，并在「跳板机 Ed25519 指纹（可选）」填写由管理员通过可信渠道提供或核对的 `SHA256:` 指纹。不要用连接时临时看到但未核对的指纹。改选跳板会清空旧指纹；留空则继续由 OpenSSH 连接，不启用复用。
+
+启用后 Nexus 先核对跳板指纹，再发送凭据；不匹配即停止，不会切回旧路径。目标端仍由 OpenSSH 校验。部署、SFTP 和会话转发共用一次跳板登录。验证码和其他临时交互答案不保存；只有用户明确在服务器表单保存的密码可供复用。需要新验证码时，后台重连等待用户手动操作。
+
+不接管直连、手写 OpenSSH 代理、多级跳板、跳板证书或跳板私钥认证。若要使用这些方式，留空指纹，按原方式连接。
+
 ### Windows 主机
 
 主机上要准备的（管理员 PowerShell）：
@@ -235,7 +245,7 @@ Set-Service sshd -StartupType Automatic
 
 和 Unix 主机不同的地方（代码都在 `ssh_launcher.dart`）：
 
-1. **探测**（`windowsProbeScript`）：从注册表读机器本身的架构（不是这个 PowerShell 进程的，x64 的 PowerShell 跑在 Arm 机器上也认成 `arm64`），再看 `%USERPROFILE%\.baocode-server\<VERSION>\baocode-server.exe` 在不在。
+1. **探测**（`windowsProbeScript`）：从注册表读机器本身的架构（不是这个 PowerShell 进程的，x64 的 PowerShell 跑在 Arm 机器上也认成 `arm64`），再看 `%USERPROFILE%\.nexus-server-builds\<VERSION>\baocode-server.exe` 在不在。
 2. **上传**（`_uploadWindows`）：用 ssh 旁边的 `sftp` 跑一个批处理：建目录，`put` 成 `.upload-<随机串>`，再改名成 `baocode-server.exe`。不走 stdin，因为 Windows 上命令从 stdin 读到的数据会被截断。
 3. **启动**（`windowsSessionScript`、`_launchWindows`）：用 WMI 的 `Win32_Process.Create` 拉起守护进程 `baocode-server.exe --daemon <id> --run <run 目录>`。这样它不属于 sshd 的进程树，ssh 断了也不会跟着结束（Windows 没有 SIGHUP 可躲）。守护进程监听本机回环的 TCP 端口，把 `<端口> <口令>` 写进 `%USERPROFILE%\.baocode-server\run\<id>.port`，脚本读到后打印 `BAOCODE-SESSION <端口> <口令>`。
 4. **连接与重连**：不用桥，直接 `ssh -W 127.0.0.1:<端口>` 转发到守护进程，先发口令（主机上别的用户连不进来），之后同样是可续传通道。重连还是转发到同一个端口；没人监听了（`open failed`、`stdio forwarding failed`，或 Windows 的 sshd 一个字节都没回就关掉转发）就当作 `BAOCODE-GONE`，重新建会话。守护进程的日志在 `run\<id>.log`。
@@ -307,15 +317,15 @@ Windows 上，WSL 发行版也当成一台主机，主机名 `wsl+<发行版>`�
 
 ### 6.0 用哪个内核
 
-每台在应用里保存的服务器，表单里有“内核”一栏（`SshServer.core`，`remoteCoreOf`、`startRemoteCore`），不看 设置 → 通用 里本机的内核设置：
+在「设置 → SSH」中，应用内保存的服务器通过编辑表单选择内核，`~/.ssh/config` 中的主机通过各自的下拉菜单选择。后者仅将选择保存在 Nexus 数据目录，不改写 OpenSSH 配置。两种方式都不读取本机的内核设置。
 
 | 内核 | 行为 |
 |---|---|
-| 自动（默认；`~/.ssh/config` 里的和手输的主机也是它） | 先按 CLI 启动；远端没装（`ClaudeNotInstalled`）就改用内置内核。**从不安装 CLI**：用的是 Claude Code 自己的模型（没有上游）而远端又没装时，报 `ClaudeNoModel` 让用户去配模型；要用 Claude 订阅就把这台服务器的内核改成 CLI |
+| 自动（默认；手输而未保存的主机沿用自动） | 先按 CLI 启动；远端没装（`ClaudeNotInstalled`）就改用内置内核。**从不安装 CLI**：用的是 Claude Code 自己的模型（没有上游）而远端又没装时，报 `ClaudeNoModel` 让用户去配模型；要用 Claude 订阅就把这台服务器的内核改成 CLI |
 | 内置 | 服务端跑内置内核（`core: builtin`）；没有上游时报 `ClaudeNoModel`，让用户去配模型 |
 | Claude Code CLI | 只用 CLI，远端没装就自动安装（6.2） |
 
-Haiku（起标题、提交信息）走同一套，只是不触发安装。改了内核只影响之后开的会话。
+Haiku（起标题、提交信息）走同一套，只是不触发安装。切换内核不会重启正在运行的会话。新对话的最近模型选择按 SSH 主机别名保存，与本机分开；当前主机的 CLI 目录不会显示另一主机报告的模型列表。
 
 ### 6.1 找哪个 claude
 
@@ -324,7 +334,13 @@ Haiku（起标题、提交信息）走同一套，只是不触发安装。改了
 1. 远端环境变量 `BAOCODE_CLAUDE_PATH` 指定的路径（文件不存在就报错，不会去装）；
 2. 否则在用户自己装的（远端登录 shell 的 PATH，以及 `~/.claude/local/claude`、`~/.local/bin/claude`、`/opt/homebrew/bin/claude`、`/usr/local/bin/claude`）和 BaoCode 自己装的那份（`~/.baocode-server/data/claude/` 里 `CURRENT` 指向的版本）中，用版本最高的；一样新时用用户自己的。各份的版本用 `--version` 问一次，按文件缓存在 `~/.baocode-server/data/claude/versions.json`。
 
-本机的项目不读这个环境变量，改在 设置 → 通用 → Claude Code（`claudeCode.path`）里指定。
+远端首次找不到 CLI 时会再读取一次环境。已连接的主机可以在「设置 → SSH」点「刷新 CLI」重新查找，不会安装 CLI、登录供应商或启动会话。旧服务端会提示更新；Windows 服务端仍使用其进程环境，如果系统 PATH 在服务端启动后变更，可能需要重启服务端才能读到。
+
+**Antigravity ACP 模型与配额**。在已连接的主机旁点「检查 ACP」，可以查看并刷新该主机的聊天模型。点「ACP 配额」可以查看剩余比例及重置时间。服务端优先使用预置的 Antigravity 构建，其次查找主机登录环境 PATH 和用户安装目录。
+
+**在 SSH 主机上登录 Antigravity**。点「登录 ACP」，再确认打开浏览器。在 Google 授权页面完成授权。如果 Nexus 提示输入授权码，粘贴浏览器为本次登录显示的授权码。登录成功后，Nexus 会重新检查同一主机的模型。可以在设置中取消登录，断开主机或关闭设置页也会结束当前尝试。
+
+本机的项目不读这个环境变量，改在「设置 → 通用 → Claude Code」（`claudeCode.path`）里指定。
 
 **优先用用户自己的**，因为他的登录状态、配置和版本都在那份上。
 
@@ -374,9 +390,12 @@ Haiku 起标题和提交信息**不会**触发自动安装：内核是“自动�
 ## 7. 远端主机上的文件
 
 ```
+~/.nexus-server-builds/
+└── <VERSION>/                  每个 Nexus 构建一个目录
+    └── baocode-server          服务端二进制
+
 ~/.baocode-server/
-├── <VERSION>/                  每个应用构建一个目录，例如 1.0.0-1.a1b2c3d4e5f6
-│   └── baocode-server          服务端二进制
+├── run/                        会话运行文件
 └── data/                       服务端的数据目录（各版本共用）
     ├── checkpoints/            Keep/Undo 的影子 git 仓库
     ├── lsp/servers/            mason 装的语言服务器
@@ -390,9 +409,9 @@ Haiku 起标题和提交信息**不会**触发自动安装：内核是“自动�
 
 - `VERSION` = 应用版本 + 两个二进制合起来的 sha256 前 12 位。所以同一个应用版本、源码不同的构建，也会是不同的目录。开发时从源码编译的版本叫 `dev-<源码哈希>`。
 - **应用和服务端严格一一对应**：应用只用自己构建时生成的那份服务端（`VERSION` 完全相同），不做跨版本兼容。协议是内部协议，几乎每次提交都会变，`protocol` 版本号不保证跟着改；严格对应能保证主机上不会跑着过期的服务端。代价是每个发出去的构建，它的服务端都必须已经上传（见 9.3）。
-- 旧版本的 `<VERSION>/` 目录目前**不会自动清理**（见第 15 节）。
-- Windows 主机上是 `%USERPROFILE%\.baocode-server\`，结构相同，二进制叫 `baocode-server.exe`，另有 `run\`（每个会话的 `<id>.port` 和 `<id>.log`），终端里的 `code` 是 `remote-cli\code.cmd`。
-- 想彻底清掉：在远端 `rm -rf ~/.baocode-server`（Windows 主机上删掉 `%USERPROFILE%\.baocode-server`）。下次连接会重新上传，影子仓库和 BaoCode 装的 claude 也会一起没掉。
+- Windows 使用 `%USERPROFILE%\.nexus-server-builds\` 保存 `baocode-server.exe`，会话端口和日志放在 `%USERPROFILE%\.baocode-server\run\`。
+- 每个 Nexus 构建首次启动时登记归属。可以从当前已登记的服务端执行 `--prune-builds` 预览清单。确认清单后，关闭所有使用该目录的 Nexus 会话并等部署结束，再执行 `--prune-builds --apply`。它保留当前构建和两个最新的已登记回退构建，跳过归属不明或包含额外文件的目录。
+- `~/.baocode-server/` 包含旧版本及 BaoCode 的共享数据。Nexus 的构建清理只处理独立构建目录，日常连接只登记构建。
 
 ---
 
@@ -543,7 +562,7 @@ flutter analyze
 | 远端会话列表是空的 | 远端 `~/.claude/projects` 下没有这个路径的会话 | 确认远端的 claude 用的是同一个用户 |
 | 语言服务器起不来 | 远端缺语言服务器的运行时（如 node），或 mason 安装失败 | 看语言状态里的提示；在远端装好对应的运行时 |
 
-调试时可以在远端手动执行服务端：`~/.baocode-server/<VERSION>/baocode-server`（不带 `--session`）。它从 stdin 读 JSON-RPC，可以手动发 `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1}}` 看回复。远端在跑的会话：`pgrep -fa 'baocode-server --daemon'`；它的日志在 `~/.baocode-server/run/<id>.log`。Windows 主机上：`Get-CimInstance Win32_Process -Filter "Name='baocode-server.exe'" | Select ProcessId, CommandLine`，日志在 `%USERPROFILE%\.baocode-server\run\<id>.log`。
+调试时可以在远端手动执行服务端：`~/.nexus-server-builds/<VERSION>/baocode-server`（不带 `--session`）。它从 stdin 读 JSON-RPC，可以手动发 `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1}}` 看回复。远端在跑的会话：`pgrep -fa 'baocode-server --daemon'`；它的日志在 `~/.baocode-server/run/<id>.log`。Windows 主机上：`Get-CimInstance Win32_Process -Filter "Name='baocode-server.exe'" | Select ProcessId, CommandLine`，日志在 `%USERPROFILE%\.baocode-server\run\<id>.log`。
 
 ---
 
@@ -554,7 +573,7 @@ flutter analyze
 连接这一块（密码、密钥、跳板机、主机密钥变更、手输的主机）有真连的测试：`sh tool/ssh_e2e.sh` 用 Docker 起 sshd 容器、编服务端、跑 `test/remote/ssh_e2e_test.dart` 和 `test/remote/ssh_resilience_e2e_test.dart`（`ssh-e2e` 标签，平时跳过）。后者测坏网络：本机的 `FaultProxy`（`test/remote/fault_proxy.dart`）夹在 ssh 和容器之间，反复切断、静默黑洞、拒绝连接、加延迟抖动和限速；容器里再用 netem 丢包加延迟；验证同一个会话一直在、进程输出不丢不重、断线期间发的请求连上后有回复、会话被杀或超过等待时间后重新建会话、关闭后远端不留进程。从别的机器（比如 Windows）连：这边 `BAOCODE_SSH_E2E_BIND=<本机局域网 IP> sh tool/ssh_e2e.sh --up`，那边设 `BAOCODE_SSH_E2E`（放测试私钥和 `remote/` 的目录）、`BAOCODE_REMOTE_SERVER_DIR`、`BAOCODE_SSH_E2E_HOST` 后 `flutter test test/remote/ssh_e2e_test.dart --run-skipped -t ssh-e2e`。用完 `--down`。
 
 1. **准备**：一台 Linux x64 或 arm64 主机（或打开了“远程登录”的 Mac），`~/.ssh/config` 里配好别名，终端里 `ssh <别名>` 能免密登录。开发时直接 `flutter run`（会自动编译服务端），或先执行 `dart run tool/build_remote_server.dart`。
-2. **连接和引导安装**：通过“打开远程项目”连接，确认远端出现了 `~/.baocode-server/<VERSION>/baocode-server`，状态栏显示 `SSH: <别名>`；第二次连接不会再上传。
+2. **连接和引导安装**：通过“打开远程项目”连接，确认远端出现了 `~/.nexus-server-builds/<VERSION>/baocode-server`，状态栏显示 `SSH: <别名>`；第二次连接不会再上传。
 3. **文件、Git、搜索、终端**：打开、编辑、保存文件；新建和删除文件；在远端另开 shell 改文件，界面会刷新；Git 面板的状态、暂存、提交；全文搜索；终端能输入，窗口大小和 shell 集成正常。
 4. **断线和重连**：终端里跑一个持续输出的命令、Claude 正在回复时，断开网络（关 Wi-Fi 或拔网线，30 秒以上）或杀掉本机的 ssh 进程：状态栏变成“正在重连”，恢复后自动连上；终端里的命令没断、断网期间的输出都补上了，Claude 的回复接着出来。远端 `pkill -f 'baocode-server --daemon'` 模拟会话没了：文件监听恢复，语言服务器重启，未保存的修改还在。
 5. **密码登录**：只开密码登录的主机会弹窗；输错会提示“不正确”再问；勾选记住后，退出应用再连不再弹窗，钥匙串里有 `BaoCode` 服务下 `ssh:<主机>:…` 的条目；在主机上改掉密码后再连，会重新弹窗，旧条目被删掉。可以用 Docker 起一个只允许密码登录的 sshd 来测。
@@ -570,10 +589,10 @@ flutter analyze
    - 会话列表、删除会话、自动标题、Keep/Undo、提交信息都正常。
 8. **语言服务器**：在远程项目里打开 `.dart`、`.ts` 文件，缺的语言服务器会装到远端；诊断、悬停、跳转都正常。
 9. **退出**：远端有对话或终端在运行时退出应用，确认框里有远程的那一句；退出后远端没有残留的 `baocode-server` 和 claude 进程。
-10. **打包**：Nexus 的安装包验收以 [Windows 候选包验收](development-workflow.md#windows-候选包验收) 为准。安装后检查 `remote/` 中的清单和二进制，并从源码目录之外启动应用连接测试主机。
+10. **打包**：Nexus 的安装包验收以 [Windows 候选包验收](../workflows/development-workflow.md#windows-候选包验收) 为准。安装后检查 `remote/` 中的清单和二进制，并从源码目录之外启动应用连接测试主机。
 11. **Windows 客户端**：打开远程项目，重点检查文件树、标签页、搜索、Git 的路径（见第 15 节）。
 12. **Mac 主机**：Apple silicon 和 Intel 各连一次，确认推送的是 `darwin-arm64` / `darwin-x64`；终端是 zsh、shell 集成正常；文件监听（FSEvents）在远端另开 shell 改文件时会刷新；没装 Xcode 命令行工具的 Mac 上 Git 面板的表现；远端自动安装的是 `darwin-<arch>` 的 Claude Code。
-13. **Windows 主机**：x64 和 arm64 各连一次（按 4 节“Windows 主机”准备好 sshd），确认推送的是 `windows-<arch>`，装在 `%USERPROFILE%\.baocode-server\`；主机默认 shell 是 cmd 和改成 PowerShell 时都能连上；终端是 PowerShell、shell 集成正常；密码登录和管理员账户的密钥登录；杀掉本机的 ssh 后接回同一个会话（终端里的命令没断）；退出后主机上没有残留的 `baocode-server.exe`。大部分已由 `tool/e2e/ssh_windows_app.dart` 自动化。
+13. **Windows 主机**：x64 和 arm64 各连一次（按 4 节“Windows 主机”准备好 sshd），确认推送的是 `windows-<arch>`，装在 `%USERPROFILE%\.nexus-server-builds\`；主机默认 shell 是 cmd 和改成 PowerShell 时都能连上；终端是 PowerShell、shell 集成正常；密码登录和管理员账户的密钥登录；杀掉本机的 ssh 后接回同一个会话（终端里的命令没断）；退出后主机上没有残留的 `baocode-server.exe`。大部分已由 `tool/e2e/ssh_windows_app.dart` 自动化。
 
 ---
 
@@ -604,11 +623,11 @@ flutter analyze
 
 1. **Windows 客户端打开远程项目可能有路径问题**：IDE 里很多地方直接调用 `package:path` 的顶层函数，在 Windows 上会按反斜杠和盘符处理远端的 POSIX 路径。目前只有 LSP 处理了 POSIX 路径；文件树、标签页、搜索、Git 需要逐个改成用 `ProjectHost.paths`。
 2. **服务端只支持 glibc**：`dart compile exe` 编出的 Linux 二进制在 Alpine 这类 musl 系统上跑不了。Claude Code 本身有 musl 版本，已经能正确选择。
-3. **旧版本服务端不会自动清理**：`~/.baocode-server/<旧VERSION>/` 会一直留着，每个约几十 MB。可以在连接成功后删掉其他版本的目录。
+3. 旧版本服务端保留在磁盘上。清理 Nexus 独立构建目录的步骤见第 7 节。
 4. **Haiku 不会触发 Claude 自动安装**：远端没有 claude 时，标题和提交信息会失败，等到第一次对话装好后才正常。
 5. **自动安装只在内核选 CLI 时发生**：选“自动”或“内置”都不会往远端装 claude。
 6. **Windows 客户端的密码登录还没在 Windows 上实测**：`askpass.cmd` 经 PowerShell 回传密码，依赖 Win32-OpenSSH 8.4 及以上按 `SSH_ASKPASS_REQUIRE=force` 调用它；系统的低于 8.4 时用安装包自带的 OpenSSH。要确认的有：能否运行 `.cmd`、用户名带空格的临时目录、运行时是否闪出控制台窗口、自带 ssh 的跳板机 `ProxyCommand`（带引号的路径）能否运行。
-7. **启动时会连接所有远程项目的主机**（因为要读会话列表）。主机很多或很慢时，可以改成在展开项目时再连接。
+7. 启动时优先读取侧栏显示或窗口已打开的主机。其余主机在切换侧栏或打开项目时连接。
 8. **macOS 打包这一步还没实际跑过**，签名和公证也还没做（见 `tool/build_macos.dart` 里的 TODO）。
 9. **会话守护进程会被 `KillUserProcesses=yes` 杀掉**：少数发行版的 systemd-logind 在用户最后一个登录会话结束时杀掉他的所有进程，断线就等于会话失效（退回到旧的“重建会话”行为）。需要的话在主机上 `loginctl enable-linger <用户>`。
 10. **应用崩溃或被强退时**，远端会话等满 3 小时才结束，期间终端和 Claude 继续跑。应用重启后用的是新会话，不会接回旧的。

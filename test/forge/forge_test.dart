@@ -143,10 +143,20 @@ void main() {
       expect(ForgeRef.parse('not a link'), isNull);
     });
 
-    test('every one a text links to, once each', () {
+    test('rejects an issue URL with malformed UTF-8 in its path', () {
+      expect(ForgeRef.parse('https://example.com/foo%E4%B8'), isNull);
+      expect(ForgeRef.parse('https://github.com/o/r/issues/1/%E4'), isNull);
+      expect(
+        ForgeRef.parse('https://github.com/o/r/issues/1/%E4%B8%AD')?.number,
+        1,
+      );
+    });
+
+    test('every one a text links to, once each, skipping malformed URLs', () {
       final refs = ForgeRef.allIn(
         'Opened https://github.com/o/r/pull/7. See '
-        '(https://github.com/o/r/issues/3) and https://github.com/o/r/pull/7',
+        'https://github.com/o/r/issues/1/%E4, (https://github.com/o/r/issues/3) '
+        'and https://github.com/o/r/pull/7',
       );
       expect(refs.map((ref) => ref.fullTag), ['o/r#7', 'o/r#3']);
     });

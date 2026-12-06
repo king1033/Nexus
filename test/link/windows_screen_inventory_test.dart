@@ -1,0 +1,547 @@
+import 'dart:async';
+
+import 'package:bao_link/bao_link.dart';
+import 'package:baocode/link/link_host.dart';
+import 'package:baocode/link/read_only_screen.dart';
+import 'package:baocode/link/windows_screen_inventory.dart';
+import 'package:baocode/workspace/workspace.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fake_link_platform.dart';
+
+const _channel = MethodChannel('nexus/screen-displays');
+const _codec = StandardMethodCodec();
+
+Map<String, Object?> _path(
+  int source,
+  String target, {
+  String name = 'Panel',
+}) => {
+  'source':
+      r'\\.\DISPLAY'
+      '$source',
+  'target': target,
+  'name': name,
+};
+
+class _PreviewCapture implements ReadOnlyScreenCapture {
+  final closed = Completer<void>();
+
+  @override
+  Future<ReadOnlyScreenFrame> nextFrame() async =>
+      ReadOnlyScreenFrame(Uint8List.fromList([0, 0, 0, 1, 0x65]), 42, 3);
+
+  @override
+  Future<void> close() async {
+    if (!closed.isCompleted) closed.complete();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  late WindowsScreenInventory inventory;
+  late FutureOr<Object?> Function() enumerate;
+
+  setUp(() {
+    inventory = WindowsScreenInventory();
+    enumerate = () => [_path(1, 'internal'), _path(2, 'external')];
+    messenger.setMockMethodCallHandler(_channel, (call) async {
+      expect(call.method, 'activePaths');
+      return enumerate();
+    });
+  });
+
+  tearDown(() {
+    inventory.dispose();
+    messenger.setMockMethodCallHandler(_channel, null);
+  });
+
+  Future<void> changed() => messenger.handlePlatformMessage(
+    _channel.name,
+    _codec.encodeMethodCall(const MethodCall('topologyChanged')),
+    null,
+  );
+
+  Future<void> flush() => Future<void>.delayed(Duration.zero);
+
+  test(
+    'mode queries bind the exact native display and expose only mode fields',
+    () async {
+      await inventory.start();
+      final display = inventory.value.last;
+      final reply = Completer<Object?>();
+      messenger.setMockMethodCallHandler(_channel, (call) async {
+        if (call.method == 'activePaths') return enumerate();
+        expect(call.method, 'listModes');
+        expect(call.arguments, {
+          'source': display.source,
+          'target': display.target,
+        });
+        return reply.future;
+      });
+      final modes = inventory.listModes(display);
+      reply.complete([
+        {
+          'width': 1920,
+          'height': 1080,
+          'refreshHz': 60,
+          'current': true,
+          'target': display.target,
+        },
+        {'width': 0, 'height': 1080, 'refreshHz': 60, 'current': false},
+        {'width': 1280, 'height': 720, 'refreshHz': '60'},
+      ]);
+      expect(await modes, [
+        {
+          'width': 1920,
+          'height': 1080,
+          'refreshHz': 60,
+          'current': true,
+          'scale': 1.0,
+        },
+      ]);
+      await changed();
+      await flush();
+      expect(await inventory.listModes(display), isEmpty);
+      messenger.setMockMethodCallHandler(_channel, null);
+      expect(await inventory.listModes(inventory.value.last), isEmpty);
+    },
+  );
+
+  test(
+    'native controls are bound to the approved display and session',
+    () async {
+      await inventory.start();
+      final display = inventory.value.last;
+      final reply = Completer<bool>();
+      final methods = <MethodCall>[];
+      messenger.setMockMethodCallHandler(_channel, (call) async {
+        methods.add(call);
+        if (call.method == 'startControl') return reply.future;
+        if (call.method == 'setControlResolution') return true;
+        return null;
+      });
+      final revoked = Completer<void>();
+      final starting = inventory.startControl(display, 5, revoked.future);
+      await flush();
+      expect(methods.single.method, 'startControl');
+      expect(methods.single.arguments, {
+        'displayId': 5,
+        'session': 1,
+        'source': display.source,
+        'target': display.target,
+      });
+      final rejection = expectLater(starting, throwsStateError);
+      revoked.complete();
+      await flush();
+      reply.complete(true);
+      await rejection;
+      expect(methods.map((call) => call.method), [
+        'startControl',
+        'stopControl',
+      ]);
+      expect(methods.last.arguments, {'session': 1});
+
+      final live = await inventory.startControl(
+        display,
+        5,
+        Completer<void>().future,
+      );
+      Future<void> yieldFor(int id, bool active) =>
+          messenger.handlePlatformMessage(
+            _channel.name,
+            _codec.encodeMethodCall(
+              MethodCall('controlYield', {'session': id, 'active': active}),
+            ),
+            null,
+          );
+      await yieldFor(1, true);
+      expect(live.localInputActive.value, isFalse);
+      await yieldFor(2, true);
+      expect(live.localInputActive.value, isTrue);
+      final input = Uint8List.fromList([0x10, 5, 4, 0, 0, 0, 1, 0]);
+      await live.send(input);
+      expect(await live.setResolution(1280, 720), isFalse);
+      expect(methods.last.method, 'startControl');
+      await yieldFor(2, false);
+      expect(await live.setResolution(1280, 720), isTrue);
+      expect(methods.last.method, 'setControlResolution');
+      expect(methods.last.arguments, {
+        'session': 2,
+        'width': 1280,
+        'height': 720,
+      });
+      await live.send(input);
+      expect(methods.last.method, 'sendControlInput');
+      expect(methods.last.arguments, {'session': 2, 'packet': input});
+      Future<void> endFor(int id) => messenger.handlePlatformMessage(
+        _channel.name,
+        _codec.encodeMethodCall(MethodCall('controlEnded', id)),
+        null,
+      );
+      var ended = false;
+      unawaited(live.ended.then((_) => ended = true));
+      await endFor(1);
+      expect(ended, isFalse);
+      await endFor(2);
+      await live.ended;
+      final sent = methods.length;
+      await live.send(input);
+      expect(await live.setResolution(1280, 720), isFalse);
+      expect(methods, hasLength(sent));
+      await live.close();
+      await live.close();
+      expect(methods.where((call) => call.method == 'stopControl').length, 2);
+      expect(methods.last.arguments, {'session': 2});
+    },
+  );
+
+  test(
+    'same-model displays have distinct labels; ambiguous paths are omitted',
+    () async {
+      enumerate = () => [
+        _path(1, 'internal'),
+        _path(2, 'external'),
+        _path(3, 'cloned'),
+        _path(3, ''),
+        _path(4, 'duplicate'),
+        _path(5, 'DUPLICATE'),
+        _path(6, ''),
+        _path(7, 'unnamed', name: ''),
+      ];
+      await inventory.start();
+      expect(inventory.value.map((path) => path.label), [
+        'Panel · DISPLAY1',
+        'Panel · DISPLAY2',
+        'DISPLAY7',
+      ]);
+      expect(inventory.value.map((path) => path.target), [
+        'internal',
+        'external',
+        'unnamed',
+      ]);
+      expect(inventory.value[1].source, r'\\.\DISPLAY2');
+    },
+  );
+
+  test(
+    'old native replies cannot restore a display after a newer change',
+    () async {
+      await inventory.start();
+      final first = Completer<Object?>();
+      enumerate = () => first.future;
+      await changed();
+      expect(inventory.value, isEmpty);
+      enumerate = () => [_path(1, 'internal')];
+      await changed();
+      await flush();
+      final latest = inventory.value.single;
+      first.complete([_path(2, 'stale')]);
+      await flush();
+      expect(inventory.value.single, same(latest));
+      expect(latest.target, 'internal');
+    },
+  );
+
+  test(
+    'an empty fallback is throttled without delaying native notices',
+    () async {
+      var queries = 0;
+      enumerate = () {
+        queries++;
+        return [];
+      };
+      await inventory.start();
+      await inventory.refreshIfEmpty();
+      await inventory.refreshIfEmpty();
+      expect(queries, 2);
+      expect(inventory.value, isEmpty);
+
+      enumerate = () => [_path(7, 'local-virtual-target')];
+      await changed();
+      await flush();
+      final display = inventory.value.single;
+      await inventory.refreshIfEmpty();
+      expect(inventory.value.single, same(display));
+    },
+  );
+
+  test(
+    'failed, malformed and missing native inventory leave viewing unavailable',
+    () async {
+      await inventory.start();
+      expect(inventory.value, hasLength(2));
+      enumerate = () => throw PlatformException(code: 'unavailable');
+      await changed();
+      await flush();
+      expect(inventory.value, isEmpty);
+      enumerate = () => [
+        _path(1, 'internal'),
+        {'source': 4},
+      ];
+      await changed();
+      await flush();
+      expect(inventory.value, isEmpty);
+      messenger.setMockMethodCallHandler(_channel, null);
+      await changed();
+      await flush();
+      expect(inventory.value, isEmpty);
+    },
+  );
+
+  test(
+    'a local virtual output requires a new grant after an empty desktop',
+    () async {
+      var queries = 0;
+      enumerate = () {
+        queries++;
+        return [];
+      };
+      await inventory.start();
+      final platform = FakeLinkPlatform();
+      var captures = 0;
+      final host = LinkHost(
+        workspace: Workspace.mock(),
+        platform: platform,
+        screenDisplays: inventory,
+        refreshScreenDisplays: inventory.refreshIfEmpty,
+        startScreenCapture: (_, _) async {
+          captures++;
+          throw StateError('Unexpected capture');
+        },
+      );
+      addTearDown(host.dispose);
+      await host.load();
+      await host.setEnabled(true);
+      final offer = (await host.beginPairing())!;
+      final phone = platform.phone(LinkIdentity.generate());
+      addTearDown(phone.close);
+      final peer = await LinkPeer.connect(
+        await phone.connect(LinkAddress(host.id)),
+      );
+      addTearDown(peer.close);
+      await peer.call(LinkMethods.hello, {'token': encodeKey(offer.token)});
+      await peer.call(LinkMethods.confirm);
+
+      Future<Map<String, Object?>> status() async =>
+          await peer.call(LinkMethods.screenStatus) as Map<String, Object?>;
+      expect((await status())['displays'], isEmpty);
+      expect(queries, 1);
+      host.setScreenViewingEnabled(true);
+      await expectLater(
+        peer.openChannel(LinkMethods.screenStream),
+        throwsA(
+          isA<LinkRemoteException>().having((e) => e.code, 'code', 'noDisplay'),
+        ),
+      );
+      final authorization = host.screenViewingAuthorization;
+      expect(authorization.current, isNull);
+
+      final reply = Completer<Object?>();
+      final requested = Completer<void>();
+      enumerate = () {
+        queries++;
+        if (!requested.isCompleted) requested.complete();
+        return reply.future;
+      };
+      final first = status();
+      await requested.future.timeout(const Duration(seconds: 2));
+      final second = status();
+      reply.complete([
+        _path(7, 'local-virtual-target', name: 'Virtual display'),
+      ]);
+      final recovered = await first;
+      expect(await second, recovered);
+      expect(queries, 2);
+      final id = recovered['activeDisplay'];
+      expect(id, isA<int>());
+      expect(recovered['displays'], [
+        containsPair('name', 'Virtual display · DISPLAY7'),
+      ]);
+      expect(recovered.toString(), isNot(contains('local-virtual-target')));
+      expect(authorization.current, isNull);
+
+      final pending = Completer<void>();
+      void onRequest() {
+        if (authorization.current != null && !pending.isCompleted) {
+          pending.complete();
+        }
+      }
+
+      authorization.addListener(onRequest);
+      final rejected = expectLater(
+        peer.openChannel(LinkMethods.screenStream, {'displayId': id}),
+        throwsA(isA<LinkRemoteException>()),
+      );
+      await pending.future.timeout(const Duration(seconds: 2));
+      authorization.removeListener(onRequest);
+      final request = authorization.current!;
+      expect(request.display, 'Virtual display · DISPLAY7');
+      expect(captures, 0);
+
+      enumerate = () => [];
+      await changed();
+      await rejected;
+      await flush();
+      expect(authorization.current, isNull);
+      expect((await status())['displays'], isEmpty);
+      expect(captures, 0);
+    },
+  );
+
+  test('native topology notification revokes host grants before enumeration returns', () async {
+    await inventory.start();
+    final platform = FakeLinkPlatform();
+    final host = LinkHost(
+      workspace: Workspace.mock(),
+      platform: platform,
+      screenDisplays: inventory,
+    );
+    addTearDown(host.dispose);
+    await host.load();
+    final offer = (await host.beginPairing())!;
+    final phone = platform.phone(LinkIdentity.generate());
+    addTearDown(phone.close);
+    final peer = await LinkPeer.connect(
+      await phone.connect(LinkAddress(host.id)),
+    );
+    addTearDown(peer.close);
+    final incoming = platform.node!.connections.single;
+    await peer.call(LinkMethods.hello, {
+      'name': 'Test phone',
+      'token': encodeKey(offer.token),
+    });
+    await peer.call(LinkMethods.confirm);
+
+    final old = inventory.value.last;
+    final pending = host.requestScreenViewing(incoming, display: old)!;
+    final authorization = host.screenViewingAuthorization;
+    authorization.approve(pending);
+    expect(authorization.markViewing(pending), isTrue);
+
+    final replacement = Completer<Object?>();
+    enumerate = () => replacement.future;
+    await changed();
+    expect(authorization.current, isNull);
+    expect(authorization.isAllowed(pending), isFalse);
+    await pending.ended;
+    expect(host.requestScreenViewing(incoming, display: old), isNull);
+
+    replacement.complete([_path(2, 'external')]);
+    await flush();
+    final next = inventory.value.single;
+    expect(next.label, old.label);
+    expect(next, isNot(same(old)));
+    expect(host.requestScreenViewing(incoming, display: old), isNull);
+    final fresh = host.requestScreenViewing(incoming, display: next)!;
+    expect(authorization.isAllowed(fresh), isFalse);
+    authorization.deny(fresh);
+  });
+
+  test('RDP reconnect requires a fresh grant for the same display', () async {
+    const deadline = Duration(seconds: 3);
+    final paths = [
+      {..._path(1, 'rdp-target', name: 'RDP'), 'viewOnly': true},
+    ];
+    enumerate = () => paths;
+    await inventory.start();
+    final platform = FakeLinkPlatform();
+    final captures = <_PreviewCapture>[];
+    final host = LinkHost(
+      workspace: Workspace.mock(),
+      platform: platform,
+      screenDisplays: inventory,
+      startScreenCapture: (display, _) async {
+        expect(display, same(inventory.value.single));
+        expect(display.viewOnly, isTrue);
+        final capture = _PreviewCapture();
+        captures.add(capture);
+        return capture;
+      },
+    );
+    addTearDown(host.dispose);
+    await host.load();
+    await host.setEnabled(true);
+    host.setScreenViewingEnabled(true);
+    final offer = (await host.beginPairing())!;
+    final phone = platform.phone(LinkIdentity.generate());
+    addTearDown(phone.close);
+    final peer = await LinkPeer.connect(
+      await phone.connect(LinkAddress(host.id)),
+    );
+    addTearDown(peer.close);
+    await peer.call(LinkMethods.hello, {'token': encodeKey(offer.token)});
+    await peer.call(LinkMethods.confirm);
+
+    final authorization = host.screenViewingAuthorization;
+    Future<Map<String, Object?>> status() async =>
+        await peer.call(LinkMethods.screenStatus) as Map<String, Object?>;
+    Future<LinkChannel> open(Object? id, {required int started}) async {
+      final requested = Completer<void>();
+      void onRequest() {
+        if (authorization.current != null && !requested.isCompleted) {
+          requested.complete();
+        }
+      }
+
+      authorization.addListener(onRequest);
+      final opening = peer.openChannel(LinkMethods.screenStream, {
+        'displayId': id,
+      });
+      try {
+        await requested.future.timeout(deadline);
+      } finally {
+        authorization.removeListener(onRequest);
+      }
+      final ticket = authorization.current!;
+      expect(ticket.control, isFalse);
+      expect(authorization.isAllowed(ticket), isFalse);
+      expect(captures, hasLength(started));
+      authorization.approve(ticket);
+      return opening;
+    }
+
+    final oldId = (await status())['activeDisplay'];
+    expect(oldId, isA<int>());
+    final oldStream = await open(oldId, started: 0);
+    final frame = Completer<void>();
+    oldStream.incoming.listen((packet) {
+      if (packet.first == 1 && !frame.isCompleted) frame.complete();
+    }, onError: (Object error) => expect(error, isA<LinkClosedException>()));
+    await frame.future.timeout(deadline);
+    final oldGrant = authorization.current!;
+    expect(authorization.isAllowed(oldGrant), isTrue);
+
+    final disconnected = Completer<Object?>();
+    enumerate = () => disconnected.future;
+    await changed();
+    expect(inventory.value, isEmpty);
+    expect(authorization.isAllowed(oldGrant), isFalse);
+    await oldStream.done.timeout(deadline);
+    await captures.single.closed.future.timeout(deadline);
+    expect((await status())['displays'], isEmpty);
+
+    enumerate = () => paths;
+    await changed();
+    await flush();
+    disconnected.complete([]);
+    await flush();
+    final newId = (await status())['activeDisplay'];
+    expect(newId, isA<int>());
+    expect(newId, isNot(oldId));
+    await expectLater(
+      peer.openChannel(LinkMethods.screenStream, {'displayId': oldId}),
+      throwsA(
+        isA<LinkRemoteException>().having((e) => e.code, 'code', 'notFound'),
+      ),
+    );
+    expect(authorization.current, isNull);
+    final newStream = await open(newId, started: 1);
+    expect(newStream.handshake, containsPair('activeDisplay', newId));
+    expect(captures, hasLength(2));
+    await newStream.close();
+  });
+}

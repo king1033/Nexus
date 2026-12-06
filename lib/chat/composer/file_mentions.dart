@@ -30,8 +30,8 @@ class FileMentions {
   /// The project's listing.
   final IdeFileIndex index;
 
-  /// What `~` stands for; null where unknown (a remote host).
-  final String? home;
+  /// What `~` stands for, looked up after the host's handshake when needed.
+  final String? Function()? home;
 
   static const _limit = 50;
 
@@ -50,8 +50,44 @@ class FileMentions {
     String? root,
     Future<List<FileSuggestion>> Function(String query)? kernel,
   }) async {
-    if (_absolute(query) case final absolute?) {
-      return _inDirectory(absolute.directory, absolute.prefix, query, root);
+    final windows = paths.style == p.Style.windows;
+    final homeRelative =
+        query.startsWith('~/') || (windows && query.startsWith(r'~\'));
+    final rooted = paths.isAbsolute(query) || homeRelative;
+    final cut = windows
+        ? query.lastIndexOf(RegExp(r'[\\/]'))
+        : query.lastIndexOf('/');
+    final explicitRelative =
+        query.startsWith('./') ||
+        query.startsWith('../') ||
+        (windows && (query.startsWith(r'.\') || query.startsWith(r'..\')));
+    // A Windows drive-less or drive-relative path has no unambiguous root.
+    if (windows &&
+        (paths.isRootRelative(query) ||
+            (!rooted && RegExp(r'^[A-Za-z]:').hasMatch(query)))) {
+      return const [];
+    }
+    if (cut >= 0 && (rooted || explicitRelative || cut == query.length - 1)) {
+      var directory = query.substring(0, cut + 1);
+      if (homeRelative) {
+        final base = home?.call();
+        if (base == null || base.isEmpty || !paths.isAbsolute(base)) {
+          return const [];
+        }
+        final rest = directory
+            .substring(2)
+            .replaceFirst(windows ? RegExp(r'^[\\/]+') : RegExp(r'^/+'), '');
+        directory = rest.isEmpty ? base : paths.join(base, rest);
+      } else if (!rooted) {
+        if (root == null) return const [];
+        directory = paths.join(root, directory);
+      }
+      return _inDirectory(
+        paths.normalize(directory),
+        query.substring(cut + 1),
+        query,
+        root,
+      );
     }
     final asked = _safely(
       Future(() => kernel?.call(query) ?? const <FileSuggestion>[]),
@@ -76,7 +112,23 @@ class FileMentions {
       _kernelWait,
       onTimeout: () => const [],
     );
-    return _merge(query, root, kernelFiles);
+    final merged = await _merge(query, root, kernelFiles);
+    if (root != null &&
+        cut > 0 &&
+        (merged.isEmpty || query.substring(cut + 1).startsWith('.'))) {
+      final entries = await _inDirectory(
+        paths.normalize(paths.join(root, query.substring(0, cut + 1))),
+        query.substring(cut + 1),
+        query,
+        root,
+      );
+      final seen = {for (final entry in entries) _key(entry.value)};
+      return [
+        ...entries,
+        ...merged.where((s) => seen.add(_key(s.value))),
+      ].take(_limit).toList();
+    }
+    return merged;
   }
 
   /// The listing's matches, then the kernel's not among them.
@@ -168,28 +220,6 @@ class FileMentions {
     return key;
   }
 
-  /// [query] as a path from a root: the folder it is in, absolute, and the
-  /// start of the name typed after it; null for a path in the project.
-  ({String directory, String prefix})? _absolute(String query) {
-    final windows = paths.style == p.Style.windows;
-    final rooted =
-        (!windows && query.startsWith('/')) ||
-        query.startsWith('~/') ||
-        (windows && query.startsWith(r'~\')) ||
-        (windows && RegExp(r'^[A-Za-z]:[\\/]').hasMatch(query));
-    if (!rooted) return null;
-    final cut = windows
-        ? query.lastIndexOf(RegExp(r'[\\/]'))
-        : query.lastIndexOf('/');
-    var directory = query.substring(0, cut + 1);
-    if (directory.startsWith('~')) {
-      final home = this.home;
-      if (home == null) return null;
-      directory = paths.join(home, directory.substring(2));
-    }
-    return (directory: directory, prefix: query.substring(cut + 1));
-  }
-
   /// The entries of [directory] whose names match [prefix], those starting
   /// with it first; hidden ones only when [prefix] starts with a dot.
   Future<List<Suggestion>> _inDirectory(
@@ -237,6 +267,9 @@ class FileMentions {
           label: entry.name,
           detail: detail,
           path: _reference(paths.join(directory, entry.name), root),
+          folderQuery: entry.isDirectory
+              ? '$shown${entry.name}${shown[shown.length - 1]}'
+              : null,
         ),
     ];
   }

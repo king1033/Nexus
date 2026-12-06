@@ -181,6 +181,7 @@ Future<IdeWorkspace> pumpWorkbench(
   IdeGitRepository? git,
   // [files]' in-memory service unless given (a remote one's, say).
   IdeFileService? fileService,
+  IdeFileService? localFiles,
   IdeTextSearch? textSearch,
   IdeCommitMessageModel? commitMessage,
   ValueChanged<bool>? onPinnedChanged,
@@ -217,6 +218,7 @@ Future<IdeWorkspace> pumpWorkbench(
           for (final MapEntry(:key, :value) in files.entries)
             inRoot(key): value,
         }),
+    localFiles: localFiles,
     languages: languages,
     git: git,
     // A multi-folder workspace's: its folders (in the project).

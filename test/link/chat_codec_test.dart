@@ -16,6 +16,39 @@ void main() {
     name: 'cat.png',
   );
 
+  test('a follow-up keeps its suggestions and stats on the phone', () {
+    final at = DateTime(2026, 12, 2, 12);
+    final original = AssistantTextItem(
+      'Done.\n[next-button:Show the result]',
+      finalReply: true,
+      unprompted: true,
+      at: at,
+      worked: const Duration(seconds: 8),
+      usage: const TurnUsage(inputTokens: 9, outputTokens: 41, costUsd: 0.03),
+    );
+    final encoded = ChatCodec.encode(original);
+    expect(encoded['text'], 'Done.');
+    final decoded =
+        ChatCodec.decode(jsonDecode(jsonEncode(encoded)))! as AssistantTextItem;
+    expect(decoded.suggestions, ['Show the result']);
+    expect(decoded.finalReply, isTrue);
+    expect(decoded.unprompted, isTrue);
+    expect(decoded.at, at);
+    expect(decoded.worked, original.worked);
+    expect(decoded.usage?.inputTokens, 9);
+    expect(decoded.usage?.outputTokens, 41);
+    expect(decoded.usage?.costUsd, 0.03);
+
+    final old =
+        ChatCodec.decode({'t': 'text', 'text': 'Old answer'})!
+            as AssistantTextItem;
+    expect(old.text, 'Old answer');
+    expect(old.finalReply, isFalse);
+    expect(old.unprompted, isFalse);
+    expect(old.worked, isNull);
+    expect(old.usage, isNull);
+  });
+
   test('a tool\'s pictures go to the phone', () {
     final made = roundTrip(
       ToolCallItem(kind: ToolKind.image, target: 'a cat', images: [picture]),

@@ -12,6 +12,9 @@
 //       that daemon, out of the SSH session.
 //   baocode-server code <cwd> <args…>
 //       the `code` command of its terminals (see ServerCli).
+//   baocode-server --prune-builds [--apply]
+//       plans retention of registered Nexus builds. Apply requires all scoped
+//       services to be inactive and removes only builds outside retention.
 
 import 'dart:async';
 import 'dart:convert';
@@ -30,6 +33,46 @@ final String? _cliExecutable = Platform.script.path.endsWith('.dart')
     : Platform.resolvedExecutable;
 
 Future<void> main(List<String> arguments) async {
+  final home = Platform.isWindows
+      ? Platform.environment['USERPROFILE'] ?? Platform.environment['HOME']
+      : Platform.environment['HOME'];
+  final first = arguments.firstOrNull;
+  final pruning = first == '--prune-builds' || first == '--apply';
+  final apply = arguments.length == 2 && arguments[1] == '--apply';
+  if (pruning &&
+      (first != '--prune-builds' || (arguments.length != 1 && !apply))) {
+    stderr.writeln('Usage: baocode-server --prune-builds [--apply]');
+    exitCode = 64;
+    return;
+  }
+
+  final RandomAccessFile? lease;
+  try {
+    final builds = await ServerBuilds.forExecutable(_cliExecutable, home);
+    if (pruning) {
+      if (builds == null) {
+        stderr.writeln('Run --prune-builds from an installed Nexus build.');
+        exitCode = 1;
+        return;
+      }
+      await builds.prune(apply: apply, report: stdout.writeln);
+      return;
+    }
+    lease = await builds?.lease();
+  } on FileSystemException catch (error) {
+    stderr.writeln('baocode-server: $error');
+    exitCode = 1;
+    return;
+  }
+
+  try {
+    await _serve(arguments);
+  } finally {
+    await lease?.close();
+  }
+}
+
+Future<void> _serve(List<String> arguments) async {
   // `agent <claude's arguments>`: BaoCode's own core, run here as the CLI
   // would be (see ServerClaude.startBuiltin).
   if (arguments.firstOrNull == ServerClaude.agentCommand) {
@@ -76,36 +119,70 @@ Future<void> main(List<String> arguments) async {
   if (ServerSession.fromArguments(arguments, home) case final session?) {
     if (arguments.contains('--daemon')) {
       // Where the log cannot be (a folder of the user's alone, refused
-      // there), none is kept.
-      IOSink? log;
+      // there), none is kept. Writes are synchronous appends so critical
+      // lifecycle lines survive SIGKILL / OOM kills.
+      File? logFile;
       try {
         Directory(File(session.logPath).parent.path)
             .createSync(recursive: true);
-        log = File(session.logPath).openWrite(mode: FileMode.append);
-        unawaited(log.done.then((_) {}, onError: (Object _) {}));
+        logFile = File(session.logPath);
       } on FileSystemException {
-        log = null;
+        logFile = null;
       }
       void say(String message) {
         try {
-          log?.writeln('${DateTime.now()} $message');
+          logFile?.writeAsStringSync(
+            '${DateTime.now()} $message\n',
+            mode: FileMode.append,
+            flush: true,
+          );
         } on Object {
           // Gone with its file.
         }
       }
 
-      final clean = await session.runDaemon(
-        serve: (peer) => RemoteServer(
-          peer,
-          dataDir: dataDir,
-          version: _version,
-          cliExecutable: _cliExecutable,
-          log: say,
-        ),
-        log: say,
+      var hadUncaught = false;
+      final done = Completer<bool>();
+      runZonedGuarded(
+        () {
+          unawaited(
+            session
+                .runDaemon(
+                  serve: (peer) => RemoteServer(
+                    peer,
+                    dataDir: dataDir,
+                    version: _version,
+                    cliExecutable: _cliExecutable,
+                    log: say,
+                  ),
+                  log: say,
+                )
+                .then(
+                  (clean) {
+                    if (!done.isCompleted) done.complete(clean);
+                  },
+                  onError: (Object error, StackTrace stack) {
+                    hadUncaught = true;
+                    final top = stack
+                        .toString()
+                        .split('\n')
+                        .take(12)
+                        .join('\n');
+                    say('uncaught: ${error.runtimeType}: $error\n$top');
+                    if (!done.isCompleted) done.complete(false);
+                  },
+                ),
+          );
+        },
+        (error, stack) {
+          hadUncaught = true;
+          final top = stack.toString().split('\n').take(12).join('\n');
+          say('uncaught: ${error.runtimeType}: $error\n$top');
+        },
       );
-      await log?.close().then((_) {}, onError: (Object _) {});
-      if (clean) {
+
+      final clean = await done.future;
+      if (clean && !hadUncaught) {
         try {
           await File(session.logPath).delete();
         } on FileSystemException {
@@ -114,8 +191,9 @@ Future<void> main(List<String> arguments) async {
       }
       exit(0);
     }
+    final runner = session.tcp ? session.runTcpSession : session.runBridge;
     exit(
-      await session.runBridge(
+      await runner(
         resume: arguments.contains('--resume'),
         daemon: () => session.startDaemon(['--data', dataDir]),
         serve: (peer) => RemoteServer(

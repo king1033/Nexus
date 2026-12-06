@@ -7,3 +7,6 @@ export 'src/protocol.dart';
 export 'src/rpc/rpc_error.dart';
 export 'src/rpc/resumable_channel.dart';
 export 'src/rpc/rpc_peer.dart';
+
+/// Nexus's executable-only installation directory under the remote home.
+const nexusServerBuildRoot = '.nexus-server-builds';

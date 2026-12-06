@@ -368,6 +368,29 @@ void main() {
       expect(bridge.browsers, isEmpty);
       expect(bridge.mismatched, isEmpty);
     });
+
+    test('creates the missing directory for the lock and port files', () async {
+      final nested = p.join(BrowserBridge.socketFolder!, 'nested', 'Nexus');
+      BrowserBridge.socketFolder = nested;
+      expect(Directory(nested).existsSync(), isFalse);
+      await bridge.start();
+      expect(File(p.join(nested, 'nexus-browser.lock')).existsSync(), isTrue);
+      expect(
+        File(BrowserBridge.portPath).readAsStringSync(),
+        matches(RegExp(r'^\d+ [0-9a-f]{64}$')),
+      );
+      await bridge.stop();
+      expect(File(p.join(nested, 'nexus-browser.port')).existsSync(), isFalse);
+    });
+
+    test('default Windows portPath uses LocalAppData\\Nexus, not TEMP', () {
+      final previous = BrowserBridge.socketFolder;
+      BrowserBridge.socketFolder = null;
+      addTearDown(() => BrowserBridge.socketFolder = previous);
+      final path = BrowserBridge.portPath.toLowerCase();
+      expect(path, endsWith(r'\nexus\nexus-browser.port'));
+      expect(p.dirname(path), isNot(Directory.systemTemp.path.toLowerCase()));
+    }, skip: !Platform.isWindows);
   });
 
   test('the bundle, app, and Windows host agree on the Nexus identity', () {
@@ -389,8 +412,7 @@ void main() {
     expect(p.basename(BrowserBridge.portPath), 'nexus-browser.port');
 
     final manifest = jsonDecode(
-      File('windows/BrowserBridge/dev.nexus.browser.json')
-          .readAsStringSync(),
+      File('windows/BrowserBridge/dev.nexus.browser.json').readAsStringSync(),
     ) as Map<String, Object?>;
     expect(manifest, {
       'name': BrowserBridge.hostName,

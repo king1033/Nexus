@@ -328,10 +328,10 @@ void main() {
     await rightClick(tester, find.byKey(ObjectKey(shell)).first);
     await tester.tap(find.text('New Terminal'));
     await tester.pumpAndSettle();
-    expect([for (final each in terminals.instances) each.cwd], [
-      '/w/api',
-      '/w/api',
-    ]);
+    expect(
+      [for (final each in terminals.instances) each.cwd],
+      ['/w/api', '/w/api'],
+    );
 
     // One folder: made at once, nothing said in the tabs.
     await tester.pumpWidget(deck(['/w/app']));
@@ -373,7 +373,8 @@ void main() {
       kind: KernelTaskKind.command,
       status: status,
       startedAt: DateTime(2026),
-      outputFile: '/tmp/$id.output',
+      outputFile: id == 'lint' ? null : '/tmp/$id.output',
+      outputPreview: id == 'lint' ? 'Server preview' : null,
     );
     final tasks = _Tasks([
       task('lint', CommandStatus.succeeded),
@@ -412,7 +413,23 @@ void main() {
     await rightClick(tester, tab);
     await tester.tap(find.text('Copy Output'));
     await tester.pumpAndSettle();
-    expect(copied, ['npm run build', 'output of /tmp/build.output']);
+    final taskMenu = find.byKey(const ValueKey('terminal-deck-tasks'));
+    await tester.tap(taskMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('lint'));
+    await tester.pumpAndSettle();
+    await rightClick(tester, find.text('lint').first);
+    await tester.tap(find.text('Copy Output'));
+    await tester.pumpAndSettle();
+    await tester.tap(taskMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('build'));
+    await tester.pumpAndSettle();
+    expect(copied, [
+      'npm run build',
+      'output of /tmp/build.output',
+      'Server preview',
+    ]);
 
     await rightClick(tester, tab);
     await tester.tap(find.text('Stop'));

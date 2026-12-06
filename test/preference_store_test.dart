@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baocode/workspace/preference_store.dart';
 import 'package:baocode/workspace/workspace.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   test('a file not written fails its write, the next tried', () async {
@@ -72,4 +74,46 @@ void main() {
     await Future.wait([large, small]);
     expect(await store.read(), {'b': 1});
   });
+
+  test(
+    'background encoding preserves UTF-8 and recovers after failed writes',
+    () async {
+      final folder = await Directory.systemTemp.createTemp(
+        'baocode-prefs-aside',
+      );
+      addTearDown(() => folder.delete(recursive: true));
+      final file = File('${folder.path}/state.json');
+      final store = PreferenceStore.file(file.path, true);
+      final initial = {'title': '中文和 emoji 📝'};
+      await store.write(initial);
+      final bytes = utf8.encode(
+        const JsonEncoder.withIndent('  ').convert(initial),
+      );
+      expect(await file.readAsBytes(), bytes);
+
+      await expectLater(
+        store.write({
+          'invalid': {1, 2},
+        }),
+        throwsA(isA<JsonUnsupportedObjectError>()),
+      );
+      expect(await file.readAsBytes(), bytes);
+
+      final blockedPath = '${folder.path}/blocked';
+      final blocked = Directory(blockedPath);
+      await blocked.create();
+      final blockedStore = PreferenceStore.file(blockedPath, true);
+      await expectLater(
+        blockedStore.write(initial),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(
+        await folder.list().map((entry) => p.basename(entry.path)).toList(),
+        unorderedEquals(['state.json', 'blocked']),
+      );
+      await blocked.delete();
+      await blockedStore.write(initial);
+      expect(await blockedStore.read(), initial);
+    },
+  );
 }

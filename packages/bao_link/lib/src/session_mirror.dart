@@ -26,6 +26,7 @@ abstract final class LinkSessionWire {
     'goal',
     'context',
     'quota',
+    'queued',
   ];
 }
 
@@ -78,8 +79,10 @@ class LinkSessionSlimmer {
 /// end for the same JSON: for the phone to tell the desktop what it still
 /// has ([LinkMethods.open]'s `have`). Two 32-bit hashes of its text, in
 /// hex.
-String linkDigest(Object? json) {
-  final text = jsonEncode(json);
+String linkDigest(Object? json) => linkDigestText(jsonEncode(json));
+
+/// [linkDigest] for an item already serialized with [jsonEncode].
+String linkDigestText(String text) {
   // FNV-1a, and the other as djb2's xor kind: apart, not one of the other.
   var a = 0x811c9dc5;
   var b = 5381;

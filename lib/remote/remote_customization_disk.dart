@@ -10,15 +10,23 @@ import 'remote_location.dart';
 /// The files of [host], where its agents run and read their
 /// customizations: through its server, on the connection already made.
 class RemoteCustomizationDisk implements CustomizationDisk {
-  RemoteCustomizationDisk(this.host);
+  RemoteCustomizationDisk(this.host, {this.connectedOnly = false});
 
   final SshHost host;
+
+  /// Passive callers must not start SSH or trigger its authentication flow.
+  final bool connectedOnly;
 
   /// The root the server's file calls are made under: what they keep of a
   /// file read, to write it back, kept once for all of these.
   static const _root = '/';
 
-  Future<RemoteClient> get _client => host.ready;
+  Future<RemoteClient> get _client async {
+    if (!connectedOnly) return host.ready;
+    final client = host.client;
+    if (host.state == SshHostState.connected && client != null) return client;
+    throw Exception('No active SSH connection');
+  }
 
   Future<String>? _configDir;
 

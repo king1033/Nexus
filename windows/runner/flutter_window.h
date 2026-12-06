@@ -14,6 +14,7 @@
 #include "log_folder.h"
 #include "login_window.h"
 #include "open_requests.h"
+#include "screen_display_channel.h"
 #include "stash_channel.h"
 #include "view_window.h"
 
@@ -57,6 +58,7 @@ class FlutterWindow : public ViewWindow {
 
   // The IDE's windows (see app_windows.h).
   std::unique_ptr<AppWindows> app_windows_;
+  std::unique_ptr<ScreenDisplayChannel> screen_displays_;
 
   // Notifications, the taskbar button's count and the tray icon, which the
   // close button hides the window to (see attention.h).

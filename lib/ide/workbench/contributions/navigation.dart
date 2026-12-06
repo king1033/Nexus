@@ -39,9 +39,16 @@ class NavigationContribution extends WorkbenchRegistrations {
           title: 'Reopen Closed Editor',
           precondition: (_) => history()?.canReopenClosed ?? false,
           run: (s, _) {
-            final path = history()?.takeClosed();
-            if (path == null) return;
-            unawaited(s.get<WorkbenchHost>().openFile(path, focusEditor: true));
+            final target = history()?.takeClosed();
+            if (target == null) return;
+            final (path, local) = target;
+            unawaited(
+              s.get<WorkbenchHost>().openFile(
+                path,
+                focusEditor: true,
+                local: local,
+              ),
+            );
           },
         ),
         WorkbenchAction.catalog(

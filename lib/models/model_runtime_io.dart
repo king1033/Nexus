@@ -94,7 +94,7 @@ Future<List<RemoteModel>> listUpstreamModels(
   if (provider.protocol == ProviderProtocol.agy) {
     try {
       return [
-        for (final model in await AgyRuntime.local.models())
+        for (final model in await AgyRuntime.local.models(refresh: true))
           RemoteModel(
             model.id,
             label: model.label,
@@ -126,11 +126,45 @@ Future<List<RemoteModel>> listUpstreamModels(
     _Refused? refusedFirst;
     var answered = false;
     for (final (i, url) in urls.indexed) {
+      // For Gemini providers, fallback URLs after the first are OpenAI-style
+      // `/v1/models` endpoints on multi-protocol relays, which authenticate
+      // with Bearer tokens and do not take Gemini's `pageSize` query param.
+      final listProvider = provider.protocol == ProviderProtocol.gemini && i > 0
+          ? provider.copyWith(protocol: ProviderProtocol.openaiChat)
+          : provider;
       try {
-        final models = await _listModels(client, url, provider, key);
+        final models = await _listModels(
+          client,
+          url,
+          listProvider,
+          key,
+          geminiRequest: provider.protocol == ProviderProtocol.gemini,
+        );
         if (models.isNotEmpty) return models;
         answered = true;
       } on UpstreamException catch (failed) {
+        // A custom `/v1/models` URL set on a Gemini provider (e.g. a relay
+        // without `/v1beta/models`) may require Bearer instead of
+        // `x-goog-api-key`.
+        if (failed is _Refused &&
+            listProvider.protocol == ProviderProtocol.gemini &&
+            url.path.endsWith('/v1/models') &&
+            !url.host.toLowerCase().endsWith('googleapis.com')) {
+          try {
+            final models = await _listModels(
+              client,
+              url,
+              provider.copyWith(protocol: ProviderProtocol.openaiChat),
+              key,
+              geminiRequest: true,
+            );
+            if (models.isNotEmpty) return models;
+            answered = true;
+            continue;
+          } on UpstreamException {
+            // Fall through to report the original failure.
+          }
+        }
         if (i == 0 && failed is _Refused) refusedFirst = failed;
         if (error == null || error is _NotFound && failed is! _NotFound) {
           error = failed;
@@ -158,23 +192,34 @@ Future<List<RemoteModel>> _listModels(
   HttpClient client,
   Uri url,
   ModelProvider provider,
-  String? key,
-) async {
+  String? key, {
+  required bool geminiRequest,
+}) async {
   final models = <RemoteModel>[];
-  // Anthropic's list comes in pages.
+  // Anthropic's (`after_id`) and Gemini's (`pageToken`) lists come in pages.
   String? after;
+  String? pageToken;
   for (var page = 0; page < 20; page++) {
     // Its own query kept (magpie's `kind`).
-    final pageUrl = provider.protocol == ProviderProtocol.anthropic
-        ? url.replace(
-            queryParameters: {
-              ...url.queryParameters,
-              'limit': '1000',
-              'after_id': ?after,
-            },
-          )
-        : url;
+    final pageUrl = switch (provider.protocol) {
+      ProviderProtocol.anthropic => url.replace(
+        queryParameters: {
+          ...url.queryParameters,
+          'limit': '1000',
+          'after_id': ?after,
+        },
+      ),
+      ProviderProtocol.gemini => url.replace(
+        queryParameters: {
+          ...url.queryParameters,
+          'pageSize': '1000',
+          'pageToken': ?pageToken,
+        },
+      ),
+      _ => url,
+    };
     final request = await client.getUrl(pageUrl);
+    if (geminiRequest) request.followRedirects = false;
     upstreamHeaders(provider, key).forEach(request.headers.set);
     // The provider's own headers too, so a listing an upstream gates on
     // one (a session or tenant header) is answered: no model or session
@@ -182,11 +227,23 @@ Future<List<RemoteModel>> _listModels(
     customUpstreamHeaders(provider).forEach(request.headers.set);
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
     final response = await request.close().timeout(const Duration(seconds: 30));
+    final diagnosticUrl = geminiRequest
+        ? UpstreamUrls.geminiDiagnosticUrl(pageUrl)
+        : pageUrl;
+    if (geminiRequest &&
+        response.statusCode >= 300 &&
+        response.statusCode < 400) {
+      await response.drain<void>();
+      throw UpstreamException(
+        'Model list returned a redirect '
+        '(HTTP ${response.statusCode}, GET $diagnosticUrl)',
+      );
+    }
     final text = await utf8.decodeStream(response);
     if (response.statusCode >= 400) {
       // Where it was asked: a wrong base URL shows in it.
       final message =
-          '${upstreamErrorMessage(response.statusCode, text)} (GET $pageUrl)';
+          '${upstreamErrorMessage(response.statusCode, text)} (GET $diagnosticUrl)';
       throw switch (response.statusCode) {
         404 || 405 => _NotFound(message),
         401 || 403 => _Refused(message),
@@ -205,6 +262,13 @@ Future<List<RemoteModel>> _listModels(
     if (json case {'has_more': true, 'last_id': final String last}) {
       after = last;
       continue;
+    }
+    if (provider.protocol == ProviderProtocol.gemini) {
+      if (json case {'nextPageToken': final String next}
+          when next.trim().isNotEmpty) {
+        pageToken = next.trim();
+        continue;
+      }
     }
     break;
   }

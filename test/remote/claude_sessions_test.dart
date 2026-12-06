@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bao_remote/local.dart';
+import 'package:baocode/kernel/claude_code/claude_storage_io.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -56,6 +57,32 @@ void main() {
     'logicalParentUuid': logicalParent,
     'content': 'Conversation compacted',
   };
+
+  test('paging rebuilds line metadata after a same-size rewrite', () async {
+    final file = writeSession('rewritten', [
+      user('u1', null, 'Turn 1'),
+      assistant('a1', 'u1', 'Answer 1'),
+      user('u2', 'a1', 'Turn 2'),
+      assistant('a2', 'u2', 'Answer 2'),
+    ]);
+    final before = await ClaudeSessions.readPage(file.path, turns: 1);
+    expect(before.earlier, 'u2');
+    final length = file.lengthSync();
+    final modified = file.lastModifiedSync();
+    file.writeAsStringSync(file.readAsStringSync().replaceAll('u2', 'v2'));
+    file.setLastModifiedSync(modified.add(const Duration(seconds: 2)));
+    expect(file.lengthSync(), length);
+
+    final after = await ClaudeSessions.readPage(file.path, turns: 1);
+    expect(after.earlier, 'v2');
+    expect([for (final entry in after.entries) entry['uuid']], ['v2', 'a2']);
+    final previous = await ClaudeSessions.readPage(
+      file.path,
+      turns: 1,
+      before: 'v2',
+    );
+    expect([for (final entry in previous.entries) entry['uuid']], ['u1', 'a1']);
+  });
 
   test('falls back to the nearest earlier kept main-chain line when '
       'logicalParentUuid or parentUuid is missing from the file', () async {
@@ -144,6 +171,50 @@ void main() {
       ['u1', 'a1', 'u2', 'a2', 'cb1', 's1', 'a3'],
     );
   });
+
+  test(
+    'forks through a selected follow-up before later hidden turns',
+    () async {
+      writeSession('follow-ups', [
+        user('u1', null, 'Start'),
+        assistant('a1', 'u1', 'Started'),
+        user('n1', 'a1', '<task-notification>One</task-notification>'),
+        assistant('a2', 'n1', 'First follow-up'),
+        user('n2', 'a2', '<task-notification>Two</task-notification>'),
+        assistant('a3', 'n2', 'Second follow-up'),
+        assistant('side', 'a3', 'Sidechain', sidechain: true),
+      ]);
+      final sessions = ClaudeSessions(
+        cacheFile: p.join(temp.path, 'cache.json'),
+        configDir: temp.path,
+      );
+      Future<List<Object?>> forkIds(String after) async {
+        final path = await sessions.fork(
+          'follow-ups',
+          'fork-$after',
+          after: after,
+        );
+        return [
+          for (final line in await ClaudeSessions.read(path)) line['uuid'],
+        ];
+      }
+
+      expect(await forkIds('a2'), ['u1', 'a1', 'n1', 'a2']);
+      expect(await forkIds('a3'), ['u1', 'a1', 'n1', 'a2', 'n2', 'a3']);
+      await expectLater(forkIds('u1'), throwsStateError);
+      await expectLater(forkIds('side'), throwsStateError);
+      await expectLater(forkIds('missing'), throwsStateError);
+      await expectLater(
+        sessions.fork('follow-ups', 'bad-fork', before: 'n2', after: 'a2'),
+        throwsArgumentError,
+      );
+      expect(
+        File(p.join(temp.path, 'projects', '-p', 'bad-fork.jsonl'))
+            .existsSync(),
+        isFalse,
+      );
+    },
+  );
 
   test('stops at an explicit null parentUuid instead of crossing into an '
       'earlier branch', () async {
@@ -311,5 +382,96 @@ void main() {
     final lastTurn = await ClaudeSessions.readPage(handedFile.path, turns: 1);
     expect([for (final e in lastTurn.entries) e['uuid']], ['u2', 'a2']);
     expect(lastTurn.earlier, 'u2');
+  });
+
+  test('matches symlink and physical project paths and deduplicates sessions', () async {
+    final base = Directory(temp.resolveSymbolicLinksSync());
+    final physical = Directory(p.join(base.path, 'volume3', 'homes', 'lc'))
+      ..createSync(recursive: true);
+    final linkA = Link(p.join(base.path, 'var', 'services', 'homes', 'lc'))
+      ..parent.createSync(recursive: true)
+      ..createSync(physical.path);
+    final linkB = Link(p.join(base.path, 'alt-home'))
+      ..createSync(physical.path);
+
+    void writeAt(
+      String folder,
+      String id,
+      String cwd,
+      String text,
+      String timestamp,
+    ) {
+      File(p.join(temp.path, 'projects', folder, '$id.jsonl'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '${jsonEncode({
+            'type': 'user',
+            'uuid': 'u-$id',
+            'sessionId': id,
+            'cwd': cwd,
+            'timestamp': timestamp,
+            'message': {'role': 'user', 'content': text},
+          })}\n',
+        );
+    }
+
+    writeAt(
+      '-volume3-homes-lc',
+      'from-physical',
+      physical.path,
+      'Old physical session',
+      '2026-11-01T10:00:00.000Z',
+    );
+    writeAt(
+      '-volume3-homes-lc',
+      'shared-id',
+      physical.path,
+      'Stale copy',
+      '2026-11-02T10:00:00.000Z',
+    );
+    writeAt(
+      '-var-services-homes-lc',
+      'shared-id',
+      linkA.path,
+      'Newer copy',
+      '2026-11-03T10:00:00.000Z',
+    );
+    writeAt(
+      '-var-services-homes-lc',
+      'from-symlink',
+      linkA.path,
+      'Symlink session',
+      '2026-11-04T10:00:00.000Z',
+    );
+
+    final sessions = ClaudeSessions(
+      cacheFile: p.join(temp.path, 'cache.json'),
+      configDir: temp.path,
+    );
+    final projects = await sessions.projects();
+    final byPath = {for (final proj in projects) proj.path: proj};
+
+    // Physical path omits realPath; symlink path populates it and round-trips.
+    expect(byPath[physical.path]?.realPath, isNull);
+    expect(byPath[physical.path]?.toJson().containsKey('realPath'), isFalse);
+    expect(byPath[linkA.path]?.realPath, physical.path);
+    final roundTripped = ClaudeProjectSummary.fromJson(
+      byPath[linkA.path]!.toJson(),
+    );
+    expect(roundTripped.realPath, physical.path);
+
+    final storage = ClaudeStorage(
+      configDir: temp.path,
+      cacheFile: p.join(temp.path, 'cache.json'),
+    );
+    for (final opened in [linkA.path, physical.path, linkB.path]) {
+      final listed = await storage.sessionsIn(opened);
+      expect(
+        [for (final s in listed) s.id],
+        ['from-symlink', 'shared-id', 'from-physical'],
+      );
+      expect(listed[1].title, 'Newer copy');
+      expect(listed.every((s) => s.cwd == opened), isTrue);
+    }
   });
 }

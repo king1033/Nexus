@@ -6,6 +6,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  test('compaction keeps history but resumes model context at the summary', () {
+    final temp = Directory.systemTemp.createTempSync('compaction-store-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final file = p.join(temp.path, 'session.jsonl');
+    final store = SessionStore(sessionId: 's', cwd: temp.path, file: file);
+    store.append({
+      'type': 'user',
+      'message': {'role': 'user', 'content': 'Original turn'},
+    });
+    expect(() => store.appendCompaction({}, '  '), throwsArgumentError);
+    expect(store.chain, hasLength(1));
+    final boundary = store.appendCompaction({'trigger': 'manual'}, 'Summary');
+    final resumed = SessionStore.resume(
+      sessionId: 's',
+      cwd: temp.path,
+      file: file,
+    );
+    expect(resumed.chain, hasLength(3));
+    expect(resumed.chain.last['parentUuid'], boundary);
+    expect(resumed.prompts, hasLength(1));
+    expect(resumed.apiMessages(), [
+      {
+        'role': 'user',
+        'content': [
+          {'type': 'text', 'text': 'Summary'},
+        ],
+      },
+    ]);
+  });
+
   test('SessionStore.resume recovers chain across missing parent pointers', () {
     final temp = Directory.systemTemp.createTempSync('session-store-test-');
     addTearDown(() => temp.deleteSync(recursive: true));

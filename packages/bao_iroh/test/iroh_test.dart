@@ -146,6 +146,30 @@ void main() {
     connection.close();
   });
 
+  group('released stream', () {
+    Future<IrohStream> openThenRelease() async {
+      final accepted = server.incoming.first;
+      final connection = await client.connect(serverAddr);
+      addTearDown(connection.close);
+      await accepted;
+      final stream = await connection.open();
+      // Channel shutdown can release the handle before a queued operation
+      // reaches it. Rust reports the missing handle synchronously.
+      stream.release();
+      return stream;
+    }
+
+    test('late send fails without aborting the VM', () async {
+      final stream = await openThenRelease();
+      await expectLater(stream.send([1]), throwsA(isA<IrohClosedException>()));
+    });
+
+    test('late finish completes without aborting the VM', () async {
+      final stream = await openThenRelease();
+      await stream.finish();
+    });
+  });
+
   test('let go of once finished: what was written still arrives', () async {
     final accepted = server.incoming.first;
     final connection = await client.connect(serverAddr);
@@ -236,6 +260,47 @@ void main() {
   // Once on a relay its watchers had changed: the endpoint was seen as
   // ever changing, tens of thousands of times a second.
   final relay = Platform.environment['BAO_IROH_RELAY'];
+  test('a relay can reconnect with port mapping off', () async {
+    final desktop = await IrohEndpoint.bind(
+      secret: secret(),
+      alpn: alpn,
+      relays: [relay!],
+      portmap: false,
+      accept: true,
+    );
+    addTearDown(desktop.close);
+    final phone = await IrohEndpoint.bind(
+      secret: secret(),
+      alpn: alpn,
+      relays: [relay],
+      portmap: false,
+      ip: false,
+    );
+    addTearDown(phone.close);
+    await desktop
+        .watch()
+        .firstWhere((info) => info.home.any((home) => home.connected))
+        .timeout(const Duration(seconds: 15));
+    final address = IrohAddr(desktop.id, relays: [relay]);
+    final connections = StreamIterator(desktop.incoming);
+    addTearDown(connections.cancel);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final accepted = connections.moveNext();
+      final connection = await phone.connect(address);
+      try {
+        expect((await connection.info()).selected?.kind, 'relay');
+        expect(await accepted.timeout(const Duration(seconds: 5)), isTrue);
+        final incoming = connections.current;
+        try {
+          expect(incoming.remote, phone.id);
+        } finally {
+          incoming.close();
+        }
+      } finally {
+        connection.close();
+      }
+    }
+  }, skip: relay == null ? 'BAO_IROH_RELAY is not set' : false);
   test(
     'on a relay, its info is told only when it changed',
     () async {

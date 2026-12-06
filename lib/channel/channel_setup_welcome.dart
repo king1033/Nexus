@@ -764,11 +764,7 @@ class _MiniWindow extends StatelessWidget {
             ],
           ),
           const SizedBox(width: 10),
-          Expanded(
-            child: Center(
-              child: NexusLogo(size: 30, color: AppColors.textPrimary),
-            ),
-          ),
+          const Expanded(child: Center(child: NexusLogo(size: 30))),
         ],
       );
     } else {
@@ -1134,9 +1130,7 @@ class _ChannelPicture extends StatelessWidget {
               dx: _dx,
               dy: drift * 3,
               turn: .03,
-              child: _LogoTile(
-                child: NexusLogo(size: 44, color: AppColors.textPrimary),
-              ),
+              child: const _LogoTile(child: NexusLogo(size: 44)),
             ),
           ],
         );

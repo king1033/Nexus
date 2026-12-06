@@ -18,6 +18,17 @@ String _said(String text) => '<$_t>$text</$_t>';
 String _btn(String text) => '[$_b:$text]';
 
 void main() {
+  test('shares one parse for prose and suggestion reads', () {
+    final body = '${'正文有 [1] 和 a < b。\n' * 300}结束。';
+    final raw = '$body\n\n12. ${_btn('继续优化')} ${_btn('查看差异')}';
+    final partial = raw.substring(0, raw.length - 1);
+    expect(ReplySuggestions.of(partial), ['继续优化']);
+    expect(ReplySuggestions.strip(raw), body);
+    final suggestions = ReplySuggestions.of(raw);
+    expect(suggestions, ['继续优化', '查看差异']);
+    expect(identical(suggestions, ReplySuggestions.of(raw)), isTrue);
+  });
+
   test('cleans standalone body tags without offering them as buttons', () {
     final body =
         '开始\r\n- ${_btn('旧按钮')} ${_btn('再试')}  \r\n'

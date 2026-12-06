@@ -251,30 +251,43 @@ abstract final class ChatCodec {
       'worked': ?item.worked?.inMilliseconds,
       if (item.stopped) 'stopped': true,
       'at': ?item.sentAt?.millisecondsSinceEpoch,
+      'finishedAt': ?item.finishedAt?.millisecondsSinceEpoch,
       'agent': ?item.fromAgent,
       'agentSession': ?switch (item.fromSession) {
         final id? => session(id),
         null => null,
       },
-      if (item.usage case final usage?)
-        'usage': {
-          'in': ?usage.inputTokens,
-          'out': ?usage.outputTokens,
-          'speed': ?usage.tokensPerSecond,
-          'cost': ?usage.costUsd,
-        },
+      if (item.usage case final usage?) 'usage': _encodeUsage(usage),
+      if (item.kernelSwitch case (:final from, :final to))
+        'kernelSwitch': {'from': from.name, 'to': to.name},
     },
     // Without the suggestions in it: a phone's app before them would show
     // their tags.
-    AssistantTextItem(:final text, :final suggestions) => {
-      't': 'text',
-      'text': text,
-      if (suggestions.isNotEmpty) 'suggest': suggestions,
-    },
+    AssistantTextItem(
+      :final text,
+      :final suggestions,
+      :final finalReply,
+      :final unprompted,
+      :final at,
+      :final worked,
+      :final usage,
+    ) =>
+      {
+        't': 'text',
+        'text': text,
+        if (suggestions.isNotEmpty) 'suggest': suggestions,
+        if (finalReply) 'final': true,
+        if (unprompted) 'unprompted': true,
+        'at': ?at?.millisecondsSinceEpoch,
+        'worked': ?worked?.inMilliseconds,
+        if (usage != null) 'usage': _encodeUsage(usage),
+      },
     ThinkingItem() => {
       't': 'thinking',
       'text': item.text,
-      'tokens': item.tokens,
+      // While streaming, tokens ticks alongside text and would defeat
+      // LinkSessionSlimmer's single-string append patch on every chunk.
+      'tokens': item.streaming ? 0 : item.tokens,
       'seconds': ?item.seconds,
       'startedAt': ?item.startedAt?.millisecondsSinceEpoch,
     },
@@ -306,6 +319,16 @@ abstract final class ChatCodec {
           'action': ?(item.input['action'] as String?),
           if (item.input['url'] != null) 'url': true,
         },
+      // Todo items written by TodoWrite, for the phone's badges and list.
+      if (item.kind == ToolKind.todo && item.input['todos'] is List)
+        'todos': [
+          for (final todo in item.input['todos'] as List)
+            if (todo is Map)
+              {
+                'content': '${todo['content'] ?? ''}',
+                'status': '${todo['status'] ?? 'pending'}',
+              },
+        ],
       // The pictures it returned (an image model's, a file read), but for
       // a failed call's.
       if (item.images.isNotEmpty && item.status != ToolStatus.failed)
@@ -424,23 +447,22 @@ abstract final class ChatCodec {
         worked: duration('worked'),
         stopped: json['stopped'] == true,
         sentAt: time('at'),
+        finishedAt: time('finishedAt'),
         fromAgent: json['agent'] as String?,
         fromSession: json['agentSession'] as String?,
-        usage: switch (json['usage']) {
-          final Map<String, Object?> usage => TurnUsage(
-            inputTokens: (usage['in'] as num?)?.toInt(),
-            outputTokens: (usage['out'] as num?)?.toInt(),
-            tokensPerSecond: (usage['speed'] as num?)?.toDouble(),
-            costUsd: (usage['cost'] as num?)?.toDouble(),
-          ),
-          _ => null,
-        },
+        usage: _decodeUsage(json['usage']),
+        kernelSwitch: _decodeKernelSwitch(json['kernelSwitch']),
       ),
       'text' => AssistantTextItem(
         ReplySuggestions.write(text('text'), [
           for (final said in json['suggest'] as List? ?? const [])
             if (said is String) said,
         ]),
+        finalReply: json['final'] == true,
+        unprompted: json['unprompted'] == true,
+        at: time('at'),
+        worked: duration('worked'),
+        usage: _decodeUsage(json['usage']),
       ),
       'thinking' => ThinkingItem(
         text: text('text'),
@@ -460,6 +482,16 @@ abstract final class ChatCodec {
         tool: optional('tool'),
         images: _decodeImages(json['images']),
         input: switch ((json['making'], json['browse'])) {
+          _ when json['todos'] is List => {
+            'todos': [
+              for (final todo in json['todos'] as List)
+                if (todo is Map)
+                  {
+                    'content': '${todo['content'] ?? ''}',
+                    'status': '${todo['status'] ?? 'pending'}',
+                  },
+            ],
+          },
           _ when json['sticker'] is String => {'sticker': json['sticker']},
           _ when json['url'] is String => {'url': json['url']},
           _ when json['sent'] is String => {
@@ -570,6 +602,16 @@ abstract final class ChatCodec {
       },
   ];
 
+  static ChatKernelSwitch? _decodeKernelSwitch(Object? raw) {
+    if (raw is! Map) return null;
+    final names = ChatRuntime.values.asNameMap();
+    final from = names[raw['from']];
+    final to = names[raw['to']];
+    return from != null && to != null && from != to
+        ? (from: from, to: to)
+        : null;
+  }
+
   static List<ImageAttachment> _decodeImages(Object? json) => [
     for (final image in (json as List?) ?? const [])
       if (image case {'data': final String data, 'type': final String type})
@@ -580,6 +622,23 @@ abstract final class ChatCodec {
           number: (image['n'] as num?)?.toInt(),
         ),
   ];
+
+  static Map<String, Object?> _encodeUsage(TurnUsage usage) => {
+    'in': ?usage.inputTokens,
+    'out': ?usage.outputTokens,
+    'speed': ?usage.tokensPerSecond,
+    'cost': ?usage.costUsd,
+  };
+
+  static TurnUsage? _decodeUsage(Object? raw) => switch (raw) {
+    final Map<String, Object?> usage => TurnUsage(
+      inputTokens: (usage['in'] as num?)?.toInt(),
+      outputTokens: (usage['out'] as num?)?.toInt(),
+      tokensPerSecond: (usage['speed'] as num?)?.toDouble(),
+      costUsd: (usage['cost'] as num?)?.toDouble(),
+    ),
+    _ => null,
+  };
 
   static String _same(String id) => id;
 

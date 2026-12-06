@@ -368,7 +368,8 @@ abstract final class WindowControls {
 
   /// Hands [target] to the system to open in its default app (the browser,
   /// for a URL; whatever opens a file or folder), or in [app] when given,
-  /// with [arguments] passed to it.
+  /// with [arguments] passed to it. Use [logTarget] only for non-sensitive
+  /// targets.
   ///
   /// Only the Windows app's window does it, having no command of its own
   /// to hand a target to (the macOS launcher runs `open`) — see
@@ -378,6 +379,7 @@ abstract final class WindowControls {
     String target, {
     String? app,
     List<String> arguments = const [],
+    bool logTarget = true,
   }) async {
     if (!AppPlatform.isWindows) return false;
     final normalized = normalizeExternalTarget(target, paths: p.windows);
@@ -390,14 +392,16 @@ abstract final class WindowControls {
             if (arguments.isNotEmpty) 'arguments': arguments,
           }) ??
           false;
-      if (!ok) {
+      if (!ok && logTarget) {
         appEvent('shell', 'openExternal failed: $normalized');
       }
       return ok;
     } on MissingPluginException {
       return false;
     } on PlatformException catch (error) {
-      appEvent('shell', 'openExternal error: ${error.code} ${error.message}');
+      if (logTarget) {
+        appEvent('shell', 'openExternal error: ${error.code} ${error.message}');
+      }
       return false;
     }
   }
@@ -619,7 +623,12 @@ abstract final class WindowControls {
         // A host without the channel (tests).
       }
     }
-    return (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    try {
+      return (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } on PlatformException {
+      // On Windows, another app holding the clipboard can make this read fail.
+      return null;
+    }
   }
 
   /// The clipboard's HTML (a web page's, a document's copied), where the

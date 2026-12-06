@@ -123,7 +123,7 @@ void main() {
     history.editorClosed(b);
     workspace.close(b);
     expect(history.canReopenClosed, isTrue);
-    expect(history.takeClosed(), inRoot('b.txt'));
+    expect(history.takeClosed(), (inRoot('b.txt'), false));
     expect(history.canReopenClosed, isFalse);
   });
 

@@ -77,31 +77,19 @@ class BrandLogo extends StatelessWidget {
   }
 }
 
-/// The app's mark, without the app icon's tile: [size] wide, in [color]
-/// (the icons' around it when null), as a codicon is drawn.
+/// Nexus's standalone mark, with the same palette in light and dark themes.
 class NexusLogo extends StatelessWidget {
-  const NexusLogo({super.key, this.size = 16, this.color});
+  const NexusLogo({super.key, this.size = 16});
 
-  static const asset = 'assets/branding/logo.svg';
+  static const asset = 'docs/branding/nexus-icon.svg';
 
   final double size;
-  final Color? color;
 
   @override
-  Widget build(BuildContext context) {
-    final color = this.color ?? IconTheme.of(context).color;
-    return SizedBox.square(
-      dimension: size,
-      child: Center(
-        child: SvgPicture.asset(
-          asset,
-          // Leave the same breathing room as the surrounding codicons.
-          width: size * .875,
-          colorFilter: color == null
-              ? null
-              : ColorFilter.mode(color, BlendMode.srcIn),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SvgPicture.asset(
+    asset,
+    width: size,
+    height: size,
+    excludeFromSemantics: true,
+  );
 }

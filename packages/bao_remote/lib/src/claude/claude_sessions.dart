@@ -11,6 +11,9 @@ import 'package:path/path.dart' as p;
 import '../platform/app_paths.dart';
 import 'claude_environment.dart';
 import 'claude_history_page.dart';
+import '../acp/swarm_model.dart';
+import '../acp/swarm_watcher.dart';
+import 'session_index.dart';
 
 /// A session Claude Code kept: its title, the folder it ran in, and when
 /// it was last talked in.
@@ -58,11 +61,16 @@ class ClaudeSessionSummary {
 
 /// A project directory and its sessions, newest first.
 class ClaudeProjectSummary {
-  const ClaudeProjectSummary({required this.path, required this.sessions});
+  const ClaudeProjectSummary({
+    required this.path,
+    required this.sessions,
+    this.realPath,
+  });
 
   factory ClaudeProjectSummary.fromJson(Map<String, Object?> json) =>
       ClaudeProjectSummary(
         path: json['path'] as String,
+        realPath: json['realPath'] as String?,
         sessions: [
           for (final session in json['sessions'] as List)
             ClaudeSessionSummary.fromJson(
@@ -72,12 +80,31 @@ class ClaudeProjectSummary {
       );
 
   final String path;
+
+  /// [path] with symbolic links resolved, when it differs from [path].
+  final String? realPath;
   final List<ClaudeSessionSummary> sessions;
 
   DateTime? get updatedAt => sessions.isEmpty ? null : sessions.first.updatedAt;
 
+  /// Whether this project is the same directory as [target] (optionally
+  /// resolved to [targetRealPath]), matching through symbolic links on
+  /// either side.
+  bool matchesPath(
+    String target, {
+    String? targetRealPath,
+    p.Context? context,
+  }) {
+    final paths = context ?? p.context;
+    if (paths.equals(path, target)) return true;
+    final a = realPath ?? path;
+    final b = targetRealPath ?? target;
+    return paths.equals(a, b);
+  }
+
   Map<String, Object?> toJson() => {
     'path': path,
+    if (realPath != null) 'realPath': realPath,
     'sessions': [for (final session in sessions) session.toJson()],
   };
 }
@@ -156,42 +183,146 @@ class ClaudeSessions {
   /// [ClaudeHistoryPage.earlier]). A long one is shown sooner so, from a
   /// remote project's host above all.
   ///
-  /// Fewer once they come to some [bytes]: a turn the agent worked long
-  /// at may be most of the session.
+  /// [bytes] is a soft limit at turn boundaries. A single turn stays whole
+  /// up to [maxSingleTurnBytes] before it may be split between messages.
+  /// [until] allows reaching an older match within that same safety budget;
+  /// when it is too far back, the returned cursor can be used to continue.
   static Future<ClaudeHistoryPage> readPage(
     String path, {
     required int turns,
     String? before,
+    String? until,
     int bytes = pageBytes,
+    int maxSingleTurnBytes = maxTurnBytes,
+    String? indexDir,
+    String? swarmBrainDir,
   }) async {
-    final kept = _linesKept[path];
-    final (lines, page) = await Isolate.run(() {
+    final kept = _indexes[path];
+    final (index, page) = await Isolate.run(() {
+      final index = SessionIndexStore(cacheDir: indexDir)
+          .openSync(path, inMemory: kept);
       final file = File(path).openSync();
       try {
-        final lines =
-            (kept == null ? null : _Lines.readOn(file, kept)) ??
-            _Lines.readOn(file, null)!;
-        final branch = _Branch(file, lines);
+        final branch = _Branch(file, index);
+        final page = _page(
+          branch,
+          turns: turns,
+          before: before,
+          until: until,
+          bytes: bytes,
+          maxSingleTurnBytes: maxSingleTurnBytes,
+        );
+        if (swarmBrainDir == null) return (index, page);
+        // ACP keeps its sync marker beside the branch, outside the model's
+        // messages. Look it up even when it falls outside the page budget.
+        String? coordinator;
+        for (var row = index.kinds.length - 1; row >= 0; row--) {
+          if (index.kinds[row] & SessionIndex.flagAgySession == 0) continue;
+          if (index.entry(file, row)['agySessionId'] case final String id
+              when SessionIndex.agySessionId.hasMatch(id)) {
+            coordinator = id;
+          }
+          break;
+        }
+        final children = <String, List<SwarmWorkerStep>>{};
+        for (final (tool, id) in branch.agySubagentsFor(
+          page.entries,
+          allowLegacy: coordinator != null,
+        )) {
+          if (id == coordinator?.toLowerCase()) continue;
+          final steps = readRecentWorkerStepsSync(swarmBrainDir, id);
+          if (steps.isNotEmpty) children[tool] = steps;
+        }
         return (
-          lines,
-          _page(branch, turns: turns, before: before, bytes: bytes),
+          index,
+          ClaudeHistoryPage(
+            page.entries,
+            earlier: page.earlier,
+            swarm: before == null && coordinator != null
+                ? readSwarmSnapshotSync(swarmBrainDir, coordinator)
+                : null,
+            subagents: children,
+          ),
         );
       } finally {
         file.closeSync();
       }
     });
-    _linesKept
-      ..remove(path)
-      ..[path] = lines;
-    if (_linesKept.length > 8) _linesKept.remove(_linesKept.keys.first);
+    _rememberIndex(path, index);
     return page;
   }
 
-  /// The lines of the sessions whose pages were read last (see [_Lines]).
-  static final _linesKept = <String, _Lines>{};
+  /// Finds matches on the active branch before an already loaded page.
+  static Future<List<IndexedTurnHit>> searchEarlier(
+    String path,
+    String patternSource, {
+    required bool caseSensitive,
+    String? before,
+    String? indexDir,
+  }) async {
+    if (patternSource.isEmpty || patternSource.length > 4096) return const [];
+    final kept = _indexes[path];
+    final result = await Isolate.run(() {
+      final stat = File(path).statSync();
+      if (stat.type != FileSystemEntityType.file) return null;
+      final pattern = RegExp(patternSource, caseSensitive: caseSensitive);
+      final index = SessionIndexStore(cacheDir: indexDir).openSync(
+        path,
+        inMemory: kept,
+        fileSize: stat.size,
+        fileModified: stat.modified.microsecondsSinceEpoch,
+      );
+      return (index, index.searchTurns(pattern, beforeId: before));
+    });
+    if (result == null) {
+      _indexes.remove(path);
+      return const [];
+    }
+    final (index, hits) = result;
+    _rememberIndex(path, index);
+    return hits;
+  }
+
+  /// Searches only native session files inside this host's Claude projects.
+  Future<List<IndexedTurnHit>> searchProjectHistory(
+    String path,
+    String pattern, {
+    required bool caseSensitive,
+    required String before,
+  }) async {
+    if (pattern.isEmpty || pattern.length > 4096 || before.isEmpty) {
+      return const [];
+    }
+    final root = await Directory(p.join(await _config(), 'projects'))
+        .resolveSymbolicLinks();
+    final source = await File(path).resolveSymbolicLinks();
+    if (!p.isWithin(root, source) ||
+        p.split(p.relative(source, from: root)).length != 2 ||
+        p.extension(source) != '.jsonl') {
+      throw ArgumentError('Not a Claude project history file');
+    }
+    return searchEarlier(
+      source,
+      pattern,
+      caseSensitive: caseSensitive,
+      before: before,
+    );
+  }
+
+  static final _indexes = <String, SessionIndex>{};
+
+  static void _rememberIndex(String path, SessionIndex index) {
+    _indexes
+      ..remove(path)
+      ..[path] = index;
+    if (_indexes.length > 8) _indexes.remove(_indexes.keys.first);
+  }
 
   /// How much a page of [readPage] comes to, about.
   static const pageBytes = 512 * 1024;
+
+  /// How much of a single slimmed turn can stay on one page, about.
+  static const maxTurnBytes = 4 * 1024 * 1024;
 
   /// What the session [id] kept of its goal (`/goal`): its `goal_status`
   /// lines, as they are, in the order written. Empty with none, or no such
@@ -204,19 +335,24 @@ class ClaudeSessions {
 
   /// Copies the session [id] into a new one, [into], beside it: its
   /// conversation along the branch it ended on, without the user message
-  /// [before] (by its uuid) and what follows, when given; titled [title].
+  /// [before] (by its UUID) and what follows, or through the assistant
+  /// message [after] (by its UUID). The copy is titled [title].
   /// Claude Code resumes it as it would the original there. Returns the new
   /// session's file.
   Future<String> fork(
     String id,
     String into, {
     String? before,
+    String? after,
     String? title,
   }) async {
+    if (before != null && after != null) {
+      throw ArgumentError('Specify one fork boundary');
+    }
     _checkId(id);
     _checkId(into);
     final config = await _config();
-    return Isolate.run(() => _fork(id, into, config, before, title));
+    return Isolate.run(() => _fork(id, into, config, before, after, title));
   }
 
   /// Has the sessions that ran in [from] run in [to] (a project's folder
@@ -311,6 +447,7 @@ String _fork(
   String into,
   String config,
   String? before,
+  String? after,
   String? title,
 ) {
   final projects = Directory('$config/projects');
@@ -346,7 +483,15 @@ String _fork(
   }
 
   final int? leaf;
-  if (before != null) {
+  if (after != null) {
+    final cut = byId[after];
+    if (cut == null ||
+        entries[cut]['type'] != 'assistant' ||
+        entries[cut]['isSidechain'] == true) {
+      throw StateError('No assistant reply $after in session $id');
+    }
+    leaf = cut;
+  } else if (before != null) {
     final cut = byId[before];
     if (cut == null) throw StateError('No message $before in session $id');
     leaf = switch (parentOf(entries[cut])) {
@@ -544,11 +689,23 @@ List<ClaudeProjectSummary> _scan(String root, String cachePath) {
       if (Directory(cwd).existsSync())
         ClaudeProjectSummary(
           path: cwd,
+          realPath: _realPathOf(cwd),
           sessions: sessions
             ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
         ),
   ]..sort((a, b) => b.updatedAt!.compareTo(a.updatedAt!));
   return projects;
+}
+
+/// [cwd] with symbolic links resolved, when it differs from [cwd]; null
+/// otherwise or when it cannot be resolved.
+String? _realPathOf(String cwd) {
+  try {
+    final resolved = p.normalize(Directory(cwd).resolveSymbolicLinksSync());
+    return p.equals(resolved, cwd) ? null : resolved;
+  } on FileSystemException {
+    return null;
+  }
 }
 
 /// What [_Summary] made of each session file, kept between runs: reading
@@ -835,7 +992,7 @@ class _Summary {
     final said = ListQueue<(int, int)>();
     void line(Uint8List bytes, int start, int end) {
       if (prompt == null && _has(bytes, _userType)) {
-        if (_Lines._decode(bytes, 0, bytes.length) case final entry?) {
+        if (SessionIndex.decodeBytes(bytes) case final entry?) {
           cwd ??= entry['cwd'] as String?;
           if (entry['isSidechain'] != true && entry['isMeta'] != true) {
             if (_promptText(entry) case final typed?) {
@@ -898,7 +1055,7 @@ class _Summary {
       final (start, end) = where;
       file.setPositionSync(start);
       final bytes = file.readSync(end - start);
-      return _Lines._decode(bytes, 0, bytes.length);
+      return SessionIndex.decodeBytes(bytes);
     }
 
     String? title((int, int)? where, String key) {
@@ -1139,16 +1296,16 @@ List<Map<String, Object?>> _branch(String path) {
 }
 
 /// [turns] of [branch], ending before the line [before] (its end when
-/// null), cut where the user began one: a turn's calls and their results
-/// stay together. Past some [bytes], it is cut within a turn, where the
-/// agent began a message with no call before it unanswered. The first
-/// page has how the goal stood all along: it is worked out from every
-/// record, which no other page has then.
+/// null), cut where the user began one. A single oversized turn is cut at
+/// a message boundary with no call before it unanswered. The first page
+/// has how the goal stood all along: it is worked out from every record.
 ClaudeHistoryPage _page(
   _Branch branch, {
   required int turns,
   required int bytes,
+  required int maxSingleTurnBytes,
   String? before,
+  String? until,
 }) {
   var end = branch.length;
   if (before != null) {
@@ -1156,9 +1313,13 @@ ClaudeHistoryPage _page(
     end = branch.indexOfId(before);
     if (end < 0) return const ClaudeHistoryPage([]);
   }
+  final target = until == null ? -1 : branch.indexOfId(until);
+  final jumping = target >= 0 && target < end;
+  final budget = jumping ? maxSingleTurnBytes : bytes;
   var start = 0;
   var seen = 0;
   var size = 0;
+  int? lastTurnBoundary;
   // Calls answered after the line at hand, made at or before it.
   final answered = <String>{};
   for (var i = end - 1; i >= 0; i--) {
@@ -1172,10 +1333,21 @@ ClaudeHistoryPage _page(
           answered.remove(id);
       }
     }
-    final cut = _isPrompt(entry)
-        ? ++seen >= turns || size >= bytes
-        : size >= bytes && answered.isEmpty && _beginsMessage(branch, i);
-    if (cut) {
+    if (lastTurnBoundary != null && size > budget) {
+      start = lastTurnBoundary;
+      break;
+    }
+    if (_isPrompt(entry)) {
+      lastTurnBoundary = i;
+      seen++;
+      if (jumping ? i <= target : seen >= turns || size >= bytes) {
+        start = i;
+        break;
+      }
+    } else if (seen == 0 &&
+        size >= maxSingleTurnBytes &&
+        answered.isEmpty &&
+        _beginsMessage(branch, i)) {
       start = i;
       break;
     }
@@ -1189,146 +1361,12 @@ ClaudeHistoryPage _page(
   ], earlier: start > 0 ? branch.idAt(start) : null);
 }
 
-/// A session file's lines as its pages are read (see
-/// [ClaudeSessions.readPage]): where each is, and what of it places it in
-/// the conversation. Kept between pages, and read on from [scanned] once
-/// the file has grown, as [_Summary] is: every page of a long session read
-/// the whole of it again (hundreds of MB, decoded line by line), to show a
-/// few hundred KB of it.
-class _Lines {
-  _Lines();
-
-  final starts = <int>[];
-  final ends = <int>[];
-
-  /// [_keptLine], [_sidechain], [_goal].
-  final kinds = <int>[];
-  final ids = <String?>[];
-
-  /// `parentUuid`, else `logicalParentUuid` (across a compaction).
-  final parents = <String?>[];
-
-  /// To the end of the last line read whole; [mark], the bytes before it
-  /// (see [_Summary.scanned]).
-  var scanned = 0;
-  var mark = Uint8List(0);
-
-  static const _keptLine = 1;
-  static const _sidechain = 2;
-  static const _goal = 4;
-
-  static final _json = utf8.decoder.fuse(json.decoder);
-
-  /// The line at [start] to [end] of [bytes]; null when it does not read.
-  static Map<String, Object?>? _decode(Uint8List bytes, int start, int end) {
-    if (end <= start) return null;
-    try {
-      final entry = _json.convert(Uint8List.sublistView(bytes, start, end));
-      return entry is Map ? entry.cast<String, Object?>() : null;
-    } on Object {
-      return null;
-    }
-  }
-
-  /// [kept] (changed), with the lines [file] has after it; all its lines
-  /// when null. Null when it was not only appended to since.
-  static _Lines? readOn(RandomAccessFile file, _Lines? kept) {
-    final mark = kept?.mark ?? Uint8List(0);
-    final scanned = kept?.scanned ?? 0;
-    final from = scanned - mark.length;
-    final length = file.lengthSync();
-    if (from < 0 || length < scanned) return null;
-    file.setPositionSync(from);
-    final bytes = file.readSync(length - from);
-    if (bytes.length < mark.length) return null;
-    for (var i = 0; i < mark.length; i++) {
-      if (bytes[i] != mark[i]) return null;
-    }
-    final lines = kept ?? _Lines();
-    var at = mark.length;
-    var done = at;
-    while (at < bytes.length) {
-      var end = bytes.indexOf(0x0a, at);
-      final whole = end >= 0;
-      if (!whole) end = bytes.length;
-      final entry = _decode(bytes, at, end);
-      // Written halfway: read next time, whole.
-      if (!whole && entry == null) break;
-      if (entry != null) {
-        final parent = entry['parentUuid'] ?? entry['logicalParentUuid'];
-        lines.starts.add(from + at);
-        lines.ends.add(from + end);
-        lines.ids.add(entry['uuid'] is String ? entry['uuid'] as String : null);
-        lines.parents.add(parent is String ? parent : null);
-        lines.kinds.add(
-          (_kept(entry) ? _keptLine : 0) |
-              (entry['isSidechain'] == true ? _sidechain : 0) |
-              (_kept(entry) && entry['type'] == 'attachment' ? _goal : 0),
-        );
-      }
-      at = done = whole ? end + 1 : end;
-    }
-    lines
-      ..scanned = from + done
-      ..mark = Uint8List.fromList(
-        Uint8List.sublistView(
-          bytes,
-          math.max(0, done - _Summary._markLength),
-          done,
-        ),
-      );
-    return lines;
-  }
-
-  /// The lines along the branch that ends with the last message, oldest
-  /// first, as [_branch] has them.
-  List<int> branch() {
-    final byId = <String, int>{for (var i = 0; i < ids.length; i++) ?ids[i]: i};
-    final rows = <int>[];
-    final seen = <String>{};
-    int? previousKept(int before) {
-      for (var i = before - 1; i >= 0; i--) {
-        if (kinds[i] & (_keptLine | _sidechain) == _keptLine &&
-            ids[i] != null &&
-            !seen.contains(ids[i])) {
-          return i;
-        }
-      }
-      return null;
-    }
-
-    for (var row = previousKept(kinds.length); row != null;) {
-      if (!seen.add(ids[row]!)) break;
-      rows.add(row);
-      row = switch (parents[row]) {
-        // The CLI sometimes writes a dangling `logicalParentUuid` (or
-        // `parentUuid`) whose target is missing from the file, e.g. at a
-        // compaction boundary: fall back to the nearest earlier kept line.
-        final parent? => byId[parent] ?? previousKept(row),
-        null => null,
-      };
-    }
-    return [
-      for (final row in rows.reversed)
-        if (kinds[row] & _keptLine != 0) row,
-    ];
-  }
-
-  /// Line [row], read from [file].
-  Map<String, Object?> entry(RandomAccessFile file, int row) {
-    file.setPositionSync(starts[row]);
-    final bytes = file.readSync(ends[row] - starts[row]);
-    return _decode(bytes, 0, bytes.length) ?? const {};
-  }
-}
-
-/// The conversation along the branch [_Lines.branch] gives, each line read
-/// only once asked for: a page is a few hundred of thousands.
+/// The active conversation branch; lines are decoded only when requested.
 class _Branch extends ListBase<Map<String, Object?>> {
   _Branch(this._file, this._lines) : _rows = _lines.branch();
 
   final RandomAccessFile _file;
-  final _Lines _lines;
+  final SessionIndex _lines;
   final List<int> _rows;
   final _read = <int, Map<String, Object?>>{};
 
@@ -1349,7 +1387,49 @@ class _Branch extends ListBase<Map<String, Object?>> {
   String? idAt(int index) => _lines.ids[_rows[index]];
 
   /// Whether line [index] is how the goal stood (see [_kept]).
-  bool isGoalAt(int index) => _lines.kinds[_rows[index]] & _Lines._goal != 0;
+  bool isGoalAt(int index) =>
+      _lines.kinds[_rows[index]] & SessionIndex.flagGoal != 0;
+
+  /// Find results on the active branch for Agent cards on this page. A
+  /// byte-budget cut may put a call and its result on different pages.
+  Iterable<(String, String)> agySubagentsFor(
+    List<Map<String, Object?>> entries, {
+    required bool allowLegacy,
+  }) sync* {
+    final wanted = <String>{};
+    for (final entry in entries) {
+      if (entry case {
+        'type': 'assistant',
+        'message': {'content': final List blocks},
+      }) {
+        for (final block in blocks) {
+          if (block
+              case {
+                'type': 'tool_use',
+                'name': 'Agent' || 'Task',
+                'id': final String id,
+              }
+              when id.startsWith('toolu_agy_')) {
+            wanted.add(id);
+          }
+        }
+      }
+    }
+    if (wanted.isEmpty) return;
+    // Bound added I/O and response size even on pages with many Agent cards.
+    var remaining = 8;
+    for (final row in _rows.reversed) {
+      if (_lines.kinds[row] & SessionIndex.flagAgySubagent == 0) continue;
+      for (final (tool, id) in SessionIndex.agySubagentResults(
+        _lines.entry(_file, row),
+        allowLegacy: allowLegacy,
+      )) {
+        if (!wanted.remove(tool)) continue;
+        yield (tool, id);
+        if (wanted.isEmpty || --remaining == 0) return;
+      }
+    }
+  }
 
   int indexOfId(String id) {
     for (var i = 0; i < _rows.length; i++) {

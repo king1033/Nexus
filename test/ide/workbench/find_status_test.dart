@@ -12,6 +12,7 @@ import 'package:baocode/theme/app_theme.dart';
 import 'package:baocode/workspace/back_to_chat_button.dart';
 import 'package:baocode/workspace/pin_window_button.dart';
 
+import '../../encoding_shots.dart';
 import '../../debug/support/fake_debug_adapter.dart';
 import 'fake_files.dart';
 
@@ -139,6 +140,37 @@ void main() {
     expect(find.text('UTF-8'), findsOneWidget);
     expect(find.text('Plain Text'), findsOneWidget);
   });
+
+  testWidgets(
+    'encoding picker and explicit EOL are reachable from the status bar',
+    (tester) async {
+      await loadEncodingShotFonts(tester);
+      final work = await pumpWorkbench(
+        tester,
+        {'demo.txt': 'first\r\nsecond\r\n'},
+        open: ['demo.txt'],
+      );
+      final doc = work.active!;
+      await tester.tap(find.byTooltip('Select Encoding'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Reopen with Encoding'), findsOneWidget);
+      expect(find.textContaining('Save with Encoding'), findsOneWidget);
+      await encodingShot(tester, 'encoding-actions');
+      await tester.tap(find.textContaining('Reopen with Encoding'));
+      await tester.pumpAndSettle();
+      expect(find.text('Auto Detect'), findsOneWidget);
+      await encodingShot(tester, 'encoding-reopen');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Select End of Line Sequence'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('LF'));
+      await tester.pumpAndSettle();
+      expect(doc.text, 'first\nsecond\n');
+      expect(doc.dirty, true);
+      await encodingShot(tester, 'encoding-eol');
+    },
+  );
 
   testWidgets('status bar: its right items after the chat\'s branch, '
       'against the window\'s right edge, however few', (tester) async {

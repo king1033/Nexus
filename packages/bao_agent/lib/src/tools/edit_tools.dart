@@ -43,10 +43,10 @@ mixin _Editing on Tool {
     ToolContext context, {
     FileText? like,
   }) async {
+    final encoded = (like ?? const FileText('')).encode(content);
     await context.session.checkpoints.track(path);
     final file = File(path);
     file.parent.createSync(recursive: true);
-    final encoded = (like ?? const FileText('')).encode(content);
     file.writeAsBytesSync(encoded, flush: true);
     context.run.readFiles[path] = FileRecord(
       content: content,

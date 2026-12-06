@@ -2,6 +2,15 @@
 
 Nexus 是基于 BaoCode 的 Agent 编程工作台，定位为 Agent 控制面。Windows 客户端在同一工作区集成 Agent 对话、代码编辑器、终端、Git 和浏览器工具，支持通过 SSH 打开远程项目。[上游项目](https://github.com/baocode-dev/baocode)
 
+## 核心功能
+
+- **Agent 对话**：接入上游模型，在对话中驱动 Claude Code 完成编码任务。
+- **工作台**：代码编辑器、终端、Git、文件搜索、Markdown 预览和 Stash 便签。
+- **远程项目**：通过 SSH 打开远端目录，对话、文件和终端在目标主机执行。
+- **最近关注**：汇总本地与远程会话的待审批、待回答、未读和完成状态。
+- **浏览器共享**：仅共享精确命名为「Nexus」的黄色标签组。
+- **Windows 集成**：`nexus://` 协议、`nexus.cmd` 文件定位、托盘和任务栏图标。
+
 ## 构建与安装
 
 已获仓库访问权限的用户可下载 [Nexus v2.0.9 私有正式版](https://github.com/king1033/Nexus/releases/tag/v2.0.9)，适用于 Windows x64。下载后先核对安装包哈希和签名状态。[安装与升级](docs/release.md#安装与升级)
@@ -27,18 +36,36 @@ dart run tool/build_windows.dart --arch x64 --bundle-remote
 
 ### 按需启用
 
-- **SSH 远程项目**　选择「打开远程项目…」连接 SSH 主机。[SSH 主机配置](docs/ssh-remote.md)
+- **SSH 远程项目**　选择「打开远程项目…」连接 SSH 主机。通过目录的符号链接或实际路径打开时，可以找回同一项目的 Claude Code 会话。[SSH 主机配置](docs/ssh-remote.md)
+- **最近关注**　点击侧栏会话列表上方的铃铛，查看本地和 SSH 会话的待处理事项、未读回复和近期完成记录。可点击条目跳转，或批量标记已读；待处理事项不会因此清除。
 - **文件定位**　在「设置 → 常规」安装 `nexus.cmd`，再从新终端使用 `nexus -g "<文件>:<行>:<列>"`。系统文件链接格式为 `nexus://file/<绝对路径>:<行>:<列>`。
 - **浏览器共享**　在 Chrome 或 Edge 的扩展页启用开发者模式，选择「加载已解压的扩展程序」，打开 Nexus 安装目录中的 `browser_extension`。在「设置 → 浏览器」确认允许 Agent 使用浏览器，并确认目标浏览器已连接。在普通网页点击扩展按钮共享当前页。只有精确命名为「Nexus」的黄色标签组可访问。再次点击、移出标签、改组名或改色即可撤销共享。
 - **应用数据**　默认保存在 `%APPDATA%\nexus`。可用 `NEXUS_DATA_DIR` 指向已有的可写目录。
 
 ## 参与开发
 
+在「设置 → 关于」查看 Nexus 版本和构建号。点击「Nexus 问题反馈」旁的「打开」可在浏览器进入仓库的 Issues 页面。查看或提交问题需要使用有仓库访问权限的 GitHub 账号。[Nexus GitHub Issues](https://github.com/king1033/Nexus/issues)
+
 开发与验证步骤见 [贡献指南](CONTRIBUTING.md)，当前进度见 [路线图](ROADMAP.md)。
 
 ## 同步 BaoCode 上游
 
 BaoCode 的源码来源与基线见 [路线图](ROADMAP.md#上游基线)。Nexus 使用独立的 Git 历史。同步时按已记录的上游基线对照并移植变更，复核 Nexus 自有的标识、安装入口和数据隔离。
+
+## 品牌素材
+
+完整 Logo、纯字标和独立图标均提供适用于浅色和深色背景的 SVG 与透明 PNG。[品牌标识与使用说明](docs/branding/README.md)
+
+## 相关文档
+
+- [路线图](ROADMAP.md)
+- [贡献指南](CONTRIBUTING.md)
+- [AI 开发工作流](workflows/development-workflow.md)
+- [安装包与发布](docs/release.md)
+- [SSH 远程项目](docs/ssh-remote.md)
+- [Windows 客户端开发](docs/windows.md)
+- [Nexus 官网维护](site/README.md)
+- [工作台架构](docs/workbench-architecture.md)
 
 ## 许可证
 

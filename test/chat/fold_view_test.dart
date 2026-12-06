@@ -1,6 +1,10 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baocode/chat/chat_feed.dart';
 import 'package:baocode/chat/chat_find.dart';
@@ -9,9 +13,14 @@ import 'package:baocode/chat/chat_models.dart';
 import 'package:baocode/chat/chat_session.dart';
 import 'package:baocode/chat/composer/composer_draft.dart';
 import 'package:baocode/chat/widgets/fold_line.dart';
+import 'package:baocode/chat/widgets/copy_button.dart';
 import 'package:baocode/chat/widgets/live_selectable_text.dart';
+import 'package:baocode/chat/widgets/turn_footer.dart';
 import 'package:baocode/theme/app_theme.dart';
+import 'package:baocode/ide/ide_hover.dart';
 import 'package:super_sliver_list/super_sliver_list.dart';
+
+import '../encoding_shots.dart';
 
 /// A conversation held in a list, changed by hand.
 class _Feed extends ChangeNotifier implements ChatFeed {
@@ -100,6 +109,234 @@ Future<void> _toggle(WidgetTester tester, Finder line) async {
 Finder _text(String text) => find.textContaining(text, findRichText: true);
 
 void main() {
+  testWidgets('folding a turn above the cached rows leaves no blank tail', (
+    tester,
+  ) async {
+    await loadEncodingShotFonts(tester);
+    final body = List.filled(
+      6,
+      'An earlier result with several paragraphs.',
+    ).join('\n\n');
+    final work = [
+      for (var i = 0; i < 10; i++)
+        ToolCallItem(
+          kind: ToolKind.message,
+          target: '@worker-$i',
+          detail: 'step $i',
+        ),
+    ];
+    final answer = AssistantTextItem('First answer\n\n$body\n\n$body');
+    final feed = _Feed([
+      UserMessageItem(text: 'First turn'),
+      ...work,
+      answer,
+      const LiveStatusItem('Planning', visible: false),
+    ], streaming: true);
+    await _pump(tester, feed);
+    final scroll = tester
+        .widget<SuperListView>(find.byType(SuperListView))
+        .controller!;
+    scroll.jumpTo(0);
+    await tester.pump();
+
+    // Keep the first turn expanded while reading elsewhere. Walk the next
+    // tall turn so its row extents are known and the first turn is evicted.
+    final done = <ChatItem>[
+      UserMessageItem(text: 'First turn', worked: const Duration(minutes: 1)),
+      ...work,
+      answer,
+    ];
+    final second = <ChatItem>[
+      UserMessageItem(text: 'Second turn', worked: const Duration(seconds: 30)),
+      for (var i = 0; i < 12; i++)
+        UserMessageItem(text: 'Worker $i:\n\n$body', fromAgent: '@worker-$i'),
+      for (var i = 0; i < 15; i++)
+        ToolCallItem(
+          kind: ToolKind.message,
+          target: '@worker',
+          detail: 'step $i',
+        ),
+    ];
+    feed.update(done, streaming: false);
+    await tester.pump();
+    feed.update([...done, ...second], streaming: false);
+    await tester.pump();
+    for (double y = 400; y < scroll.position.maxScrollExtent - 100; y += 400) {
+      scroll.jumpTo(y);
+      await tester.pump();
+    }
+    scroll.jumpTo(scroll.position.maxScrollExtent - 100);
+    await tester.pump();
+
+    // Starting a new turn folds the first turn above the laid-out rows.
+    feed.update([
+      ...done,
+      ...second,
+      UserMessageItem(text: 'Third turn'),
+      const AssistantTextItem('Started the Windows build'),
+      const ToolCallItem(
+        kind: ToolKind.message,
+        target: '@worker',
+        detail: 'build',
+      ),
+      LiveStatusItem('Working', startedAt: DateTime.now()),
+    ], streaming: true);
+    await tester.pump();
+    await tester.pump();
+    final render = tester.renderObject<RenderSliverMultiBoxAdaptor>(
+      find.byType(SuperSliverList),
+    );
+    final last = render.lastChild!;
+    final layout = last.parentData! as SliverMultiBoxAdaptorParentData;
+    final end = layout.layoutOffset! + last.size.height;
+    expect(render.geometry!.scrollExtent, closeTo(end, 1));
+    expect(_text('Started the Windows build'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+    await encodingShot(tester, '4b-fold-tail-settled');
+  });
+
+  testWidgets('an assistant-only reply offers its own copy and fork', (
+    tester,
+  ) async {
+    final feed = _Feed([const AssistantTextItem('Follow-up answer')]);
+    int? forked;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: ChatHistoryView(
+            feed: feed,
+            forkAfter: (index) =>
+                () => forked = index,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final footer = tester.widget<TurnFooter>(find.byType(TurnFooter));
+    expect(footer.answer, 'Follow-up answer');
+    footer.onFork!();
+    expect(forked, 0);
+  });
+
+  testWidgets('a prompt and each completed follow-up keep separate footers', (
+    tester,
+  ) async {
+    const done = <ChatItem>[
+      UserMessageItem(text: 'Run the task', worked: Duration(seconds: 2)),
+      AssistantTextItem('Started.', finalReply: true),
+      AssistantTextItem('The task finished.'),
+      AssistantTextItem(
+        'All checks passed.\n[next-button:Show the checks]',
+        finalReply: true,
+        unprompted: true,
+        worked: Duration(seconds: 8),
+        usage: TurnUsage(outputTokens: 41),
+      ),
+    ];
+    final feed = _Feed(done);
+    final forked = <int>[];
+    final shot = GlobalKey();
+    String? copied;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        builder: (context, child) => RepaintBoundary(key: shot, child: child),
+        home: Scaffold(
+          body: ChatHistoryView(
+            feed: feed,
+            forkAfter: (index) =>
+                () => forked.add(index),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    const answers = ['Started.', 'The task finished.\n\nAll checks passed.'];
+    List<TurnFooter> footers() =>
+        tester.widgetList<TurnFooter>(find.byType(TurnFooter)).toList();
+    expect(footers().map((footer) => footer.answer), answers);
+    expect(footers().map((footer) => footer.worked), [
+      const Duration(seconds: 2),
+      const Duration(seconds: 8),
+    ]);
+    expect(footers().last.usage?.outputTokens, 41);
+    if (Platform.environment['SHOTS'] case final out?) {
+      await tester.runAsync(() async {
+        final boundary =
+            shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final layer = boundary.debugLayer! as OffsetLayer;
+        final image = await layer.toImage(Offset.zero & boundary.size);
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        File('$out/follow-up-footer.png')
+            .writeAsBytesSync(bytes!.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+    await tester.tap(find.byType(CopyButton).last);
+    await tester.pump();
+    expect(copied, answers.last);
+    final forkButtons = find.byWidgetPredicate(
+      (widget) => widget is IdeHover && widget.message == 'Fork from here',
+    );
+    expect(forkButtons, findsNWidgets(2));
+    await tester.tap(forkButtons.first);
+    await tester.tap(forkButtons.last);
+    expect(forked, [1, 3]);
+    feed.update([
+      ...done,
+      const AssistantTextItem('Still working'),
+    ], streaming: true);
+    await tester.pump();
+    expect(footers().map((footer) => footer.answer), answers);
+  });
+
+  testWidgets('compaction dividers leave preceding reply footers in place', (
+    tester,
+  ) async {
+    const worked = Duration(seconds: 2);
+    final feed = _Feed(const [
+      UserMessageItem(text: 'Run the task', worked: worked),
+      AssistantTextItem('Ordinary answer.'),
+      NoticeItem(NoticeKind.compaction, 'Automatic compaction'),
+      AssistantTextItem(
+        'Follow-up answer.',
+        finalReply: true,
+        unprompted: true,
+      ),
+      NoticeItem(NoticeKind.compaction, 'Follow-up compaction'),
+      UserMessageItem(text: '/compact', worked: worked),
+      NoticeItem(NoticeKind.compaction, 'Manual compaction'),
+    ]);
+    await _pump(tester, feed);
+
+    final footers = find.byType(TurnFooter);
+    expect(
+      tester.widgetList<TurnFooter>(footers).map((footer) => footer.answer),
+      ['Ordinary answer.', 'Follow-up answer.'],
+    );
+    expect(
+      tester.getBottomLeft(footers.first).dy,
+      lessThan(tester.getTopLeft(find.text('Automatic compaction')).dy),
+    );
+    expect(
+      tester.getBottomLeft(footers.last).dy,
+      lessThan(tester.getTopLeft(find.text('Follow-up compaction')).dy),
+    );
+    expect(find.text('Manual compaction'), findsOneWidget);
+  });
+
   testWidgets('a finished turn folds its work before its answer', (
     tester,
   ) async {

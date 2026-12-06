@@ -14,7 +14,7 @@ class FilePreferenceStore implements PreferenceStore {
 
   final String? path;
 
-  /// Made into JSON on another isolate (see [PreferenceStore.file]).
+  /// Encoded as UTF-8 JSON on another isolate (see [PreferenceStore.file]).
   final bool encodeAside;
 
   File get _file => File(path ?? DataDirectory.current.stateFile);
@@ -38,15 +38,17 @@ class FilePreferenceStore implements PreferenceStore {
   Future<void> write(Map<String, Object?> preferences) {
     final file = _file;
     // Copied for the other isolate now, as it is now.
-    final text = encodeAside
-        ? _encodeAside(preferences)
-        : Future.value(_encode(preferences));
+    final bytes = encodeAside ? _encodeAside(preferences) : null;
+    final text = bytes == null ? _encode(preferences) : null;
     // Its failure the write's, taken up below.
-    unawaited(text.then((_) {}, onError: (_) {}));
+    unawaited(bytes?.then<void>((_) {}, onError: (_) {}));
     final result = _writing.then((_) async {
       await file.parent.create(recursive: true);
-      // Whole or not at all: a crash mid-write leaves the old file.
-      await writeFileAtomically(file, await text);
+      if (bytes != null) {
+        await writeBytesAtomically(file, await bytes);
+      } else {
+        await writeFileAtomically(file, text!);
+      }
     });
     // The caller learns of a failure; the next write is tried still.
     _writing = result.then((_) {}, onError: (_) {});
@@ -54,8 +56,8 @@ class FilePreferenceStore implements PreferenceStore {
   }
 
   /// Apart, for the closure sent to hold nothing else of [write]'s.
-  static Future<String> _encodeAside(Map<String, Object?> preferences) =>
-      Isolate.run(() => _encode(preferences));
+  static Future<List<int>> _encodeAside(Map<String, Object?> preferences) =>
+      Isolate.run(() => utf8.encode(_encode(preferences)));
 
   static String _encode(Map<String, Object?> preferences) =>
       const JsonEncoder.withIndent('  ').convert(preferences);

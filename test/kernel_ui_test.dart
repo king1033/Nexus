@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' show Random;
 import 'dart:ui' as ui;
 
@@ -6,8 +7,10 @@ import 'package:bao_markdown/bao_markdown.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:baocode/chat/chat_screen.dart';
 import 'package:baocode/chat/chat_session.dart';
 import 'package:baocode/chat/composer/composer.dart';
@@ -36,6 +39,8 @@ import 'package:baocode/kernel/kernel_types.dart';
 import 'package:baocode/kernel/mock/mock_kernels.dart';
 import 'package:baocode/l10n/l10n.dart';
 import 'package:baocode/main.dart';
+import 'package:baocode/models/model_provider.dart';
+import 'package:baocode/models/model_providers.dart';
 import 'package:baocode/sidebar/sidebar.dart';
 import 'package:baocode/theme/app_theme.dart';
 import 'package:baocode/theme/codicons.dart';
@@ -154,6 +159,219 @@ Map<String, Object?> result(
 };
 
 void main() {
+  testWidgets('ACP context panel updates during a reply', (tester) async {
+    final cli = FakeCli(
+      answers: const {
+        'get_context_usage': {'totalTokens': 10000, 'maxTokens': 100000},
+      },
+    );
+    final providers = ModelProviders.memory(
+      providers: [
+        ModelProvider.fromJson({
+          'id': 'agy',
+          'name': 'Antigravity',
+          'protocol': 'antigravity-cli',
+          'models': [
+            {'id': 'gemini-3-pro'},
+          ],
+        })!,
+      ],
+    );
+    late final KernelDescriptor descriptor;
+    descriptor = KernelDescriptor(
+      id: 'claude-code',
+      label: 'Claude Code',
+      icon: Icons.auto_awesome_rounded,
+      description: '',
+      create: (context) => ClaudeCodeKernel(
+        descriptor,
+        context,
+        providers: providers,
+        start: (_) async => cli,
+      ),
+    );
+    final session = ChatSession(
+      kernel: descriptor,
+      kernels: [descriptor],
+      kernelContext: const KernelContext(
+        cwd: '/p',
+        settings: {'model': '@agy/gemini-3-pro'},
+      ),
+      historyCount: 0,
+    );
+    addTearDown(session.dispose);
+    final path = Platform.environment['NEXUS_AGY_LIVE_USAGE_SHOT'];
+    if (path != null) {
+      await tester.runAsync(() async {
+        final fonts = '${Platform.environment['SystemRoot']}/Fonts';
+        for (final (family, file) in [
+          ('ContextShot', 'segoeui.ttf'),
+          (AppFonts.mono, 'consola.ttf'),
+        ]) {
+          await (FontLoader(family)..addFont(
+                File('$fonts/$file').readAsBytes().then(ByteData.sublistView),
+              ))
+              .load();
+        }
+        await (FontLoader(
+          'codicon',
+        )..addFont(rootBundle.load('assets/codicons/codicon.ttf'))).load();
+      });
+    }
+    final frame = GlobalKey();
+    final theme = buildAppTheme();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: path == null
+            ? theme
+            : theme.copyWith(
+                textTheme: theme.textTheme.apply(fontFamily: 'ContextShot'),
+              ),
+        builder: (_, child) => RepaintBoundary(key: frame, child: child),
+        home: ChatScreen(session: session),
+      ),
+    );
+    session.send(const ComposerMessage(text: 'Review the project notes'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(session.isStreaming, isTrue);
+    expect(session.context?.used, 10000);
+    await tester.tap(find.byTooltip('Context usage'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(ContextUsagePanel), findsOneWidget);
+
+    cli.push({
+      'type': 'system',
+      'subtype': 'context_usage',
+      'model': 'gemini-3-pro',
+      'usage': {
+        'totalTokens': 27000,
+        'maxTokens': 100000,
+        'categories': [
+          {'name': 'System prompt', 'tokens': 12000, 'kind': 'used'},
+          {'name': 'Messages', 'tokens': 15000, 'kind': 'used'},
+          {'name': 'Free space', 'tokens': 73000, 'kind': 'free'},
+        ],
+      },
+    });
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(session.isStreaming, isTrue);
+    expect(session.context?.used, 27000);
+    expect(find.textContaining('27%'), findsWidgets);
+    if (path != null) {
+      final boundary =
+          frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        File(path).writeAsBytesSync(bytes!.buffer.asUint8List());
+      });
+    }
+    cli.push({'type': 'result', 'subtype': 'success'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  });
+
+  testWidgets('the ACP Plan command is offered in the slash menu', (
+    tester,
+  ) async {
+    final cli = FakeCli(
+      answers: const {
+        'initialize': {
+          'commands': [
+            {
+              'name': 'plan',
+              'description': 'Enter Plan mode',
+              'argumentHint': '[task]',
+            },
+          ],
+        },
+      },
+    );
+    late final KernelDescriptor descriptor;
+    descriptor = KernelDescriptor(
+      id: 'claude-code',
+      label: 'Claude Code',
+      icon: Icons.auto_awesome_rounded,
+      description: '',
+      create: (context) =>
+          ClaudeCodeKernel(descriptor, context, start: (_) async => cli),
+    );
+    final session = ChatSession(
+      kernel: descriptor,
+      kernels: [descriptor],
+      historyCount: 0,
+    );
+    addTearDown(session.dispose);
+    final path = Platform.environment['NEXUS_AGY_PLAN_MENU_SHOT'];
+    if (path != null) {
+      await tester.runAsync(() async {
+        final fonts = '${Platform.environment['SystemRoot']}/Fonts';
+        for (final (family, file) in [
+          ('PlanShot', 'segoeui.ttf'),
+          (AppFonts.mono, 'consola.ttf'),
+        ]) {
+          await (FontLoader(family)..addFont(
+                File('$fonts/$file').readAsBytes().then(ByteData.sublistView),
+              ))
+              .load();
+        }
+        await (FontLoader(
+          'codicon',
+        )..addFont(rootBundle.load('assets/codicons/codicon.ttf'))).load();
+      });
+    }
+    final frame = GlobalKey();
+    final theme = buildAppTheme();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: path == null
+            ? theme
+            : theme.copyWith(
+                textTheme: theme.textTheme.apply(fontFamily: 'PlanShot'),
+              ),
+        builder: (_, child) => RepaintBoundary(key: frame, child: child),
+        home: ChatScreen(session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(session.commands.map((command) => command.name), ['plan']);
+    final editor = tester.widget<MarkdownEditor>(find.byType(MarkdownEditor));
+    editor.focusNode!.requestFocus();
+    await tester.pump();
+    editor.controller.replace(
+      0,
+      0,
+      '/pl',
+      selection: const TextSelection.collapsed(offset: 3),
+    );
+    await tester.pumpAndSettle();
+    final suggestion = find.bySemanticsLabel(
+      RegExp(r'^/plan, .*Enter Plan mode$'),
+    );
+    expect(suggestion, findsOneWidget);
+    if (path != null) {
+      final boundary =
+          frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        File(path).writeAsBytesSync(bytes!.buffer.asUint8List());
+      });
+    }
+    await tester.tap(suggestion);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    final blocks = (cli.users.single['message'] as Map)['content'] as List;
+    expect(blocks.last, {'type': 'text', 'text': '/plan'});
+    cli.push({'type': 'result', 'subtype': 'success'});
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+  });
   testWidgets('Enter in the empty composer while the agent works sends the '
       'queued message now; with none queued, does nothing (#160)', (
     tester,
@@ -966,6 +1184,82 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
     },
   );
+
+  for (final paths in [p.windows, p.posix]) {
+    testWidgets('Plan opens with ${paths.style.name} host paths', (
+      tester,
+    ) async {
+      final cli = FakeCli();
+      late final KernelDescriptor descriptor;
+      descriptor = KernelDescriptor(
+        id: 'claude-code',
+        label: 'Agent',
+        icon: Icons.auto_awesome,
+        description: '',
+        create: (context) =>
+            ClaudeCodeKernel(descriptor, context, start: (_) async => cli),
+      );
+      final session = ChatSession(
+        kernel: descriptor,
+        kernels: [descriptor],
+        historyCount: 0,
+        kernelContext: const KernelContext(cwd: '/project'),
+        openReview: (root, {session}) async => null,
+      );
+      addTearDown(session.dispose);
+      final opened = <FileOpenRequest>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: ChatScreen(
+            session: session,
+            fileLinks: FileLinkTarget(open: opened.add, paths: paths),
+          ),
+        ),
+      );
+      session.send(const ComposerMessage(text: 'Plan the input box'));
+      await tester.pump(const Duration(milliseconds: 100));
+      const raw = '/E:/Profile with spaces/.claude/plans/input.md';
+      final expected = paths.style == p.Style.windows
+          ? r'E:\Profile with spaces\.claude\plans\input.md'
+          : raw;
+      cli
+        ..push({
+          'type': 'assistant',
+          'message': {
+            'role': 'assistant',
+            'content': [
+              {
+                'type': 'tool_use',
+                'id': 'plan-write',
+                'name': 'Write',
+                'input': {'file_path': raw, 'content': '# Input box'},
+              },
+            ],
+          },
+        })
+        ..push({
+          'type': 'user',
+          'message': {
+            'role': 'user',
+            'content': [
+              {
+                'type': 'tool_result',
+                'tool_use_id': 'plan-write',
+                'content': 'ok',
+              },
+            ],
+          },
+        });
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(opened.map((request) => request.path), [expected]);
+      await tester.tap(find.byType(PlanCard));
+      expect(opened.map((request) => request.path), [expected, expected]);
+      expect(opened.every((request) => request.plan && !request.local), isTrue);
+      cli.push({'type': 'result', 'subtype': 'success', 'is_error': false});
+      await tester.pump(const Duration(milliseconds: 300));
+    });
+  }
 
   testWidgets('after a turn, its suggested replies show over the composer: '
       'Tab takes the first, a click puts one in, ⌘ more, a double click '

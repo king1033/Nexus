@@ -18,6 +18,7 @@ import 'package:baocode/chat/widgets/user_message_bubble.dart';
 import 'package:baocode/kernel/agent_kernel.dart';
 import 'package:baocode/kernel/mock/mock_kernels.dart';
 import 'package:baocode/theme/app_theme.dart';
+import 'package:baocode/workspace/window_controls.dart';
 
 final _root = p.join(p.rootPrefix(p.current), 'work', 'app');
 final _main = p.join('lib', 'main.dart');
@@ -158,6 +159,31 @@ Future<Uint8List> _png() async {
 final _macOS = TargetPlatformVariant.only(TargetPlatform.macOS);
 
 void main() {
+  testWidgets('a locked Windows clipboard has no pasteboard text', (
+    tester,
+  ) async {
+    var locked = true;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method != 'Clipboard.getData') return null;
+      if (locked) {
+        throw PlatformException(
+          code: 'Clipboard error',
+          message: 'Unable to open clipboard',
+          details: 5,
+        );
+      }
+      return {'text': 'clipboard text'};
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    expect(await WindowControls.readPasteboardText(), isNull);
+    locked = false;
+    expect(await WindowControls.readPasteboardText(), 'clipboard text');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   group('a file in the text', () {
     test('reads back as it was written', () {
       for (final (path, directory, text) in [

@@ -305,11 +305,15 @@ class SshHostBanner extends StatelessWidget {
           SshFailure.authentication
               when message == SshLauncher.cancelledMessage =>
             l10n.remoteFailCancelled,
+          SshFailure.authentication
+              when message == SshLauncher.interactionRequiredMessage =>
+            l10n.remoteFailSignInRequired,
           // Its own says what to do on an ssh too old to ask.
           SshFailure.authentication when !message.contains('OpenSSH 8.4') =>
             l10n.remoteFailAuth,
           SshFailure.hostKey => l10n.remoteFailHostKey,
           SshFailure.hostKeyChanged => l10n.remoteFailHostKeyChanged,
+          SshFailure.jumpHostKey => l10n.sshServerJumpPinRejected,
           SshFailure.unreachable => l10n.remoteFailUnreachable,
           SshFailure.wsl => l10n.remoteFailWsl,
           _ => message,

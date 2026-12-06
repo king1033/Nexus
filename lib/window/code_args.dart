@@ -1,5 +1,7 @@
 import 'package:path/path.dart' as p;
 
+import '../remote/remote_location.dart';
+
 /// What the `code` command asks, as VS Code's CLI takes it: the paths to
 /// open (relative ones from [cwd]) and how.
 ///
@@ -185,7 +187,7 @@ class CodeArgs {
 
 /// A path the `code` command gave, absolute, with where to go in it.
 class CodeTarget {
-  const CodeTarget(this.path, {this.line, this.column});
+  const CodeTarget(this.path, {this.line, this.column, this.local = false});
 
   final String path;
 
@@ -193,8 +195,18 @@ class CodeTarget {
   final int? line;
   final int? column;
 
+  /// Whether this is a file on the launcher's machine, even when the editor
+  /// that opens it belongs to a remote host.
+  final bool local;
+
+  CodeTarget asLocal() =>
+      local ? this : CodeTarget(path, line: line, column: column, local: true);
+
   /// [arg] from [cwd]; with [goto], `path:line[:col]`.
   static CodeTarget parse(String arg, String cwd, {bool goto = false}) {
+    // A remote location is already absolute. Keep its exact spelling,
+    // including any trailing `:digits` that could be part of its name.
+    if (RemoteLocation.isRemote(arg)) return CodeTarget(arg);
     final target = (goto ? _split(arg) : null) ?? CodeTarget(arg);
     final context = _contextFor(cwd);
     final path = target.path;
@@ -210,7 +222,11 @@ class CodeTarget {
   /// give it without `-g` (launch-editor's, for one it does not know; see
   /// AppWindows.handleCode): null if it has no line at its end, or was
   /// given one already.
-  CodeTarget? get atLine => line == null ? _split(path) : null;
+  CodeTarget? get atLine {
+    if (line != null || RemoteLocation.isRemote(path)) return null;
+    final target = _split(path);
+    return local ? target?.asLocal() : target;
+  }
 
   static CodeTarget? _split(String arg) {
     final match = RegExp(r'^(.*?)(?::(\d+))(?::(\d+))?$').firstMatch(arg);
@@ -235,10 +251,11 @@ class CodeTarget {
       other is CodeTarget &&
       other.path == path &&
       other.line == line &&
-      other.column == column;
+      other.column == column &&
+      other.local == local;
 
   @override
-  int get hashCode => Object.hash(path, line, column);
+  int get hashCode => Object.hash(path, line, column, local);
 
   @override
   String toString() => [path, ?line, ?column].join(':');

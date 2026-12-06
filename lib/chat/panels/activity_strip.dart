@@ -297,8 +297,8 @@ class _ActivityStripState extends State<ActivityStrip> {
                             _ => null,
                           },
                           onStop: switch (widget.onStopTask) {
-                            final stop? => () => stop(task),
-                            null => null,
+                            final stop? when task.stoppable => () => stop(task),
+                            _ => null,
                           },
                         ),
                     ],
@@ -341,12 +341,18 @@ class _ActivityStripState extends State<ActivityStrip> {
 }
 
 class _StripRow extends StatelessWidget {
-  const _StripRow({required this.children, this.onTap, this.semanticLabel});
+  const _StripRow({
+    required this.children,
+    this.onTap,
+    this.onContextMenu,
+    this.semanticLabel,
+  });
 
   static const double height = 28;
 
   final List<Widget> children;
   final VoidCallback? onTap;
+  final ValueChanged<Offset>? onContextMenu;
 
   /// What a tap on it does, read out.
   final String? semanticLabel;
@@ -358,6 +364,9 @@ class _StripRow extends StatelessWidget {
       builder: (context, hovered) => GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
+        onSecondaryTapUp: onContextMenu == null
+            ? null
+            : (details) => onContextMenu!(details.globalPosition),
         child: Container(
           height: height,
           margin: const EdgeInsets.symmetric(horizontal: 3),
@@ -671,12 +680,33 @@ class _FilesHeader extends StatelessWidget {
   final VoidCallback? onUndo;
   final VoidCallback onKeep;
 
+  void _showMenu(BuildContext context, Offset position) {
+    final l10n = context.l10n;
+    unawaited(
+      showIdeMenu(
+        context,
+        position: position,
+        entries: ideMenuGroups([
+          [
+            IdeMenuAction(l10n.stripKeepAll, onSelected: onKeep),
+            IdeMenuAction(
+              l10n.stripUndoAll,
+              enabled: onUndo != null,
+              onSelected: onUndo,
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final added = changes.fold(0, (sum, change) => sum + change.added);
     final removed = changes.fold(0, (sum, change) => sum + change.removed);
     return _StripRow(
       onTap: onToggle,
+      onContextMenu: (position) => _showMenu(context, position),
       children: [
         // Narrow, the label gives way to the buttons.
         Expanded(

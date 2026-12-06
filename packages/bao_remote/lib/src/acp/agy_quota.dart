@@ -1,0 +1,123 @@
+import 'dart:convert';
+
+class AgyQuota {
+  const AgyQuota(this.groups);
+
+  final List<AgyQuotaGroup> groups;
+
+  factory AgyQuota.fromJson(Map<String, Object?> json) => AgyQuota([
+    if (json['groups'] case final List groups)
+      for (final item in groups)
+        if (item case final Map entry) ?AgyQuotaGroup._parse(entry),
+  ]);
+
+  Map<String, Object?> toJson() => {
+    'groups': [for (final group in groups) group.toJson()],
+  };
+}
+
+class AgyQuotaGroup {
+  const AgyQuotaGroup(this.name, this.buckets);
+
+  final String name;
+  final List<AgyQuotaBucket> buckets;
+
+  static AgyQuotaGroup? _parse(Map item) {
+    if (item case {'name': final String name, 'buckets': final List raw}
+        when name.trim().isNotEmpty) {
+      final buckets = [
+        for (final entry in raw)
+          if (entry case final Map bucketJson)
+            ?AgyQuotaBucket._parse(bucketJson),
+      ];
+      if (buckets.isNotEmpty) return AgyQuotaGroup(name, buckets);
+    }
+    return null;
+  }
+
+  Map<String, Object?> toJson() => {
+    'name': name,
+    'buckets': [for (final bucket in buckets) bucket.toJson()],
+  };
+}
+
+class AgyQuotaBucket {
+  const AgyQuotaBucket({
+    required this.id,
+    required this.window,
+    required this.remainingFraction,
+    this.resetTime,
+  });
+
+  final String id;
+  final String window;
+  final double remainingFraction;
+  final DateTime? resetTime;
+
+  static AgyQuotaBucket? _parse(Map item) {
+    if (item
+        case {
+          'id': final String id,
+          'window': final String window,
+          'remaining_fraction': final num fraction,
+        }
+        when id.isNotEmpty &&
+            window.isNotEmpty &&
+            fraction >= 0 &&
+            fraction <= 1) {
+      final reset = item['reset_time'];
+      final time = reset is String ? DateTime.tryParse(reset) : null;
+      return AgyQuotaBucket(
+        id: id,
+        window: window,
+        remainingFraction: fraction.toDouble(),
+        resetTime: time != null && time.millisecondsSinceEpoch > 0
+            ? time
+            : null,
+      );
+    }
+    return null;
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'window': window,
+    'remaining_fraction': remainingFraction,
+    'reset_time': ?resetTime?.toUtc().toIso8601String(),
+  };
+}
+
+/// Accepts the structured slash-command result observed in BaoCode's CLI tests.
+AgyQuota? parseAgyUsageOutput(String stdout) {
+  final trimmed = stdout.trim();
+  final envelope =
+      _decodeObject(trimmed) ??
+      trimmed
+          .split('\n')
+          .reversed
+          .map((line) => _decodeObject(line.trim()))
+          .whereType<Map<String, Object?>>()
+          .firstOrNull;
+  if (envelope == null ||
+      (envelope['status'] != null && envelope['status'] != 'SUCCESS') ||
+      (envelope['num_turns'] != null && envelope['num_turns'] != 0)) {
+    return null;
+  }
+  if (envelope case {
+    'command': {'name': 'usage' || 'quota', 'data': final Map data},
+  }) {
+    final quota = AgyQuota.fromJson(data.cast<String, Object?>());
+    if (quota.groups.isNotEmpty) return quota;
+  }
+  return null;
+}
+
+Map<String, Object?>? _decodeObject(String text) {
+  if (!text.startsWith('{')) return null;
+  try {
+    final value = jsonDecode(text);
+    return value is Map<String, Object?> ? value : null;
+  } on FormatException {
+    return null;
+  }
+}

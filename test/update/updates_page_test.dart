@@ -1,6 +1,9 @@
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:baocode/diagnostics/diagnostics_bundle.dart';
@@ -56,28 +59,112 @@ void main() {
     await data.delete(recursive: true);
   });
 
-  Future<void> show(WidgetTester tester, Widget page) async {
-    tester.view.physicalSize = const Size(900, 1200);
+  Future<void> show(
+    WidgetTester tester,
+    Widget page, {
+    String language = 'en',
+    double width = 900,
+  }) async {
+    tester.view.physicalSize = Size(width, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: page)));
+    final preview = Platform.environment['NEXUS_TEST_UPDATES_SCREENSHOT'];
+    if (preview != null) {
+      await tester.runAsync(() async {
+        final font = FontLoader('UpdatesPreview')
+          ..addFont(
+            File(r'C:\Windows\Fonts\segoeui.ttf')
+                .readAsBytes()
+                .then(ByteData.sublistView),
+          );
+        await font.load();
+        final icons = FontLoader('codicon')
+          ..addFont(
+            File('assets/codicons/codicon.ttf')
+                .readAsBytes()
+                .then(ByteData.sublistView),
+          );
+        await icons.load();
+      });
+    }
+    final theme = ThemeData.dark();
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: Locale(language),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: preview == null
+            ? null
+            : theme.copyWith(
+                textTheme: theme.textTheme.apply(fontFamily: 'UpdatesPreview'),
+              ),
+        home: Scaffold(
+          body: RepaintBoundary(
+            key: const ValueKey('updates-preview'),
+            child: page,
+          ),
+        ),
+      ),
+    );
     await tester.pump();
   }
 
   Finder button(String label) => find.widgetWithText(IdeButton, label);
 
-  testWidgets('a build without updates says so', (tester) async {
-    await show(tester, UpdatesSettingsPage(settings: settings));
-    expect(find.text(l10n.updatesSettingsTitle), findsOneWidget);
-    expect(
-      find.text('${currentAppVersion.marketing} · ${l10n.updateUnsupported}'),
-      findsOneWidget,
-    );
-    expect(
-      tester.widget<IdeButton>(button(l10n.updateCheckNow)).onPressed,
-      isNull,
-    );
-  });
+  for (final language in ['en', 'zh']) {
+    testWidgets('manual upgrade links fit and open in $language', (
+      tester,
+    ) async {
+      await tester.runAsync(
+        () => settings.update(UpdateMode.settingKey, UpdateMode.none.value),
+      );
+      final opened = <String>[];
+      await show(
+        tester,
+        UpdatesSettingsPage(
+          settings: settings,
+          openLink: (url) async {
+            opened.add(url);
+            return true;
+          },
+        ),
+        language: language,
+        width: 360,
+      );
+      final output = Platform.environment['NEXUS_TEST_UPDATES_SCREENSHOT'];
+      if (language == 'en' && output != null) {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(const ValueKey('updates-preview')),
+        );
+        await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final data = await image.toByteData(format: ImageByteFormat.png);
+          image.dispose();
+          await File(output).writeAsBytes(data!.buffer.asUint8List());
+        });
+      }
+      final strings = lookupAppLocalizations(Locale(language));
+      expect(find.text(strings.updatesSettingsTitle), findsOneWidget);
+      expect(find.text(currentAppVersion.marketing), findsOneWidget);
+      expect(find.text(strings.updateManualInstallTitle), findsOneWidget);
+      expect(find.text(strings.updateManualInstallDescription), findsOneWidget);
+      expect(button(strings.updateCheckNow), findsNothing);
+      expect(find.byType(SettingsDropdown), findsNothing);
+
+      final releases = button(strings.updateOpenNexusReleases);
+      final guide = button(strings.baocodeWebsiteLink);
+      expect(tester.widget<IdeButton>(releases).secondary, isFalse);
+      expect(tester.widget<IdeButton>(guide).secondary, isTrue);
+      await tester.tap(releases);
+      await tester.tap(guide);
+      expect(opened, [
+        'https://github.com/king1033/Nexus/releases',
+        'https://baocode.dev/',
+      ]);
+      expect(settings[UpdateMode.settingKey], UpdateMode.none.value);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('checks, shows what it found and its notes, restarts', (
     tester,
@@ -178,7 +265,24 @@ void main() {
   testWidgets('update.mode is kept in settings.json, the default unwritten', (
     tester,
   ) async {
-    await show(tester, UpdatesSettingsPage(settings: settings));
+    final service = UpdateService(
+      current: currentAppVersion,
+      platform: 'windows-x64',
+      backend: FakeBackend(manifestOf(appVersionString)),
+      installer: FakeInstaller(),
+      mode: () => UpdateMode.parse(settings[UpdateMode.settingKey]),
+      settingsChanges: settings,
+    );
+    addTearDown(service.dispose);
+    final controller = UpdateController(
+      service: service,
+      quit: () async {},
+      openUrl: (_) async {},
+    );
+    await show(
+      tester,
+      UpdatesSettingsPage(updates: controller, settings: settings),
+    );
     final dropdown = find.byType(SettingsDropdown);
     expect(
       tester.widget<SettingsDropdown>(dropdown).current,

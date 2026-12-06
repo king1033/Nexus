@@ -35,6 +35,23 @@
   #define ArchSuffix ""
 #endif
 
+#ifdef VddArchive
+  ; Include the original publication bytes and license. Device provisioning is separate.
+  #if Arch == "arm64"
+    #define VddSha256 "dcd487161469c726bab60f174a7e7f70ee02afd437cad0d5c0e6755953de5a25"
+  #elif Arch == "x64"
+    #define VddSha256 "e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a"
+  #else
+    #error Unsupported architecture for the virtual display driver archive.
+  #endif
+  #if LowerCase(GetSHA256OfFile(VddArchive)) != VddSha256
+    #error Virtual display driver archive does not match VirtualDrivers 25.7.23 for this architecture.
+  #endif
+  #define VddSuffix "-vdd"
+#else
+  #define VddSuffix ""
+#endif
+
 ; The part of the version Windows records, without the build number pubspec
 ; adds after "+".
 #define VersionNumber Copy(AppVersion, 1, Pos("+", AppVersion) - 1)
@@ -47,6 +64,13 @@
 ; between versions, or an upgrade installs beside the old one instead of over
 ; it.
 #define NexusAppId "75006c9e-79a1-404b-8581-36c0c78bc1bf"
+
+; Explorer can keep the old taskbar icon when Setup replaces nexus.exe in
+; place. Give shortcuts a new icon path only when the icon bytes change.
+; Older icon files stay installed until uninstall for existing taskbar pins.
+#define NexusIconSource "..\windows\runner\resources\app_icon.ico"
+#define NexusShortcutIcon "nexus-icon-" + Copy(GetSHA256OfFile(SourcePath + NexusIconSource), 1, 16) + ".ico"
+
 [Setup]
 AppId={{{#NexusAppId}}
 AppName=Nexus
@@ -57,8 +81,8 @@ DefaultDirName={autopf}\Nexus
 DefaultGroupName=Nexus
 UninstallDisplayName=Nexus
 UninstallDisplayIcon={app}\nexus.exe
-SetupIconFile=..\windows\runner\resources\app_icon.ico
-OutputBaseFilename=Nexus-{#VersionNumber}-setup{#ArchSuffix}{#Edition}
+SetupIconFile={#NexusIconSource}
+OutputBaseFilename=Nexus-{#VersionNumber}-setup{#ArchSuffix}{#Edition}{#VddSuffix}
 OutputDir={#OutDir}
 ; What Explorer shows for the installer itself. Windows wants four numbers,
 ; where pubspec's version has three.
@@ -115,12 +139,23 @@ Name: "contextmenu"; \
 ; List the top-level entry points explicitly so an incremental build cannot
 ; ship old executables or native messaging registrations left beside them.
 Source: "{#BundleDir}\nexus.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\nexus-ssh-pipe.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\nexus-screen-preview.exe"; DestDir: "{app}"; Flags: ignoreversion
+#ifdef VddArchive
+Source: "{#VddArchive}"; DestDir: "{app}\virtual-display"; DestName: "driver-25.7.23-{#Arch}.zip"; Flags: ignoreversion
+Source: "virtual-display-driver-license.txt"; DestDir: "{app}\virtual-display"; DestName: "LICENSE.txt"; Flags: ignoreversion
+#endif
+Source: "{#NexusIconSource}"; DestDir: "{app}"; DestName: "{#NexusShortcutIcon}"; Flags: ignoreversion
 Source: "{#BundleDir}\dev.nexus.browser.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\data\*"; DestDir: "{app}\data"; \
+  Excludes: "\flutter_assets\assets\branding\logo.svg,\flutter_assets\assets\branding\app_icon.png"; \
   Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#BundleDir}\browser_extension\*"; DestDir: "{app}\browser_extension"; \
+  Excludes: "\icons\icon-16.png,\icons\icon-32.png,\icons\icon-48.png,\icons\icon-128.png"; \
   Flags: ignoreversion recursesubdirs createallsubdirs
+; Use the current icon files even when packaging an existing Release bundle.
+Source: "..\browser_extension\icons\icon-*.png"; DestDir: "{app}\browser_extension\icons"; Flags: ignoreversion
 Source: "{#BundleDir}\remote\*"; DestDir: "{app}\remote"; \
   Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#BundleDir}\openssh\*"; DestDir: "{app}\openssh"; \
@@ -133,16 +168,21 @@ Source: "{#BundleDir}\nexus-browser-host.exe"; DestDir: "{app}"; \
 [InstallDelete]
 ; A host ReplaceBrowserHost moved out of the way, at an install before.
 Type: files; Name: "{app}\nexus-browser-host.exe.*.old"
+; These two retired Flutter assets were bundled by older installers.
+Type: files; Name: "{app}\data\flutter_assets\assets\branding\logo.svg"
+Type: files; Name: "{app}\data\flutter_assets\assets\branding\app_icon.png"
 
 [UninstallDelete]
 Type: files; Name: "{app}\nexus-browser-host.exe.*.old"
 
 [Icons]
 Name: "{group}\Nexus"; Filename: "{app}\nexus.exe"; \
+  IconFilename: "{app}\{#NexusShortcutIcon}"; \
   Check: CanWriteShortcut('{group}\Nexus.lnk', '{app}\nexus.exe')
 Name: "{group}\{cm:UninstallProgram,Nexus}"; Filename: "{uninstallexe}"; \
   Check: CanWriteShortcut('{group}\{cm:UninstallProgram,Nexus}.lnk', '{uninstallexe}')
 Name: "{autodesktop}\Nexus"; Filename: "{app}\nexus.exe"; Tasks: desktopicon; \
+  IconFilename: "{app}\{#NexusShortcutIcon}"; \
   Check: CanWriteShortcut('{autodesktop}\Nexus.lnk', '{app}\nexus.exe')
 
 [Registry]

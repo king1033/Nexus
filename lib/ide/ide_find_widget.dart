@@ -81,6 +81,7 @@ class IdeFindWidget extends StatefulWidget {
     required this.regex,
     required this.matchCount,
     required this.currentIndex,
+    this.searching = false,
     this.onToggleReplace,
     required this.onToggleMatchCase,
     required this.onToggleWholeWord,
@@ -110,6 +111,9 @@ class IdeFindWidget extends StatefulWidget {
 
   /// Zero-based index of the current match, or -1 when none is selected.
   final int currentIndex;
+
+  /// A search outside the currently loaded content is in progress.
+  final bool searching;
 
   /// Counts at or above this are shown as `N+` (results are capped).
   final int matchLimit;
@@ -311,7 +315,10 @@ class _IdeFindWidgetState extends State<IdeFindWidget> {
   @override
   Widget build(BuildContext context) {
     final count = widget.matchCount;
-    final noResults = count == 0 && widget.findController.text.isNotEmpty;
+    final noResults =
+        !widget.searching &&
+        count == 0 &&
+        widget.findController.text.isNotEmpty;
     final mac = ideUsesMacKeys;
     // A control's tooltip; without [IdeFindWidget.commandIds], with the
     // built-in keys ([_builtInKeys], and the replace input's).
@@ -513,12 +520,14 @@ class _IdeFindWidgetState extends State<IdeFindWidget> {
                             padding: const EdgeInsets.only(left: 6, right: 2),
                             alignment: Alignment.centerLeft,
                             child: Text(
-                              IdeFindWidget.matchesLabel(
-                                count,
-                                widget.currentIndex,
-                                limit: widget.matchLimit,
-                                l10n: l10n,
-                              ),
+                              widget.searching
+                                  ? l10n.paletteSearching
+                                  : IdeFindWidget.matchesLabel(
+                                      count,
+                                      widget.currentIndex,
+                                      limit: widget.matchLimit,
+                                      l10n: l10n,
+                                    ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(

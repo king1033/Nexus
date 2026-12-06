@@ -38,6 +38,7 @@ class SshServer {
     this.auth = SshAuth.auto,
     this.identityFile,
     this.jump,
+    this.jumpEd25519Fingerprint,
     this.core = SshCore.auto,
   });
 
@@ -59,6 +60,24 @@ class SshServer {
   /// `~/.ssh/config`); null for none.
   final String? jump;
 
+  /// Trusted SHA-256 host-key fingerprint of this target's saved jump host.
+  /// Null keeps the existing OpenSSH jump path. Invalid persisted values are
+  /// kept for the connection layer to reject rather than silently downgrading.
+  final String? jumpEd25519Fingerprint;
+
+  /// Whether [value] is a canonical unpadded OpenSSH SHA-256 fingerprint.
+  static bool isJumpFingerprint(String value) {
+    if (value.length != 50 ||
+        !RegExp(r'^SHA256:[A-Za-z0-9+/]{43}$').hasMatch(value)) {
+      return false;
+    }
+    try {
+      return base64.decode('${value.substring(7)}=').length == 32;
+    } on FormatException {
+      return false;
+    }
+  }
+
   /// What runs Claude Code there.
   final SshCore core;
 
@@ -76,6 +95,7 @@ class SshServer {
     'auth': auth.name,
     'identityFile': ?identityFile,
     'jump': ?jump,
+    'jumpEd25519Fingerprint': ?jumpEd25519Fingerprint,
     if (core != SshCore.auto) 'core': core.name,
   };
 
@@ -101,6 +121,11 @@ class SshServer {
       ),
       identityFile: text('identityFile'),
       jump: text('jump'),
+      jumpEd25519Fingerprint: switch (json['jumpEd25519Fingerprint']) {
+        null => null,
+        final String value => value,
+        _ => '',
+      },
       core: SshCore.values.firstWhere(
         (core) => core.name == json['core'],
         orElse: () => SshCore.auto,
@@ -117,11 +142,20 @@ class SshServer {
       other.auth == auth &&
       other.identityFile == identityFile &&
       other.jump == jump &&
+      other.jumpEd25519Fingerprint == jumpEd25519Fingerprint &&
       other.core == core;
 
   @override
-  int get hashCode =>
-      Object.hash(hostName, port, user, auth, identityFile, jump, core);
+  int get hashCode => Object.hash(
+    hostName,
+    port,
+    user,
+    auth,
+    identityFile,
+    jump,
+    jumpEd25519Fingerprint,
+    core,
+  );
 }
 
 /// The `Host` of [host] (as the app knows it) in [sshServersConfig]: a
@@ -147,6 +181,8 @@ String sshServersConfig(
   required String configFile,
   List<String> includes = const [],
   bool windows = false,
+  String? controlPath,
+  ({String target, String command})? sessionProxy,
 }) {
   final out = StringBuffer()
     ..writeln('# Written by BaoCode for the servers saved in it: edits are')
@@ -171,11 +207,14 @@ String sshServersConfig(
           out.writeln('  IdentitiesOnly yes');
         }
       case SshAuth.password:
-        out.writeln('  PreferredAuthentications password,keyboard-interactive');
+        out.writeln('  PreferredAuthentications keyboard-interactive,password');
       case SshAuth.auto:
         break;
     }
-    if (server.jump case final jump? when !_loops(host, servers)) {
+    if (sessionProxy case (target: final target, command: final command)
+        when target == host) {
+      out.writeln('  ProxyCommand $command');
+    } else if (server.jump case final jump? when !_loops(host, servers)) {
       final through = servers.containsKey(jump)
           ? [sshServerAlias(jump)]
           : _typed(jump);
@@ -186,9 +225,29 @@ String sshServersConfig(
     out.writeln();
   }
   // Out of the last Host first: an Include in one applies to it alone.
-  if (includes.isNotEmpty) out.writeln('Host *');
-  for (final include in includes) {
-    out.writeln('Include ${_configWord(_path(include, windows: windows))}');
+  if (includes.isNotEmpty) {
+    if (servers.isNotEmpty) out.writeln('Host *');
+    for (final include in includes) {
+      out.writeln('Include ${_configWord(_path(include, windows: windows))}');
+    }
+    out.writeln();
+  }
+  // Fallback defaults after the user's ~/.ssh/config (OpenSSH uses the first
+  // value seen): keep jump hops alive and multiplex them on POSIX so a drop
+  // on an inner hop (e.g. a container behind a bastion) reconnects without
+  // re-authenticating the jump host. The outermost target overrides
+  // ControlMaster=no on its CLI so it never attaches to a stale master.
+  out.writeln('Host *');
+  out.writeln('  StrictHostKeyChecking accept-new');
+  out.writeln('  ServerAliveInterval 30');
+  out.writeln('  ServerAliveCountMax 6');
+  out.writeln('  TCPKeepAlive no');
+  if (!windows && controlPath != null && controlPath.isNotEmpty) {
+    out.writeln('  ControlMaster auto');
+    out.writeln(
+      '  ControlPath ${_configWord(_path(controlPath, windows: windows))}',
+    );
+    out.writeln('  ControlPersist 30m');
   }
   return '$out';
 }

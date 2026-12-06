@@ -259,18 +259,33 @@ void AppendExit(const std::wstring& logs, const char* how) {
   if (logs.empty()) {
     return;
   }
-  FILE* out = nullptr;
-  // Binary: a line ends in \n alone, as Flutter's do.
-  if (_wfopen_s(&out, (logs + L"\\events.log").c_str(), L"ab") != 0 ||
-      out == nullptr) {
-    return;
-  }
   SYSTEMTIME now = {};
   ::GetLocalTime(&now);
-  std::fprintf(out, "%04u-%02u-%02uT%02u:%02u:%02u.%03u [exit] %s\n",
-               now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
-               now.wSecond, now.wMilliseconds, how);
-  std::fclose(out);
+  char line[1024];
+  const int length = std::snprintf(
+      line, sizeof(line), "%04u-%02u-%02uT%02u:%02u:%02u.%03u [exit] %s\n",
+      now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+      now.wMilliseconds, how);
+  if (length <= 0 || static_cast<size_t>(length) >= sizeof(line)) {
+    return;
+  }
+
+  // Match Dart's sharing and append mode. The synchronous write's special
+  // offset targets EOF in the OS, without a seek or a CRT stream buffer.
+  const HANDLE file = ::CreateFileW(
+      (logs + L"\\events.log").c_str(), GENERIC_WRITE,
+      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+      FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  OVERLAPPED offset = {};
+  offset.Offset = offset.OffsetHigh = MAXDWORD;
+  DWORD written = 0;
+  if (::WriteFile(file, line, static_cast<DWORD>(length), &written, &offset)) {
+    ::FlushFileBuffers(file);
+  }
+  ::CloseHandle(file);
 }
 
 void Write(const std::wstring& folder, HANDLE process, DWORD process_id,

@@ -12,8 +12,10 @@ import 'package:baocode/chat/chat_screen.dart';
 import 'package:baocode/chat/chat_session.dart';
 import 'package:baocode/ide/ide_chat_title.dart';
 import 'package:baocode/ide/ide_chat_history.dart';
+import 'package:baocode/ide/ide_editor.dart';
 import 'package:baocode/ide/ide_workbench.dart';
 import 'package:baocode/main.dart';
+import 'package:baocode/window/code_args.dart';
 import 'package:baocode/workspace/workspace.dart';
 import 'package:path/path.dart' as p;
 
@@ -200,6 +202,69 @@ void main() {
       isNot(contains(folder.path)),
     );
   });
+
+  for (final mode in ['file', 'goto', 'protocol', 'missing']) {
+    testWidgets('cold $mode opens a loose file in the editor', (tester) async {
+      final folder = Directory.systemTemp.createTempSync('nexus-cold-open');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      final file = File(p.join(folder.path, 'test # note.txt'));
+      if (mode != 'missing') {
+        file.writeAsStringSync('first\nsecond\nthird line\n');
+      }
+      final request = switch (mode) {
+        'file' => [file.path],
+        'protocol' => [
+          CodeArgs.importRequestMarker,
+          'nexus://file${file.uri.path}:3:3',
+        ],
+        _ => [CodeArgs.requestMarker, folder.path, '-g', '${file.path}:3:3'],
+      };
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(_open, (call) async {
+        if (call.method != 'takePending') return null;
+        return request;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(_open, null));
+      final workspace = await _pumpApp(tester);
+      final ide = find.byType(IdeWorkbench);
+      final editor = find.byType(IdeEditor);
+      final atLocation = mode == 'goto' || mode == 'protocol';
+      for (var i = 0; i < 50; i++) {
+        final active = tester
+            .widgetList<IdeWorkbench>(ide)
+            .firstOrNull
+            ?.workspace
+            .active;
+        if (active?.path == file.path &&
+            (!atLocation ||
+                (editor.evaluate().length == 1 &&
+                    tester.state<IdeEditorState>(editor).selection.baseOffset ==
+                        15))) {
+          break;
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(workspace.layout, WorkspaceLayout.ide);
+      expect(workspace.ideFolder, isNull);
+      final active = tester.widget<IdeWorkbench>(ide).workspace.active!;
+      expect(active.path, file.path);
+      if (mode == 'missing') {
+        expect(active.openError, isNotNull);
+      } else {
+        expect(active.openError, isNull);
+        expect(_ide(tester).openEditor?.path, file.path);
+      }
+      if (atLocation) {
+        expect(
+          tester.state<IdeEditorState>(editor).selection,
+          const TextSelection.collapsed(offset: 15),
+        );
+      }
+    });
+  }
 
   testWidgets('the chat tabs scroll sideways under a thin bar of their own', (
     tester,

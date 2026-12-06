@@ -42,6 +42,26 @@ void main() {
       expect(import.key, isEmpty);
     });
 
+    test('imports Gemini settings with the Nexus scheme', () {
+      final imported = UpstreamImport.parse(
+        _link({
+          'protocol': 'gemini',
+          'url': 'https://relay.example/v1beta/models',
+          'key': 'fixture-key',
+        }),
+      )!;
+      expect(imported.protocol, ProviderProtocol.gemini);
+      expect(imported.baseUrl, 'https://relay.example/v1beta/models');
+      expect(imported.key, 'fixture-key');
+      const existing = ModelProvider(
+        id: 'gemini',
+        name: 'Gemini',
+        protocol: ProviderProtocol.gemini,
+        baseUrl: 'https://relay.example/v1beta',
+      );
+      expect(imported.existingIn([existing]), same(existing));
+    });
+
     test('refuses what it cannot add', () {
       // No base URL, or not http(s).
       expect(UpstreamImport.parse(_link({'name': 'x'})), isNull);
@@ -141,6 +161,18 @@ void main() {
     )!;
     expect(chat.existingIn(const [anthropic, openai])?.id, 'b');
     expect(chat.existingIn(const [anthropic]), isNull);
+
+    const gemini = ModelProvider(
+      id: 'g',
+      name: 'G',
+      protocol: ProviderProtocol.gemini,
+      baseUrl: 'https://g.example.com',
+    );
+    final geminiImport = UpstreamImport.parse(
+      _link({'url': 'https://g.example.com/v1beta', 'protocol': 'gemini'}),
+    )!;
+    expect(geminiImport.protocol, ProviderProtocol.gemini);
+    expect(geminiImport.existingIn(const [anthropic, gemini])?.id, 'g');
   });
 
   group('FeaturedUpstream', () {

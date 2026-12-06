@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../l10n/l10n.dart';
@@ -24,25 +26,48 @@ class NoticeRow extends StatelessWidget {
       case NoticeKind.compaction:
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Expanded(child: Divider(color: AppColors.partBorder)),
-              const SizedBox(width: 10),
-              Icon(
-                Icons.compress_rounded,
-                size: 13,
-                color: AppColors.textFaint,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  text,
-                  style: TextStyle(color: AppColors.textFaint, fontSize: 12),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(child: Divider(color: AppColors.partBorder)),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final label = Text(
+                text,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.textFaint, fontSize: 12),
+              );
+              const dividerGap = 10.0;
+              const iconSize = 13.0;
+              const labelGap = 6.0;
+              const fixedWidth = dividerGap * 2 + iconSize + labelGap;
+              final width = constraints.maxWidth;
+              if (!constraints.hasBoundedWidth || width <= fixedWidth) {
+                return label;
+              }
+              // Only the dividers share the leftover width. The label takes
+              // its natural width up to a limit so longer labels can wrap.
+              final minDivider = width >= 160 ? 24.0 : 8.0;
+              return Row(
+                children: [
+                  Expanded(child: Divider(color: AppColors.partBorder)),
+                  const SizedBox(width: dividerGap),
+                  Icon(
+                    Icons.compress_rounded,
+                    size: iconSize,
+                    color: AppColors.textFaint,
+                  ),
+                  const SizedBox(width: labelGap),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: math.max(
+                        0.0,
+                        width - fixedWidth - minDivider * 2,
+                      ),
+                    ),
+                    child: label,
+                  ),
+                  const SizedBox(width: dividerGap),
+                  Expanded(child: Divider(color: AppColors.partBorder)),
+                ],
+              );
+            },
           ),
         );
       case NoticeKind.command:

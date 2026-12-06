@@ -163,6 +163,31 @@ void main() {
     await node.close();
   });
 
+  test('port mapping off still allows a direct loopback connection', () async {
+    final desktopNode = await IrohLinkNode.bind(
+      identity: LinkIdentity.generate(),
+      relays: const [],
+      portmap: false,
+      accept: true,
+    );
+    addTearDown(desktopNode.close);
+    final phoneNode = await IrohLinkNode.bind(
+      identity: LinkIdentity.generate(),
+      relays: const [],
+      portmap: false,
+    );
+    addTearDown(phoneNode.close);
+    final incoming = desktopNode.incoming.first;
+    final address = LinkAddress(
+      desktopNode.id,
+      addrs: loopback(await desktopNode.info()),
+    );
+    final connection = await phoneNode.connect(address);
+    addTearDown(connection.close);
+    expect((await connection.path()).kind, LinkPathKind.lan);
+    expect((await incoming).remote, phoneNode.id);
+  });
+
   test('on the loopback: a direct path, a big file beside events', () async {
     final desktopId = LinkIdentity.generate();
     final desktopNode = await IrohLinkNode.bind(

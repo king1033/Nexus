@@ -6,28 +6,31 @@ import '../../diagnostics/diagnostics_upload.dart';
 import '../../ide/ide_button.dart';
 import '../../ide/ide_menu.dart';
 import '../../l10n/l10n.dart';
+import '../../link/phone_downloads.dart' show baocodeSite;
 import '../../theme/codicons.dart';
 import '../../update/update_controller.dart';
 import '../../update/update_service.dart';
 import '../../update/update_settings.dart';
 import '../../update/version.dart';
+import '../../workspace/editor_launcher.dart' show openExternal;
 import '../user_settings.dart';
 import 'data_dir_page.dart';
 import 'diagnostics_dialog.dart';
 import 'settings_dropdown.dart';
 import 'settings_widgets.dart';
 
-/// Settings → Updates: the version running, when it last looked for
-/// another, what it found (Restart to Update), `update.mode`, uploading
-/// the diagnostic logs, and the new version's notes (this one's, where it
-/// is the newest).
+/// Settings → Updates: the installed version and manual upgrade instructions,
+/// or the automatic updater's status, controls and release notes.
 class UpdatesSettingsPage extends StatefulWidget {
   const UpdatesSettingsPage({
     super.key,
     this.updates,
     this.settings,
     this.diagnostics,
+    this.openLink = openExternal,
   });
+
+  final Future<bool> Function(String) openLink;
 
   /// None where the build does not update itself (a debug build).
   final UpdateController? updates;
@@ -119,44 +122,83 @@ class _UpdatesSettingsPageState extends State<UpdatesSettingsPage> {
               label: l10n.updateCurrentVersion,
               description: [
                 (service?.current ?? currentAppVersion).marketing,
-                switch (service?.lastChecked) {
-                  final time? => l10n.updateLastChecked(_format(context, time)),
-                  null when service != null => l10n.updateNeverChecked,
-                  null => l10n.updateUnsupported,
-                },
+                if (service != null)
+                  switch (service.lastChecked) {
+                    final time? => l10n.updateLastChecked(
+                      _format(context, time),
+                    ),
+                    null => l10n.updateNeverChecked,
+                  },
               ].join(' · '),
-              trailing: IdeButton(
-                label: l10n.updateCheckNow,
-                icon: Codicons.refresh,
-                secondary: true,
-                onPressed: service == null || busy || mode == UpdateMode.none
-                    ? null
-                    : () => unawaited(_check()),
-              ),
+              trailing: service == null
+                  ? null
+                  : IdeButton(
+                      label: l10n.updateCheckNow,
+                      icon: Codicons.refresh,
+                      secondary: true,
+                      onPressed: busy || mode == UpdateMode.none
+                          ? null
+                          : () => unawaited(_check()),
+                    ),
             ),
             ?(service == null ? null : _status(context, service)),
           ],
         ),
-        SettingsCard(
-          children: [
-            SettingsRow(
-              label: l10n.updateMode,
-              description: l10n.updateModeDescription,
-              trailing: SettingsDropdown(
-                current: modeName,
-                semanticLabel: l10n.updateModeLabel(modeName),
-                entries: () => [
-                  for (final choice in UpdateMode.values)
-                    IdeMenuAction(
-                      UpdatesSettingsPage.modeName(context, choice),
-                      checked: choice == mode,
-                      onSelected: () => _write(choice),
+        if (service == null)
+          SettingsGroup(
+            title: l10n.updateManualInstallTitle,
+            description: l10n.updateManualInstallDescription,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    IdeButton(
+                      label: l10n.updateOpenNexusReleases,
+                      icon: Codicons.linkExternal,
+                      onPressed: () => unawaited(
+                        widget.openLink(
+                          'https://github.com/king1033/Nexus/releases',
+                        ),
+                      ),
                     ),
-                ],
+                    IdeButton(
+                      label: l10n.baocodeWebsiteLink,
+                      icon: Codicons.linkExternal,
+                      secondary: true,
+                      onPressed: () => unawaited(widget.openLink(baocodeSite)),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        if (service != null)
+          SettingsCard(
+            children: [
+              SettingsRow(
+                label: l10n.updateMode,
+                description: l10n.updateModeDescription,
+                trailing: SettingsDropdown(
+                  current: modeName,
+                  semanticLabel: l10n.updateModeLabel(modeName),
+                  entries: () => [
+                    for (final choice in UpdateMode.values)
+                      IdeMenuAction(
+                        UpdatesSettingsPage.modeName(context, choice),
+                        checked: choice == mode,
+                        onSelected: () => _write(choice),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         if (widget.diagnostics case final diagnostics?)
           SettingsCard(
             children: [

@@ -2,6 +2,13 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:bao_agent/encoding.dart';
+
+import '../acp/agy_authorization.dart';
+import '../acp/agy_launch.dart';
+import '../acp/agy_model_probe.dart';
+import '../acp/agy_quota.dart';
+import '../acp/agy_runtime.dart' show AgyModel;
 import '../claude/claude_history_page.dart';
 import '../claude/claude_release.dart';
 import '../claude/claude_sessions.dart';
@@ -205,6 +212,13 @@ extension on RpcPeer {
 class RemoteClient {
   RemoteClient(this.peer) {
     final handlers = peer.notificationHandlers;
+    handlers[RemoteProtocol.agyAuthorization] = (params) {
+      if (params case {'attempt': final int id, 'url': final String url}) {
+        if (AgyAuthorization.parse(url) case final challenge?) {
+          _agyAuthorizations.remove(id)?.call(challenge);
+        }
+      }
+    };
     handlers[RemoteProtocol.streamData] = (params) {
       final args = _map(params);
       _streamOf(args['stream'] as int).add(_StreamEvent.data(args['data']));
@@ -463,6 +477,67 @@ class RemoteClient {
     'expectedText': ?expectedText,
   });
 
+  Future<DecodedFileText> readEncoded(
+    String root,
+    String path, {
+    bool force = false,
+    String? encoding,
+    String defaultEncoding = TextEncodings.utf8Id,
+    bool autoGuess = true,
+    bool remember = true,
+  }) async {
+    final raw = await _encodedFileRequest(RemoteProtocol.fsReadEncoded, {
+      'root': root,
+      'path': path,
+      'force': force,
+      'encoding': ?encoding,
+      'defaultEncoding': defaultEncoding,
+      'autoGuess': autoGuess,
+      if (!remember) 'remember': false,
+    });
+    final map = _map(raw);
+    return DecodedFileText(
+      map['text'] as String,
+      encoding: map['encoding'] as String,
+      guessed: map['guessed'] == true,
+    );
+  }
+
+  Future<void> writeEncoded(
+    String root,
+    String path,
+    String text, {
+    String? expectedText,
+    String? encoding,
+  }) async {
+    await _encodedFileRequest(RemoteProtocol.fsWriteEncoded, {
+      'root': root,
+      'path': path,
+      'text': text,
+      'expectedText': ?expectedText,
+      'encoding': ?encoding,
+    });
+  }
+
+  Future<Object?> _encodedFileRequest(
+    String method,
+    Map<String, Object?> args,
+  ) async {
+    try {
+      return await peer.request(method, args);
+    } on RemoteException catch (error) {
+      // Older servers cannot report the on-disk encoding or promise to write
+      // the requested encoding and line endings. Never silently downgrade.
+      if (error.code == RpcError.methodNotFound) {
+        throw const RemoteException(
+          'Update the remote server to open or save with encoding support',
+          code: RpcError.methodNotFound,
+        );
+      }
+      rethrow;
+    }
+  }
+
   Future<void> create(String root, String path, {bool directory = false}) =>
       _call(RemoteProtocol.fsCreate, {
         'root': root,
@@ -715,6 +790,118 @@ class RemoteClient {
   /// [environment] over its own. [core] `builtin` runs BaoCode's own core
   /// there instead (a server of before runs the CLI). Throws
   /// ClaudeUnavailable when the CLI is to run and is not installed there.
+  /// Only discovers a binary on this host; does not run or install it.
+  Future<String?> locateAgy() => _call(RemoteProtocol.agyLocate);
+
+  /// Probes the selected server's account. Gives up the remote child when
+  /// [cancel] completes; neither reads nor updates a local model catalog.
+  Future<List<AgyModel>> listAgyModels({Future<void>? cancel}) async => [
+    for (final model in await _call<List>(
+      RemoteProtocol.agyModels,
+      null,
+      cancel,
+    ))
+      AgyModel(
+        model['id'] as String,
+        model['label'] as String,
+        efforts: (model['efforts'] as List).cast<String>(),
+      ),
+  ];
+
+  /// Reads the selected server's current Antigravity quota on demand.
+  Future<AgyQuota> getAgyQuota({Future<void>? cancel}) async =>
+      AgyQuota.fromJson(
+        await _call<Map<String, Object?>>(
+          RemoteProtocol.agyQuota,
+          null,
+          cancel,
+        ),
+      );
+
+  int _nextAgySignIn = 0;
+
+  /// Runs an explicit connectivity test on this connection's host.
+  Future<AgyProbeAnswer> testAgyModel({
+    required String model,
+    required String system,
+    required String prompt,
+    Future<void>? cancel,
+  }) async {
+    try {
+      return AgyProbeAnswer.fromJson(
+        await _call<Map<String, Object?>>(RemoteProtocol.agyTestModel, {
+          'model': model,
+          'system': system,
+          'prompt': prompt,
+        }, cancel),
+      );
+    } on RemoteException catch (error) {
+      if (error.code == RpcError.methodNotFound) {
+        throw const RemoteException(
+          'Update the remote server to test Antigravity models',
+          code: RpcError.methodNotFound,
+        );
+      }
+      rethrow;
+    }
+  }
+
+  final _agyAuthorizations = <int, void Function(AgyAuthorization)>{};
+
+  /// Starts sign-in on this connection. The response callback can only
+  /// submit authorization for this attempt.
+  Future<void> signInAgy({
+    Future<void>? cancel,
+    void Function(
+      AgyAuthorization,
+      Future<void> Function(String, String?) submit,
+    )?
+    onAuthorization,
+  }) async {
+    final id = ++_nextAgySignIn;
+    if (onAuthorization != null) {
+      _agyAuthorizations[id] = (challenge) => onAuthorization(
+        challenge,
+        (code, state) => _call<void>(RemoteProtocol.agySignInRespond, {
+          'attempt': id,
+          'code': code,
+          'state': ?state,
+        }, cancel),
+      );
+    }
+    try {
+      await _call<void>(RemoteProtocol.agySignIn, {'attempt': id}, cancel);
+    } finally {
+      _agyAuthorizations.remove(id);
+    }
+  }
+
+  Future<RemoteAgySession> startAgy(AgyLaunch launch) async {
+    final id = await _call<int>(RemoteProtocol.agyStart, {
+      'cwd': launch.cwd,
+      'resume': ?launch.resume,
+      'model': ?launch.model,
+      'effort': ?launch.effort,
+      'permissionMode': ?launch.permissionMode,
+      'persist': launch.persist,
+      'directories': launch.directories,
+      'folderInstructions': launch.folderInstructions,
+      'autocompact': ?launch.autocompact,
+      'instructions': ?launch.instructions,
+      'appendedSystemPrompt': launch.appendedSystemPrompt,
+      'sdkServers': launch.sdkServers,
+    });
+    if (peer.isClosed) throw const RpcClosed();
+    final output = StreamController<Object?>(
+      onCancel: () {
+        _streams.remove(id);
+        peer.notify(RemoteProtocol.streamCancel, {'stream': id});
+      },
+    );
+    _streamOf(id).attach(output, () => _streams.remove(id));
+    return RemoteAgySession._(this, id, output.stream.cast());
+  }
+
   Future<RemoteProcess> startClaude({
     required String cwd,
     required List<String> arguments,
@@ -738,6 +925,9 @@ class RemoteClient {
   /// Where Claude Code is there; throws ClaudeUnavailable for nowhere.
   Future<String> locateClaude() => _call(RemoteProtocol.claudeLocate);
 
+  /// Rechecks the host's login environment and returns its CLI executable.
+  Future<String> refreshClaude() => _call(RemoteProtocol.claudeRefresh);
+
   /// Projects local user skills into a temporary `--add-dir` root on the
   /// host (see [RemoteProtocol.claudeStageSkills]). Without [skills], asks
   /// whether the server already holds an up-to-date directory for [hash].
@@ -748,7 +938,8 @@ class RemoteClient {
     final result = _map(
       await peer.request(RemoteProtocol.claudeStageSkills, {
         'hash': hash,
-        if (skills != null) 'skills': [for (final skill in skills) skill.toJson()],
+        if (skills != null)
+          'skills': [for (final skill in skills) skill.toJson()],
       }),
     );
     return (
@@ -823,12 +1014,16 @@ class RemoteClient {
     required int turns,
     String? before,
     int? bytes,
+    int? maxSingleTurnBytes,
+    bool swarm = false,
   }) async {
     final read = await _call<Object?>(RemoteProtocol.claudeRead, {
       'path': path,
       'turns': turns,
       'before': ?before,
       'bytes': ?bytes,
+      'maxSingleTurnBytes': ?maxSingleTurnBytes,
+      if (swarm) 'swarm': true,
     });
     if (read is List) {
       // Asked for the turns before some: it sent them all already.
@@ -836,6 +1031,34 @@ class RemoteClient {
       return ClaudeHistoryPage.whole([for (final entry in read) _map(entry)]);
     }
     return ClaudeHistoryPage.fromJson(_map(read));
+  }
+
+  Future<List<IndexedTurnHit>> claudeSearchEarlier(
+    String path,
+    RegExp pattern, {
+    required String before,
+  }) async {
+    try {
+      return [
+        for (final entry in await _call<List>(
+          RemoteProtocol.claudeSearchEarlier,
+          {
+            'path': path,
+            'pattern': pattern.pattern,
+            'caseSensitive': pattern.isCaseSensitive,
+            'before': before,
+          },
+        ))
+          if (_map(entry) case {
+            'promptUuid': final String id,
+            'occurrences': final int occurrences,
+          })
+            IndexedTurnHit(promptUuid: id, occurrences: occurrences),
+      ];
+    } on RemoteException catch (error) {
+      if (error.code == RpcError.methodNotFound) return const [];
+      rethrow;
+    }
   }
 
   /// What the session [id] kept of its goal (see [ClaudeSessions.goal]).
@@ -855,13 +1078,18 @@ class RemoteClient {
     String id,
     String into, {
     String? before,
+    String? after,
     String? title,
-  }) => _call(RemoteProtocol.claudeFork, {
-    'id': id,
-    'into': into,
-    'before': ?before,
-    'title': ?title,
-  });
+  }) => _call(
+    after == null ? RemoteProtocol.claudeFork : RemoteProtocol.claudeForkAfter,
+    {
+      'id': id,
+      'into': into,
+      'before': ?before,
+      'after': ?after,
+      'title': ?title,
+    },
+  );
 
   Future<String?> claudeUsageOffBy() => _call(RemoteProtocol.claudeUsageOffBy);
 
@@ -1121,5 +1349,24 @@ class _ClientStream {
     } else {
       controller.add(event.data);
     }
+  }
+}
+
+/// An ACP conversation on the connected host. Messages are stream-json,
+/// not shell commands or a second executable running on the desktop.
+class RemoteAgySession {
+  RemoteAgySession._(this._client, this._id, this.messages);
+
+  final RemoteClient _client;
+  final int _id;
+  final Stream<Map<String, Object?>> messages;
+
+  void write(Map<String, Object?> message) => _client.peer.notify(
+    RemoteProtocol.agyWrite,
+    {'stream': _id, 'message': message},
+  );
+
+  Future<void> stop() async {
+    await _client._call<Object?>(RemoteProtocol.agyStop, {'stream': _id});
   }
 }

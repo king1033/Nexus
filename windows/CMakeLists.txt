@@ -1,5 +1,5 @@
 # Project-level configuration.
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.15)
 project(nexus LANGUAGES CXX)
 
 # The name of the executable created for the application. Change this to change
@@ -8,7 +8,7 @@ set(BINARY_NAME "nexus")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
-cmake_policy(VERSION 3.14...3.25)
+cmake_policy(VERSION 3.15...3.25)
 
 # Define build configuration option.
 get_property(IS_MULTICONFIG GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
@@ -60,6 +60,19 @@ add_subdirectory("runner")
 # The browsers' native messaging host; see BrowserBridge/CMakeLists.txt.
 add_subdirectory("BrowserBridge")
 
+# The local SSH OTP pipe relay has no Flutter dependency.
+add_executable(nexus-ssh-pipe "ssh_pipe.cpp")
+apply_standard_settings(nexus-ssh-pipe)
+target_compile_definitions(nexus-ssh-pipe PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX
+  _WIN32_WINNT=0x0600)
+target_link_libraries(nexus-ssh-pipe PRIVATE advapi32)
+
+# Standalone Windows display capture and encoding for the read-only preview.
+add_subdirectory("screen_preview")
+
+# Build the local administrator tool for driver preflight.
+add_subdirectory("virtual_display")
+
 # Windows Error Reporting's module for the app's fast fails; see
 # wer/CMakeLists.txt.
 add_subdirectory("wer")
@@ -86,6 +99,14 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
+
+# Keep the SSH OTP relay beside the app in the runtime bundle.
+install(TARGETS nexus-ssh-pipe RUNTIME
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
+
+# The read-only preview helper is resolved relative to the running app.
+install(TARGETS nexus-screen-preview RUNTIME
+  DESTINATION "${CMAKE_INSTALL_PREFIX}" COMPONENT Runtime)
 
 # The browsers' native messaging host and its manifest, beside the app.
 install(TARGETS nexus-browser-host RUNTIME

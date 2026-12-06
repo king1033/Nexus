@@ -129,24 +129,59 @@ class SessionStore {
   /// Adds [entry] at the end of the branch: its place in it, the session
   /// and the time filled in. Returns it as written.
   Map<String, Object?> append(Map<String, Object?> entry) {
-    final full = <String, Object?>{
-      'parentUuid': entry.containsKey('parentUuid')
-          ? entry['parentUuid']
-          : leaf,
-      'isSidechain': false,
-      'userType': 'external',
-      'cwd': cwd,
-      'sessionId': sessionId,
-      'version': agentVersion,
-      'gitBranch': ?gitBranch,
-      ...entry,
-      'uuid': entry['uuid'] ?? newUuid(),
-      'timestamp': entry['timestamp'] ?? _now(),
-    };
-    _byUuid[full['uuid'] as String] = full;
-    chain.add(full);
+    final full = _branchEntry(entry, leaf);
+    _remember(full);
     _write(full);
     return full;
+  }
+
+  /// Appends a compaction with its replacement context in one write.
+  String appendCompaction(Map<String, Object?> metadata, String summary) {
+    if (summary.trim().isEmpty) throw ArgumentError('Empty compaction summary');
+    final boundary = _branchEntry({
+      'type': 'system',
+      'subtype': 'compact_boundary',
+      'content': 'Conversation compacted',
+      'isMeta': false,
+      'level': 'info',
+      'parentUuid': null,
+      'logicalParentUuid': leaf,
+      'compactMetadata': metadata,
+    }, leaf);
+    final uuid = boundary['uuid'] as String;
+    final replacement = _branchEntry({
+      'type': 'user',
+      'message': {'role': 'user', 'content': summary},
+      'isCompactSummary': true,
+      'isVisibleInTranscriptOnly': true,
+    }, uuid);
+    _writeLines('${jsonEncode(boundary)}\n${jsonEncode(replacement)}\n');
+    _remember(boundary);
+    _remember(replacement);
+    return uuid;
+  }
+
+  Map<String, Object?> _branchEntry(
+    Map<String, Object?> entry,
+    String? parent,
+  ) => <String, Object?>{
+    'parentUuid': entry.containsKey('parentUuid')
+        ? entry['parentUuid']
+        : parent,
+    'isSidechain': false,
+    'userType': 'external',
+    'cwd': cwd,
+    'sessionId': sessionId,
+    'version': agentVersion,
+    'gitBranch': ?gitBranch,
+    ...entry,
+    'uuid': entry['uuid'] ?? newUuid(),
+    'timestamp': entry['timestamp'] ?? _now(),
+  };
+
+  void _remember(Map<String, Object?> entry) {
+    _byUuid[entry['uuid'] as String] = entry;
+    chain.add(entry);
   }
 
   /// Keeps [entry] beside the conversation: a title, a snapshot of files.
@@ -157,15 +192,15 @@ class SessionStore {
   }
 
   void _write(Map<String, Object?> entry) {
+    if (file != null) _writeLines('${jsonEncode(entry)}\n');
+  }
+
+  void _writeLines(String lines) {
     final path = file;
     if (path == null) return;
     final out = File(path);
     out.parent.createSync(recursive: true);
-    out.writeAsStringSync(
-      '${jsonEncode(entry)}\n',
-      mode: FileMode.append,
-      flush: true,
-    );
+    out.writeAsStringSync(lines, mode: FileMode.append, flush: true);
   }
 
   static String _now() => DateTime.now().toUtc().toIso8601String();

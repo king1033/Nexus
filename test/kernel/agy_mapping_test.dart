@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:bao_remote/acp.dart' show handoffTranscript;
 import 'package:baocode/kernel/antigravity/acp_to_claude.dart';
 import 'package:baocode/kernel/antigravity/agy_runtime.dart';
 import 'package:baocode/kernel/antigravity/handoff.dart';
@@ -8,6 +11,26 @@ AcpToolCall call(Map<String, Object?> update) =>
 
 void main() {
   group('tools as Claude Code\'s', () {
+    test('normalizes ACP drive prefixes without changing POSIX paths', () {
+      final read = call({
+        'kind': 'read',
+        'locations': [
+          {'path': r'/E:\Work\notes.txt'},
+        ],
+      });
+      expect(claudeToolUse(read).input['file_path'], r'E:\Work\notes.txt');
+
+      final edit = call({
+        'kind': 'edit',
+        'content': [
+          {'type': 'diff', 'path': '/E:/Work/notes.txt', 'newText': 'hi'},
+        ],
+      });
+      expect(claudeToolUse(edit).input['file_path'], 'E:/Work/notes.txt');
+      expect(normalizeAcpPath('/mnt/e/notes.txt'), '/mnt/e/notes.txt');
+      expect(normalizeAcpPath('/a:relative'), '/a:relative');
+    });
+
     test('an edit: the lines it changed, numbered as in the file', () {
       final edit = call({
         'kind': 'edit',
@@ -202,6 +225,57 @@ void main() {
       expect(told, contains('"name":"Read"'));
       expect(told, contains('read it'));
       expect(handoffReminder(chain, syncedUuid: '5'), isNull);
+    });
+
+    test('detailed transcript starts at the latest active compaction', () {
+      final chain = [
+        user('1', 'pre-compaction'),
+        {'type': 'system', 'subtype': 'compact_boundary', 'uuid': '2'},
+        {...user('3', 'kept summary'), 'isCompactSummary': true},
+        {...user('4', 'worker-only'), 'isSidechain': true},
+        user('5', 'current'),
+      ];
+      final rows = handoffTranscript(
+        chain,
+        syncedUuid: '1',
+      ).map(jsonDecode).toList();
+      expect(rows.map((row) => row['role']), ['summary', 'user']);
+      expect(jsonEncode(rows), contains('kept summary'));
+      expect(jsonEncode(rows), isNot(contains('pre-compaction')));
+      expect(jsonEncode(rows), isNot(contains('worker-only')));
+      expect(handoffTranscript(chain, syncedUuid: '5'), isEmpty);
+    });
+
+    test('tiny or zero budgets never emit oversized message rows', () {
+      final chain = [user('1', 'very large ${'文' * 900}')];
+      for (final budget in [0, 12, 48]) {
+        final told = handoffReminder(chain, budget: budget)!;
+        final bytes = told
+            .split('\n')
+            .where((line) => line.startsWith('{'))
+            .fold(0, (sum, row) => sum + utf8.encode(row).length + 1);
+        expect(bytes, lessThanOrEqualTo(budget));
+      }
+    });
+
+    test('oversized final reply keeps its conclusion within UTF-8 budget', () {
+      const budget = 320;
+      final chain = [
+        user('1', 'Initial constraints'),
+        user('2', 'Middle request'),
+        answer('3', [
+          {'type': 'text', 'text': '${'文🙂\\"' * 3000}Final conclusion'},
+        ]),
+      ];
+      final told = handoffReminder(chain, budget: budget)!;
+      final payload = told
+          .split('\n')
+          .where((line) => line.startsWith('{'))
+          .join('\n');
+      expect(utf8.encode(payload).length + 1, lessThanOrEqualTo(budget));
+      expect(payload, contains('Initial constraints'));
+      expect(payload, contains('Final conclusion'));
+      expect(payload, isNot(contains('�')));
     });
 
     test('past its budget: the first and the last kept', () {

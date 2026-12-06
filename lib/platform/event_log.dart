@@ -1,10 +1,13 @@
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
 import '../update/version.dart';
+
+part 'event_log_windows.dart';
 
 /// What the app went through, one line each, in `logs/events.log`
 /// (`DataDirectory.logsDir`), beside [ErrorLog]'s errors.log: its windows
@@ -24,6 +27,10 @@ import '../update/version.dart';
 ///
 /// Past [maxBytes], the file becomes `events.1.log` and a new one starts,
 /// so the latest events are always kept.
+///
+/// The append handle stays open between events so opening the file and
+/// flushing it to disk do not stall the UI on every write. [flush] makes
+/// pending writes durable at exit.
 class EventLog {
   EventLog(
     this.directory, {
@@ -61,50 +68,108 @@ class EventLog {
 
   bool _started = false;
   int _size = 0;
+  RandomAccessFile? _file;
+  _WindowsEventFile? _windowsFile;
 
   /// Writes [message] under [category] (`window`, `theme`…), timed.
   void record(String category, String message) {
     try {
-      _write('${_clock().toIso8601String()} [$category] $message\n');
+      final line = '${_clock().toIso8601String()} [$category] $message\n';
+      if (!_started) {
+        _start();
+        _started = true;
+      }
+      _append(line);
     } catch (_) {
       // The log is no reason to fail: a disk full, a folder gone.
     }
   }
 
-  void _write(String line) {
-    if (!_started) {
-      _started = true;
-      Directory(directory).createSync(recursive: true);
-      final file = File(path);
-      _size = file.existsSync() ? file.lengthSync() : 0;
-      final before = _runBefore(file);
-      _rollIfFull(0);
-      _append(
-        '--- BaoCode $appVersionString · ${Platform.operatingSystem} '
-        '${Platform.operatingSystemVersion} · pid $pid ---\n',
-      );
-      if (before != null) _append(_unannounced(before));
+  /// Flushes the current file to disk, if it is open.
+  void flush() {
+    try {
+      _windowsFile?.flush();
+      _file?.flushSync();
+    } catch (_) {
+      // The log may no longer be writable.
     }
-    _rollIfFull(line.length);
-    _append(line);
+  }
+
+  /// Flushes and releases the handle. The next event opens it again.
+  void close() {
+    flush();
+    _dropFile();
+  }
+
+  void _dropFile() {
+    final file = _file;
+    final windowsFile = _windowsFile;
+    _file = null;
+    _windowsFile = null;
+    try {
+      windowsFile?.close();
+      file?.closeSync();
+    } catch (_) {
+      // The handle may no longer be valid.
+    }
+  }
+
+  void _start() {
+    Directory(directory).createSync(recursive: true);
+    final file = File(path);
+    _size = file.existsSync() ? file.lengthSync() : 0;
+    final before = _runBefore(file);
+    _append(
+      '--- BaoCode $appVersionString · ${Platform.operatingSystem} '
+      '${Platform.operatingSystemVersion} · pid $pid ---\n'
+      '${before == null ? '' : _unannounced(before)}',
+    );
+  }
+
+  void _append(String text) {
+    final bytes = utf8.encode(text);
+    try {
+      if (Platform.isWindows) {
+        // The runner may have appended since our previous write.
+        _size = (_windowsFile ??= _WindowsEventFile(path)).length;
+        _rollIfFull(bytes.length);
+        (_windowsFile ??= _WindowsEventFile(path)).append(bytes);
+      } else {
+        _rollIfFull(bytes.length);
+        (_file ??= File(
+          path,
+        ).openSync(mode: FileMode.append)).writeFromSync(bytes);
+      }
+    } catch (_) {
+      // Release a broken handle so the next event can reopen the file.
+      _dropFile();
+      rethrow;
+    }
+    _size += bytes.length;
   }
 
   /// The run before's, from the end of [file], if it ended without a word:
   /// its pid (when its first line is in what is read) and its last event's
   /// time.
   ({String? pid, DateTime? last})? _runBefore(File file) {
-    if (_size == 0) return null;
-    final String tail;
-    final handle = file.openSync();
-    try {
-      final from = max(0, _size - _tailBytes);
-      handle.setPositionSync(from);
-      tail = utf8.decode(handle.readSync(_size - from), allowMalformed: true);
-    } finally {
-      handle.closeSync();
+    const splitter = LineSplitter();
+    var lines = splitter.convert(_readTail(file, _size, _tailBytes));
+    var first = lines.lastIndexWhere((line) => line.startsWith('--- '));
+    if (first < 0 && _size < _tailBytes) {
+      // The current run can straddle a rotation, including a native exit
+      // appended just before the rename. Stop at the latest run header.
+      final previous = File(previousPath);
+      if (previous.existsSync()) {
+        lines = [
+          ...splitter.convert(
+            _readTail(previous, previous.lengthSync(), _tailBytes - _size),
+          ),
+          ...lines,
+        ];
+        first = lines.lastIndexWhere((line) => line.startsWith('--- '));
+      }
     }
-    final lines = const LineSplitter().convert(tail);
-    final first = lines.lastIndexWhere((line) => line.startsWith('--- '));
+    if (lines.isEmpty) return null;
     final run = lines.skip(max(0, first));
     if (run.any((line) => line.contains(' [$exitCategory] '))) return null;
     final pid = first < 0
@@ -117,6 +182,18 @@ class EventLog {
       if (last != null) break;
     }
     return (pid: pid, last: last);
+  }
+
+  String _readTail(File file, int size, int limit) {
+    if (size == 0) return '';
+    final handle = file.openSync();
+    try {
+      final length = min(size, limit);
+      handle.setPositionSync(size - length);
+      return utf8.decode(handle.readSync(length), allowMalformed: true);
+    } finally {
+      handle.closeSync();
+    }
   }
 
   String _unannounced(({String? pid, DateTime? last}) run) {
@@ -141,15 +218,9 @@ class EventLog {
 
   void _rollIfFull(int adding) {
     if (_size == 0 || _size + adding <= maxBytes) return;
-    final previous = File(previousPath);
-    if (previous.existsSync()) previous.deleteSync();
+    close();
     File(path).renameSync(previousPath);
     _size = 0;
-  }
-
-  void _append(String text) {
-    File(path).writeAsStringSync(text, mode: FileMode.append, flush: true);
-    _size += text.length;
   }
 }
 

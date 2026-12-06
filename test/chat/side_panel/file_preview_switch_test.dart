@@ -6,6 +6,7 @@ import 'package:baocode/ide/ide_code_diff.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../encoding_shots.dart';
 import '../../ide/workbench/fake_files.dart';
 
 class _Files with ReadWriteOnlyFiles implements IdeFileService {
@@ -43,6 +44,31 @@ List<String> _seen(WidgetTester tester) => [
 ];
 
 void main() {
+  testWidgets('a text preview exposes its detected encoding', (tester) async {
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await loadEncodingShotFonts(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: FilePreview(
+            request: FileOpenRequest('/p/a.txt'),
+            files: _Files(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('UTF-8'), findsOneWidget);
+    await encodingShot(
+      tester,
+      'encoding-preview',
+      region: const Rect.fromLTWH(0, 0, 800, 95),
+    );
+  });
+
   testWidgets('another file\'s changes picked: the one before shows until '
       'they are read and compared, never nothing in between', (tester) async {
     final files = _Files();

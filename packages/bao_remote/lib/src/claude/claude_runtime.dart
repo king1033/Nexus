@@ -64,14 +64,30 @@ class ClaudeRuntime {
   /// The CLI to run: the one the user [named], else the newest of theirs
   /// and the installed one. With none, [onDownload] given,
   /// the current one is installed (its progress told to it); else this
-  /// throws ClaudeNotInstalled.
-  Future<ClaudeCli> locate({ClaudeDownloadProgress? onDownload}) async {
-    final environment = await ClaudeEnvironment.of();
+  /// throws ClaudeNotInstalled. With [refresh], asks the login shell even
+  /// when a build has already been found.
+  Future<ClaudeCli> locate({
+    bool refresh = false,
+    ClaudeDownloadProgress? onDownload,
+  }) async {
+    final cached = refresh
+        ? ClaudeEnvironment.refresh()
+        : ClaudeEnvironment.of();
+    var environment = await cached;
     if (named(environment) case (:final path, :final undo)?) {
       return CliLocator.named(path, environment, undo: undo);
     }
-    final users = CliLocator.installed(environment);
-    final own = _own(environment);
+    var users = CliLocator.installed(environment);
+    var own = _own(environment);
+    if (!refresh && users.isEmpty && own == null) {
+      // A login shell may have gained a CLI on its PATH since the last lookup.
+      environment = await ClaudeEnvironment.refresh(previous: cached);
+      if (named(environment) case (:final path, :final undo)?) {
+        return CliLocator.named(path, environment, undo: undo);
+      }
+      users = CliLocator.installed(environment);
+      own = _own(environment);
+    }
     final options = [...users, ?own];
     if (options.isEmpty) {
       if (onDownload == null) throw CliLocator.notInstalled(environment);

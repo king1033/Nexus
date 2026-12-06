@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../chat/widgets/bao_wordmark.dart';
+import '../../icons/brand_logos.dart' show NexusLogo;
 import '../../ide/ide_button.dart';
 import '../../l10n/l10n.dart';
 import '../../link/link_host.dart';
@@ -11,20 +13,18 @@ import '../../theme/codicons.dart';
 import '../../tips/star_prompt.dart' show StarPrompt;
 import '../../update/version.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
-import '../../workspace/window_header/about_dialog.dart' show aboutIconAsset;
 import 'settings_widgets.dart';
 
 /// Settings → About: what Nexus is, which build this is, and where it
 /// is made in the open: its repository (a star there helps others find
-/// it), its site, its changelog, and where to tell of a problem; and this
-/// computer's device id, for a relay's list of devices admitted.
+/// it), and where to tell of a problem; and this computer's device id,
+/// for a relay's list of devices admitted.
 class AboutSettingsPage extends StatelessWidget {
   const AboutSettingsPage({super.key, this.host});
 
   /// The phones' link, whose key is the device id; none, none shown.
   final LinkHost? host;
 
-  static final website = Uri.parse('https://baocode.dev');
   static final issues = StarPrompt.repository.replace(
     path: '${StarPrompt.repository.path}/issues',
   );
@@ -34,44 +34,24 @@ class AboutSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final zh = Localizations.localeOf(context).languageCode == 'zh';
-    final changelog = website.replace(
-      path: zh ? '/zh/changelog' : '/changelog',
-    );
     final repository = StarPrompt.repository;
     return SettingsPage(
       title: l10n.settingsSectionAbout,
       lead: Padding(
         padding: const EdgeInsets.fromLTRB(8, 18, 8, 0),
         child: Row(
-          // 图标与右侧三行文字整体垂直居中
           children: [
-            // 与标题栏、任务栏同一张应用图标，保留原始配色；
-            // 图片自带约 10% 透明边，放大到 72 才能与右侧文字块相称
-            Image.asset(
-              aboutIconAsset,
-              width: 72,
-              height: 72,
-              filterQuality: FilterQuality.high,
-            ),
+            const NexusLogo(size: 64),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+                  Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        'Nexus',
-                        style: TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
+                      const NexusWordmark(),
                       Text(
                         l10n.aboutVersion(
                           currentAppVersion.marketing,
@@ -90,7 +70,7 @@ class AboutSettingsPage extends StatelessWidget {
                   Text(l10n.aboutTagline, style: SettingsText.lead),
                   const SizedBox(height: 6),
                   Text(
-                    l10n.starPromptDetail,
+                    l10n.aboutUpstreamCredit,
                     style: TextStyle(
                       color: AppColors.textMuted,
                       fontSize: 12,
@@ -118,26 +98,8 @@ class AboutSettingsPage extends StatelessWidget {
               ),
             ),
             SettingsRow(
-              label: l10n.aboutWebsite,
-              description: website.host,
-              trailing: IdeButton(
-                label: l10n.aboutOpen,
-                secondary: true,
-                onPressed: () => _open(website),
-              ),
-            ),
-            SettingsRow(
-              label: l10n.aboutChangelog,
-              description: l10n.aboutChangelogDetail,
-              trailing: IdeButton(
-                label: l10n.aboutOpen,
-                secondary: true,
-                onPressed: () => _open(changelog),
-              ),
-            ),
-            SettingsRow(
               label: l10n.aboutFeedback,
-              description: l10n.aboutFeedbackDetail,
+              description: '${issues.host}${issues.path}',
               trailing: IdeButton(
                 label: l10n.aboutOpen,
                 secondary: true,

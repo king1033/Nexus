@@ -1041,6 +1041,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cmdChangeEol => 'Change End of Line Sequence';
 
   @override
+  String get cmdChangeEncoding => 'Change File Encoding';
+
+  @override
   String get cmdFind => 'Find';
 
   @override
@@ -1970,6 +1973,33 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sidebarExpandAll => 'Expand All';
 
   @override
+  String get sidebarAttentionTitle => 'Recent attention';
+
+  @override
+  String get sidebarAttentionNeedsYou => 'Needs attention';
+
+  @override
+  String get sidebarAttentionRecentCompleted => 'Recently completed';
+
+  @override
+  String get sidebarAttentionMarkAllRead => 'Mark all read';
+
+  @override
+  String get sidebarAttentionEmpty => 'No conversations need attention';
+
+  @override
+  String get sidebarAttentionApproval => 'Needs approval';
+
+  @override
+  String get sidebarAttentionQuestion => 'Needs answer';
+
+  @override
+  String get sidebarAttentionPlan => 'Plan ready';
+
+  @override
+  String get sidebarAttentionNewReply => 'New reply';
+
+  @override
   String get sidebarNoMatchingAgents => 'No matching agents';
 
   @override
@@ -2083,15 +2113,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'This conversation can\'t be forked: it needs a message first, and its agent has to support forking.';
 
   @override
-  String get sidebarFoldAsides => 'Hide /btw Conversations';
+  String get sidebarFoldAsides => 'Hide Sub-conversations';
 
   @override
   String sidebarUnfoldAsides(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Show its $count /btw conversations',
-      one: 'Show its /btw conversation',
+      other: 'Show its $count sub-conversations',
+      one: 'Show its sub-conversation',
     );
     return '$_temp0';
   }
@@ -2850,6 +2880,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityCompacting => 'Compacting conversation';
 
   @override
+  String noticeKernelSwitched(String from, String to) {
+    return 'Kernel switched: $from → $to';
+  }
+
+  @override
   String get noticeCompacted => 'Conversation compacted';
 
   @override
@@ -3025,6 +3060,37 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get swarmOverview => 'Swarm overview';
+
+  @override
+  String get swarmMembers => 'Members';
+
+  @override
+  String get swarmBoard => 'Board';
+
+  @override
+  String get swarmNoMembers => 'No members yet';
+
+  @override
+  String get swarmNoPosts => 'No posts yet';
+
+  @override
+  String get swarmWorking => 'Working';
+
+  @override
+  String get swarmWaiting => 'Waiting';
+
+  @override
+  String get swarmStopped => 'Stopped';
+
+  @override
+  String get swarmTerminated => 'Terminated';
+
+  @override
+  String get swarmHistoryDetail =>
+      'Load earlier messages to view this worker’s details';
 
   @override
   String stripAgentsRunning(int count) {
@@ -3971,6 +4037,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String openInDefaultAppFailed(String name) {
     return 'Unable to open \'$name\' in its default app.';
+  }
+
+  @override
+  String revealInFileManagerFailed(String name, String manager) {
+    return 'Unable to show \'$name\' in $manager.';
   }
 
   @override
@@ -5435,6 +5506,49 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wbEncoding => 'Encoding';
 
   @override
+  String get wbSelectEncoding => 'Select Encoding';
+
+  @override
+  String get encodingSelectAction => 'Select Action';
+
+  @override
+  String get encodingReopenWith => 'Reopen with Encoding';
+
+  @override
+  String get encodingReopenWithDescription =>
+      'Reopen active file with a specific encoding';
+
+  @override
+  String get encodingSaveWith => 'Save with Encoding';
+
+  @override
+  String get encodingSaveWithDescription =>
+      'Save active file with a specific encoding';
+
+  @override
+  String get encodingSelectToReopen =>
+      'Select file encoding to reopen the file';
+
+  @override
+  String get encodingSelectToSave => 'Select file encoding to save the file';
+
+  @override
+  String get encodingAutoDetect => 'Auto Detect';
+
+  @override
+  String get encodingGuessed => 'Guessed from content';
+
+  @override
+  String get encodingDirtyReopenTitle => 'Reopen with Encoding';
+
+  @override
+  String get encodingDirtyReopenMessage =>
+      'This file has unsaved changes. Reopening with a different encoding will discard those changes.';
+
+  @override
+  String get encodingDiscardAndReopen => 'Discard & Reopen';
+
+  @override
   String get wbEolMixed => 'Mixed';
 
   @override
@@ -6162,6 +6276,25 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get generalSettingsIde => 'Fast IDE';
+
+  @override
+  String get generalSettingsFileEncoding => 'Default File Encoding';
+
+  @override
+  String get generalSettingsFileEncodingDescription =>
+      'Default character set encoding used when reading and writing files (files.encoding).';
+
+  @override
+  String generalSettingsFileEncodingLabel(String encoding) {
+    return 'Default File Encoding: $encoding';
+  }
+
+  @override
+  String get generalSettingsAutoGuessEncoding => 'Auto Guess Encoding';
+
+  @override
+  String get generalSettingsAutoGuessEncodingDescription =>
+      'Automatically guess the character set encoding when opening non-UTF-8 files (GBK, Shift JIS, Big5, etc.).';
 
   @override
   String get explorerExcludeSetting => 'Hidden files and folders';
@@ -7075,6 +7208,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelsProtocolAnthropic => 'Anthropic-compatible';
 
   @override
+  String get modelsProtocolGemini => 'Gemini-compatible';
+
+  @override
   String get modelsConnection => 'Connection';
 
   @override
@@ -7095,7 +7231,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get modelsProtocolDescription =>
-      'OpenAI\'s APIs go through the local proxy, which translates Claude Code\'s requests and the answers.';
+      'OpenAI and Gemini APIs go through the local proxy, which translates Claude Code\'s requests and the answers.';
 
   @override
   String get modelsBaseUrl => 'Base URL';
@@ -7107,6 +7243,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get modelsBaseUrlOpenAIHint =>
       'As the upstream documents it; without a version in its path (…/v1), /v1 is added.';
+
+  @override
+  String get modelsBaseUrlGeminiHint =>
+      'As the upstream documents it (usually ending in /v1beta); a bare host gets /v1beta.';
 
   @override
   String get modelsCustomUrls => 'Custom URLs';
@@ -7581,7 +7721,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get modelsEndpointDescription =>
-      'Which API this model\'s requests go to, at the upstream\'s base URL and with its key: on a relay that serves several, its Claude models at the Anthropic one and its GPT at Responses, say.';
+      'Which API this model\'s requests go to, at the upstream\'s base URL and with its key: on a relay that serves several, its Claude models at the Anthropic one, its GPT at Responses and its Gemini at Gemini-compatible, say.';
 
   @override
   String get modelsModelEndpointUrlDescription =>
@@ -7645,6 +7785,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateCurrentVersion => 'Current Version';
+
+  @override
+  String get updateManualInstallTitle => 'Update Nexus manually';
+
+  @override
+  String get updateManualInstallDescription =>
+      'Sign in to GitHub with an account that has repository access. Download the Windows x64 installer and check its SHA-256 hash and signature status against the release notes. If both match, close Nexus and run the installer over your current installation.';
+
+  @override
+  String get updateOpenNexusReleases => 'View Nexus Releases';
 
   @override
   String updateLastChecked(String time) {
@@ -7871,6 +8021,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSectionAppearance => 'Appearance';
 
   @override
+  String get settingsGeneralKeywords =>
+      'git commit message prompt rules attribution window ide claude';
+
+  @override
   String get settingsAppearanceKeywords => 'theme color colour dark light';
 
   @override
@@ -8070,6 +8224,33 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceSettingsSidebarTimesDescription =>
       'Each agent in the sidebar ends with when it last did something. Off: only its hover tells it.';
+
+  @override
+  String get appearanceSettingsMessageTimes => 'Message Times';
+
+  @override
+  String get appearanceSettingsMessageTimesDescription =>
+      'Show when each message and reply was sent, and date dividers across days. Hover or click a time for the full date and time.';
+
+  @override
+  String chatDateYearMonthDay(int year, String month, int day) {
+    String _temp0 = intl.Intl.selectLogic(month, {
+      '1': 'Jan $day, $year',
+      '2': 'Feb $day, $year',
+      '3': 'Mar $day, $year',
+      '4': 'Apr $day, $year',
+      '5': 'May $day, $year',
+      '6': 'Jun $day, $year',
+      '7': 'Jul $day, $year',
+      '8': 'Aug $day, $year',
+      '9': 'Sep $day, $year',
+      '10': 'Oct $day, $year',
+      '11': 'Nov $day, $year',
+      '12': 'Dec $day, $year',
+      'other': '$year-$month-$day',
+    });
+    return '$_temp0';
+  }
 
   @override
   String get appearanceSettingsMinimapGlass => 'Glass Opacity';
@@ -8510,14 +8691,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cmdShowSetupGuide => 'Show Setup Guide';
 
   @override
-  String get cmdStarOnGitHub => 'Star upstream BaoCode on GitHub';
+  String get cmdStarOnGitHub => 'Star Nexus on GitHub';
 
   @override
   String get starPromptMessage => 'Enjoying Nexus?';
 
   @override
   String get starPromptDetail =>
-      'Nexus is based on the open-source project BaoCode. If you find it useful, consider starring BaoCode on GitHub.';
+      'If you find Nexus useful, consider starring it on GitHub.';
 
   @override
   String get starPromptStar => 'Star on GitHub';
@@ -9187,7 +9368,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobileSettingsDescription =>
-      'Follow and drive this computer\'s agents from BaoCode on your phone: directly on the same network, across the internet through a hole punched in the routers between them, or through BaoCode\'s relay when neither works. What goes between them is end-to-end encrypted; a relay cannot read it.';
+      'Once a phone is paired, follow and drive this computer\'s Nexus agents from it: directly on the same network, across the internet through a hole punched in the routers between them, or through a relay when neither works. What goes between them is end-to-end encrypted; a relay cannot read it.';
 
   @override
   String get mobileAllow => 'Allow Phones to Connect';
@@ -9225,7 +9406,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Scan the code with BaoCode on the phone (Me → Paired computers → Pair a computer), or pick this computer under Nearby Computers there.';
 
   @override
-  String get mobilePairShow => 'Show QR Code';
+  String get mobilePairShow => 'Show Pairing QR Code';
 
   @override
   String get mobilePairCancel => 'Cancel';
@@ -9241,25 +9422,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Click to copy the link, to paste on the phone';
 
   @override
-  String get mobileGetApp => 'Get the Phone App';
+  String get mobileGetApp => 'Nexus for phones';
 
   @override
   String get mobileGetAppDescription =>
-      'Scan with the phone\'s camera: the same downloads as on baocode.dev.';
+      'Nexus does not support a separate phone app yet. Coming soon.';
 
   @override
-  String get mobileGetAndroidDetail => 'The APK; it keeps itself up to date';
-
-  @override
-  String get mobileGetIos => 'iPhone and iPad';
-
-  @override
-  String get mobileGetIosDetail => 'The beta, on TestFlight';
-
-  @override
-  String mobileGetOpen(String url) {
-    return 'Click to open $url';
-  }
+  String get baocodeWebsiteLink => 'Open the BaoCode website (third party)';
 
   @override
   String get mobilePairCopied => 'Copied';
@@ -9312,6 +9482,121 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mobileThisComputerKeyDescription =>
       'The phone shows it too: the same key on both means no one is in between.';
+
+  @override
+  String get mobilePortmap => 'Automatic Port Mapping';
+
+  @override
+  String get mobilePortmapDescription =>
+      'Let Nexus request a UDP port mapping from your router through UPnP, NAT-PMP, or PCP.';
+
+  @override
+  String get mobilePortmapConfirm => 'Change automatic port mapping?';
+
+  @override
+  String get mobilePortmapConfirmDetail =>
+      'Phone connections will briefly drop. Any pairing in progress will need to start again. Already paired phones stay paired.';
+
+  @override
+  String get mobilePortmapApply => 'Apply and Reconnect';
+
+  @override
+  String get screenViewingRequestTitle => 'Screen viewing request';
+
+  @override
+  String get screenViewingStartingTitle => 'Screen viewing approved · starting';
+
+  @override
+  String get screenViewingActiveTitle => 'Screen viewing is active';
+
+  @override
+  String screenViewingDevice(String name) {
+    return 'Device: $name';
+  }
+
+  @override
+  String screenViewingDisplay(String name) {
+    return 'Display: $name';
+  }
+
+  @override
+  String get screenViewingReadOnly =>
+      'Viewing only. The device cannot control this computer.';
+
+  @override
+  String get screenViewingDeny => 'Deny';
+
+  @override
+  String get screenViewingAllowOnce => 'Allow this time';
+
+  @override
+  String get screenViewingStop => 'Stop viewing';
+
+  @override
+  String get mobileScreenViewing => 'Allow Screen Viewing Requests';
+
+  @override
+  String get mobileScreenViewingDescription =>
+      'Paired phones can ask to view one display. Approve each request here. Turns off when Nexus restarts.';
+
+  @override
+  String get mobileScreenControl => 'Allow Remote Control Requests';
+
+  @override
+  String get mobileScreenControlDescription =>
+      'Paired phones can ask to use the keyboard and mouse. Approve each request separately on this computer. Turns off when Nexus restarts.';
+
+  @override
+  String get mobileVirtualDisplay => 'Virtual Display';
+
+  @override
+  String get mobileVirtualDisplayDescription =>
+      'Run the Nexus virtual display tool in an administrator console under your Windows account. Use its arm command, then request activation here within 60 seconds.';
+
+  @override
+  String get mobileVirtualDisplayActivate => 'Request Activation';
+
+  @override
+  String get mobileVirtualDisplayRequested =>
+      'Activation requested. Confirm it in the administrator tool’s prompt.';
+
+  @override
+  String get mobileVirtualDisplayUnavailable =>
+      'No request was delivered. Check that the tool is waiting in this Windows session.';
+
+  @override
+  String get screenControlRequestTitle => 'Remote Control Request';
+
+  @override
+  String get screenControlStartingTitle => 'Starting approved remote control';
+
+  @override
+  String get screenControlActiveTitle => 'Sharing Screen and Input Control';
+
+  @override
+  String get screenControlDescription =>
+      'This device can use this computer\'s keyboard and mouse. Local input takes priority.';
+
+  @override
+  String get screenControlAllowOnce => 'Allow remote control this time';
+
+  @override
+  String get screenControlStop => 'Stop remote control';
+
+  @override
+  String get screenClipboardReadPrompt =>
+      'Allow this device to read the current clipboard text?';
+
+  @override
+  String get screenClipboardWritePrompt =>
+      'Allow this device to replace the current clipboard text?';
+
+  @override
+  String get screenClipboardAllowOnce => 'Allow this operation';
+
+  @override
+  String get screenClipboardLocalInput =>
+      'Move the mouse or press a key on this computer to enable approval.';
 
   @override
   String get mobileDiscoverable => 'Find on the Local Network';
@@ -9390,7 +9675,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobileRelayModeAutoDescription =>
-      'BaoCode\'s relays, the nearest that answers.';
+      'Uses the built-in BaoCode relay. There is no second built-in relay to fall back to.';
 
   @override
   String get mobileRelayModePinned => 'Your List';
@@ -9705,6 +9990,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stashPolishing => 'Polishing…';
 
   @override
+  String get stashCancelPolish => 'Stop polishing';
+
+  @override
   String get stashPolishHint =>
       'Has AI make the selection clearer, in your words, without adding structure';
 
@@ -9715,6 +10003,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get composerPolishing => 'Enhancing…';
 
   @override
+  String get composerCancelPolish => 'Stop enhancing';
+
+  @override
   String get composerPolishHint =>
       'Enhance prompt: the auxiliary model makes the message a clearer, more specific prompt for the agent, filling in what you left vague; pictures, files, code and links stay as they are; Undo takes it back';
 
@@ -9722,6 +10013,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String composerPolishFailed(String error) {
     return 'Could not enhance the prompt: $error';
   }
+
+  @override
+  String get generalSettingsComposerSendShortcut => 'Send message';
+
+  @override
+  String get generalSettingsComposerSendShortcutDescription =>
+      'Choose which key sends a message in the chat input.';
+
+  @override
+  String get generalSettingsComposerSendEnter => 'Enter';
+
+  @override
+  String get gitCommitMessagePromptSetting => 'Git commit message rules';
+
+  @override
+  String get gitCommitMessagePromptSettingDescription =>
+      'Custom rules for Generate Commit Message. Leave empty to use the built-in rules. (git.commitMessagePrompt)';
+
+  @override
+  String get gitCommitMessagePromptPlaceholder =>
+      'e.g. Write in Chinese using Conventional Commits with an emoji prefix (✨ feat:, 🐛 fix:), under 100 characters.';
+
+  @override
+  String get gitCommitMessagePromptReset => 'Reset';
+
+  @override
+  String get generalSettingsComposerSendCmdEnter => 'Cmd+Enter';
+
+  @override
+  String get generalSettingsAutoKeepChanges => 'Always Accept File Changes';
+
+  @override
+  String get generalSettingsAutoKeepChangesDescription =>
+      'Accept pending and future agent edits across chats without keeping them for review. Editing an earlier message can still rewind files.';
+
+  @override
+  String get generalSettingsComposerSendCtrlEnter => 'Ctrl+Enter';
 
   @override
   String get generalSettingsComposerPolish => 'Enhance Prompt button';
@@ -10913,6 +11241,144 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sshSettingsConnect => 'Connect';
 
   @override
+  String get sshSettingsRefreshClaude => 'Refresh CLI';
+
+  @override
+  String sshSettingsClaudeFound(String path) {
+    return 'Claude Code found at $path';
+  }
+
+  @override
+  String get sshSettingsClaudeNotFound =>
+      'Claude Code is not installed on this host.';
+
+  @override
+  String get sshSettingsClaudeRefreshUnsupported =>
+      'Update the remote server to refresh CLI discovery.';
+
+  @override
+  String get sshSettingsClaudeRefreshFailed =>
+      'Could not refresh CLI discovery on this host.';
+
+  @override
+  String get sshSettingsAgyCheck => 'Check ACP';
+
+  @override
+  String get sshSettingsAgyTitle => 'Antigravity model check';
+
+  @override
+  String sshSettingsAgyModelsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count models available on this host:',
+      one: '1 model available on this host:',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String sshSettingsAgyMoreModels(int count) {
+    return '… and $count more';
+  }
+
+  @override
+  String get sshSettingsAgyNotFound =>
+      'Antigravity CLI was not found on this host.';
+
+  @override
+  String get sshSettingsAgySignInRequired =>
+      'Sign in to Antigravity on this host, then check again.';
+
+  @override
+  String get sshSettingsAgyCheckUnsupported =>
+      'Update the Nexus SSH server to check Antigravity models.';
+
+  @override
+  String get sshSettingsAgyCheckFailed =>
+      'Could not read Antigravity models on this host.';
+
+  @override
+  String get sshSettingsAgyCancelSignIn => 'Cancel ACP sign-in';
+
+  @override
+  String get sshSettingsAgySignIn => 'Sign in to ACP';
+
+  @override
+  String get sshSettingsAgySignInFailed =>
+      'Could not complete Antigravity sign-in on this host.';
+
+  @override
+  String get sshSettingsAgySignInUnsupported =>
+      'Update the Nexus SSH server to sign in to Antigravity.';
+
+  @override
+  String get sshSettingsAgyAuthorizeDetail =>
+      'Continue to Google in your browser to authorize Antigravity on this SSH host.';
+
+  @override
+  String get sshSettingsAgyOpenBrowser => 'Open browser';
+
+  @override
+  String get sshSettingsAgyCodeDetail =>
+      'Paste the authorization code shown in your browser.';
+
+  @override
+  String get sshSettingsAgyCode => 'Authorization code';
+
+  @override
+  String get sshSettingsAgySubmitCode => 'Submit code';
+
+  @override
+  String get sshSettingsAgyWaitingBrowser =>
+      'Complete authorization in your browser, then return to Nexus.';
+
+  @override
+  String get sshSettingsAgyCallbackUnavailable =>
+      'Could not open the local callback port. Retry after it becomes available.';
+
+  @override
+  String get sshSettingsAgyBrowserFailed =>
+      'Could not open the system browser.';
+
+  @override
+  String get sshSettingsAgyQuota => 'ACP Quota';
+
+  @override
+  String get sshSettingsAgyQuotaLoading => 'Reading quota…';
+
+  @override
+  String get sshSettingsAgyQuotaTitle => 'Antigravity quota';
+
+  @override
+  String get sshSettingsAgyQuotaUnsupported =>
+      'Update the Nexus SSH server to view Antigravity quota.';
+
+  @override
+  String get sshSettingsAgyQuotaFailed =>
+      'Could not read Antigravity quota on this host.';
+
+  @override
+  String get sshSettingsAgyQuotaEmpty =>
+      'This host returned no Antigravity quota.';
+
+  @override
+  String get sshSettingsAgyQuotaDaily => 'Daily';
+
+  @override
+  String get sshSettingsAgyQuotaWeekly => 'Weekly';
+
+  @override
+  String sshSettingsAgyQuotaRemaining(String window, String percent) {
+    return '$window · $percent remaining';
+  }
+
+  @override
+  String sshSettingsAgyQuotaReset(String date, String time) {
+    return 'Resets $date at $time (local time)';
+  }
+
+  @override
   String get sshSettingsDisconnect => 'Disconnect';
 
   @override
@@ -10942,7 +11408,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sshSettingsConfigHostsDescription =>
-      'Changed in that file; their core is Automatic.';
+      'Edit the connection in that file and pick each host’s core here.';
 
   @override
   String get sshSettingsOpenConfig => 'Open File';
@@ -11040,6 +11506,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sshServerNoJump => 'None: connect directly';
 
   @override
+  String get sshServerJumpPin => 'Jump host Ed25519 fingerprint (optional)';
+
+  @override
+  String get sshServerJumpPinHint =>
+      'Enter the fingerprint verified through a trusted channel to reuse the jump-host sign-in for this session. Leave blank for the usual OpenSSH connection.';
+
+  @override
+  String get sshServerJumpPinInvalid =>
+      'Enter a valid Ed25519 SHA256 fingerprint from OpenSSH.';
+
+  @override
+  String get sshServerJumpPinRejected =>
+      'The jump host Ed25519 fingerprint could not be verified. Compare the saved fingerprint with a trusted value before reconnecting.';
+
+  @override
+  String get sshServerJumpPinUnsupported =>
+      'Reuse requires a saved, direct jump host with an explicit user and Password selected (keyboard-interactive). Clear the fingerprint to use OpenSSH as before.';
+
+  @override
   String get sshServerSaveConnect => 'Save and Connect';
 
   @override
@@ -11085,6 +11570,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get remoteFailCancelled => 'Signing in was cancelled.';
+
+  @override
+  String get remoteFailSignInRequired =>
+      'Sign-in is required to reconnect (such as a verification code or password). Click Retry when ready.';
 
   @override
   String get remoteFailHostKey =>
@@ -11307,6 +11796,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Open-source Agent control plane, not just an interface.';
 
   @override
+  String get aboutUpstreamCredit =>
+      'Nexus is based on the open-source project BaoCode.';
+
+  @override
   String aboutVersion(String version, int build) {
     return 'Version $version ($build)';
   }
@@ -11317,20 +11810,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get aboutWebsite => 'BaoCode website';
-
-  @override
-  String get aboutChangelog => 'BaoCode changelog';
-
-  @override
-  String get aboutChangelogDetail => 'What each version changed';
-
-  @override
-  String get aboutFeedback => 'BaoCode feedback';
-
-  @override
-  String get aboutFeedbackDetail =>
-      'Open an issue on GitHub, or see those others opened';
+  String get aboutFeedback => 'Nexus feedback';
 
   @override
   String get aboutOpen => 'Open';
@@ -13288,6 +13768,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get ustatCacheUnreported => 'Not reported';
+
+  @override
   String get ustatFirstToken => 'Time to first token';
 
   @override
@@ -14666,4 +15149,59 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get tailReadOnlyHint =>
       'Read-only while tailing (tail -f). Stop tailing to edit.';
+
+  @override
+  String get remoteHostDialogTitle => 'Open Remote Project';
+
+  @override
+  String get remoteHostDialogSubtitle =>
+      'Choose a saved server or add a new SSH connection';
+
+  @override
+  String get remoteFileHostDialogTitle => 'Open Remote File';
+
+  @override
+  String get remoteFileHostDialogSubtitle =>
+      'Choose a host to browse its files';
+
+  @override
+  String get remoteHostSearchPlaceholder =>
+      'Filter hosts or enter user@host[:port]';
+
+  @override
+  String get remoteNoMatchingHosts => 'No matching hosts';
+
+  @override
+  String get remoteDirectConnectSubtitle => 'Connect directly via SSH';
+
+  @override
+  String get remoteClearSearch => 'Clear';
+
+  @override
+  String get explorerCompactFoldersSetting => 'Compact folders';
+
+  @override
+  String get explorerCompactFoldersSettingDescription =>
+      'Render folders in a compact form, combining single child folders into one row (e.g. java/com/example). (explorer.compactFolders)';
+
+  @override
+  String gitLogBranchCount(int count) {
+    return '$count branches';
+  }
+
+  @override
+  String get gitBranchAddToLog => 'Add to Log Filter';
+
+  @override
+  String get gitBranchRemoveFromLog => 'Remove from Log Filter';
+
+  @override
+  String get terminalCopyOnSelectionSetting => 'Terminal: Copy on Selection';
+
+  @override
+  String get terminalCopyOnSelectionSettingDescription =>
+      'Copy text selected in the terminal to the clipboard automatically.';
+
+  @override
+  String get termCopyOnSelection => 'Copy on Selection';
 }

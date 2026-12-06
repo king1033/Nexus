@@ -22,6 +22,8 @@ import 'package:baocode/kernel/claude_code/mock_claude_code_transport.dart';
 import 'package:baocode/l10n/l10n.dart';
 import 'package:baocode/main.dart';
 import 'package:baocode/sidebar/sidebar.dart';
+import 'package:baocode/workspace/chat_drag.dart';
+import 'package:baocode/workspace/chat_grid.dart';
 import 'package:baocode/workspace/preference_store.dart';
 import 'package:baocode/workspace/workspace.dart';
 import 'package:flutter/gestures.dart';
@@ -46,6 +48,8 @@ class _Catalog implements SessionCatalog {
   /// Where each copy ends: before the user's message of the id, or null
   /// for all of it.
   static final List<String?> cuts = [];
+  static final List<String?> replyCuts = [];
+  static final List<Map<String, Object?>> followUps = [];
 
   static final List<String> deleted = [];
 
@@ -113,9 +117,11 @@ final KernelDescriptor _claude = KernelDescriptor(
     readHistory: (session) async => [
       for (final line in File(session.path!).readAsLinesSync())
         if (line.isNotEmpty) (jsonDecode(line) as Map).cast<String, Object?>(),
+      ..._Catalog.followUps,
     ],
-    forkSession: (cwd, id, into, {before, title}) async {
+    forkSession: (cwd, id, into, {before, after, title}) async {
       _Catalog.cuts.add(before);
+      _Catalog.replyCuts.add(after);
       _Catalog.forks.add(
         SessionRecord(
           id: into,
@@ -185,6 +191,8 @@ void main() {
   tearDown(() {
     _Catalog.forks.clear();
     _Catalog.cuts.clear();
+    _Catalog.replyCuts.clear();
+    _Catalog.followUps.clear();
     _Catalog.deleted.clear();
     _sent.clear();
   });
@@ -539,6 +547,48 @@ void main() {
     await _stopAll(tester, workspace);
   });
 
+  testWidgets('the earlier follow-up forks through its own assistant record', (
+    tester,
+  ) async {
+    for (var i = 1; i <= 2; i++) {
+      _Catalog.followUps.addAll([
+        {
+          'type': 'user',
+          'uuid': 'notice-$i',
+          'message': {
+            'content':
+                '<task-notification>Task $i completed</task-notification>',
+          },
+        },
+        {
+          'type': 'assistant',
+          'uuid': 'follow-up-$i',
+          'message': {
+            'id': 'message-$i',
+            'content': [
+              {'type': 'text', 'text': 'Result $i'},
+            ],
+          },
+        },
+      ]);
+    }
+    final workspace = await _pumpLoaded(tester);
+    await _showKept(tester, workspace);
+    final forks = find.byWidgetPredicate(
+      (widget) =>
+          widget is IdeHover && widget.message == englishLocalizations.turnFork,
+    );
+    expect(forks, findsNWidgets(3));
+    await tester.tap(forks.at(1));
+    for (var i = 0; i < 20 && _Catalog.forks.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+    expect(_Catalog.cuts, [null]);
+    expect(_Catalog.replyCuts, ['follow-up-1']);
+    await _stopAll(tester, workspace);
+  });
+
   testWidgets('/fork where there is nothing to copy says so, sends nothing', (
     tester,
   ) async {
@@ -573,6 +623,62 @@ void main() {
     expect(workspace.current, same(fresh));
     expect(fresh.session.itemCount, 0);
     expect(_Catalog.forks, isEmpty);
+    await _stopAll(tester, workspace);
+  });
+
+  testWidgets('attached child (including cross-project) nests under parent, '
+      'shows its project name, and can split beside its parent', (
+    tester,
+  ) async {
+    final workspace = await _pumpLoaded(tester);
+    final kept = await _showKept(tester, workspace);
+    final other = workspace.projectAt('/tmp/mobile');
+
+    final child1 = workspace.startAgent(other);
+    workspace.rename(child1, 'Mobile worker');
+    workspace.attachChild(child1, kept);
+    child1.session.send(const ComposerMessage(text: 'check mobile'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+
+    expect(workspace.parentOf(child1), same(kept));
+    expect(workspace.asidesOf(kept), [same(child1)]);
+
+    // Indented under the parent, with its own project name displayed.
+    final parentRow = tester.getTopLeft(
+      _inSidebar(find.text(kept.localizedTitle(englishLocalizations))),
+    );
+    final childFinder = _inSidebar(find.textContaining('Mobile worker'));
+    expect(childFinder, findsOneWidget);
+    final childRow = tester.getTopLeft(childFinder);
+    expect(childRow.dy, greaterThan(parentRow.dy));
+    expect(childRow.dx, greaterThan(parentRow.dx));
+    expect(_inSidebar(find.textContaining('mobile')), findsAtLeastNWidgets(1));
+
+    // Child row is draggable (can be dragged out onto chat panes to split).
+    final dragSource = tester.widget<ChatDragSource>(
+      find.ancestor(of: childFinder, matching: find.byType(ChatDragSource)),
+    );
+    expect(dragSource.drag, isNotNull);
+
+    // Splitting beside its parent keeps both panes visible.
+    workspace.openBeside(child1, kept, PaneSide.right);
+    await tester.pump();
+    expect(workspace.grid.contains(kept), isTrue);
+    expect(workspace.grid.contains(child1), isTrue);
+
+    // Selecting a second sibling replaces the sibling pane, keeping parent open.
+    final child2 = workspace.startAgent(kept.project);
+    workspace.rename(child2, 'Second worker');
+    workspace.attachChild(child2, kept);
+    child2.session.send(const ComposerMessage(text: 'check docs'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    workspace.select(child2);
+    await tester.pump();
+    expect(workspace.grid.contains(kept), isTrue);
+    expect(workspace.grid.contains(child2), isTrue);
+    expect(workspace.grid.contains(child1), isFalse);
+
     await _stopAll(tester, workspace);
   });
 }

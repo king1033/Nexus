@@ -12,6 +12,8 @@ void main() {
   Future<void> pump(
     WidgetTester tester,
     List<FileChange> changes, {
+    VoidCallback? onKeepAll,
+    VoidCallback? onUndoAll,
     ValueChanged<List<FileChange>>? onKeep,
     ValueChanged<List<FileChange>>? onUndo,
     ValueChanged<FileChange>? onOpen,
@@ -27,8 +29,8 @@ void main() {
               tasks: const [],
               changes: changes,
               root: '/p',
-              onKeep: () {},
-              onUndo: () {},
+              onKeep: onKeepAll ?? () {},
+              onUndo: onUndoAll ?? () {},
               onKeepFiles: onKeep ?? (_) {},
               onUndoFiles: onUndo,
               onOpenFile: onOpen,
@@ -271,5 +273,36 @@ void main() {
       await tester.pumpAndSettle();
       expect(treeRows(tester), 2);
     });
+  });
+
+  testWidgets('changed files context menu offers Keep all and Undo all', (
+    tester,
+  ) async {
+    var keptAll = 0;
+    var undoneAll = 0;
+    await pump(
+      tester,
+      changes,
+      onKeepAll: () => keptAll++,
+      onUndoAll: () => undoneAll++,
+    );
+
+    Future<void> rightClick(Finder target) async {
+      await tester.tap(target, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+    }
+
+    await rightClick(find.textContaining('changed'));
+    expect(find.text('Keep all'), findsNWidgets(2));
+    expect(find.text('Undo all'), findsNWidgets(2));
+
+    await tester.tap(find.text('Keep all').last);
+    await tester.pumpAndSettle();
+    expect(keptAll, 1);
+
+    await rightClick(find.textContaining('changed'));
+    await tester.tap(find.text('Undo all').last);
+    await tester.pumpAndSettle();
+    expect(undoneAll, 1);
   });
 }

@@ -1,10 +1,11 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:bao_link/bao_link.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../bots/bot.dart';
@@ -41,6 +42,15 @@ ProjectFiles hostFilesOf(Project project) {
   final host = ProjectHost.of(project.path);
   return (files: host.files(host.pathOf(project.path)), paths: host.paths);
 }
+
+// Keep small payloads inline; large bulk RPCs should not monopolize the UI
+// isolate while the peer's control stream is handling session updates.
+const _linkBase64Offload = 64 * 1024;
+
+Future<String> _encodeLinkBytes(Uint8List bytes) async =>
+    bytes.length < _linkBase64Offload
+    ? base64Encode(bytes)
+    : compute(base64Encode, bytes);
 
 /// Where the files the phone sends for [project]'s agent go
 /// ([LinkMethods.upload]), on its host through [files]: a remote one's
@@ -80,6 +90,7 @@ class WorkspaceBridge {
     required this.workspace,
     required this.peer,
     required this.device,
+    this.screen,
     this.branchOf,
     this.filesOf = hostFilesOf,
     this.reachHost = reachProjectHost,
@@ -89,6 +100,8 @@ class WorkspaceBridge {
     this.quota,
     this.throttle = const Duration(milliseconds: 150),
     this.outputEvery = const Duration(milliseconds: 500),
+    this.acks = false,
+    this.maxInFlight = 2,
   });
 
   final Workspace workspace;
@@ -96,6 +109,9 @@ class WorkspaceBridge {
 
   /// This desktop, as the phone lists it.
   final DeviceInfo Function() device;
+  final LinkScreenCapability? Function()? screen;
+
+  void screenChanged() => _stateChanged();
 
   /// A project's Git branch, if it is a repository and it can be told.
   final String? Function(Project project)? branchOf;
@@ -135,18 +151,34 @@ class WorkspaceBridge {
   /// How often a watched task's output is looked at.
   final Duration outputEvery;
 
+  /// Whether the phone acknowledges [LinkEvents.session] updates
+  /// ([LinkEvents.ack]), letting the desktop cap in-flight updates.
+  final bool acks;
+
+  /// Unacknowledged session updates allowed in flight per followed session
+  /// when [acks] is enabled.
+  final int maxInFlight;
+  int _nextAck = 0;
+
   /// How many agents the phone gets listed, the most recent first.
   static const maxSessions = 300;
 
   final Map<String, _Follow> _follows = {};
+  final _history = _HistoryCache();
+
+  @visibleForTesting
+  Future<void> Function()? beforeHistoryReply;
 
   /// The groups the phone has open, each the last of its messages sent.
   final Map<String, int> _groupsOpen = {};
 
   /// Task outputs the phone watches, by session and task.
   final Map<String, OutputWatch> _watches = {};
+  StreamSubscription<LinkEvent>? _events;
   Timer? _stateTimer;
   String? _stateSent;
+  bool _stateSending = false;
+  bool _stateDirty = false;
   bool _disposed = false;
 
   /// Starts telling the phone of changes; what it asks goes to [handle].
@@ -154,7 +186,15 @@ class WorkspaceBridge {
     workspace.addListener(_stateChanged);
     bots?.addListener(_stateChanged);
     bots?.groups.addListener(_groupsChanged);
+    _events = peer.events.listen(_event);
     unawaited(peer.done.then((_) => dispose()));
+  }
+
+  void _event(LinkEvent event) {
+    if (_disposed || event.name != LinkEvents.ack) return;
+    if (event.data case {'session': final String id, 'seq': final int seq}) {
+      _follows[id]?.ack(seq);
+    }
   }
 
   void dispose() {
@@ -163,11 +203,14 @@ class WorkspaceBridge {
     workspace.removeListener(_stateChanged);
     bots?.removeListener(_stateChanged);
     bots?.groups.removeListener(_groupsChanged);
+    unawaited(_events?.cancel());
+    _events = null;
     _stateTimer?.cancel();
     for (final follow in _follows.values) {
       follow.dispose();
     }
     _follows.clear();
+    _history.clear();
     for (final watch in _watches.values) {
       watch.dispose();
     }
@@ -231,8 +274,11 @@ class WorkspaceBridge {
         'This agent cannot go back',
       );
     }
-    final index =
-        (_follows[idOf(thread)]?.from ?? 0) + (params['index'] as int? ?? -1);
+    final follow = _follows[idOf(thread)];
+    if (follow?.opening == true) {
+      throw const LinkRemoteException(LinkErrors.busy, 'Agent is opening');
+    }
+    final index = (follow?.from ?? 0) + (params['index'] as int? ?? -1);
     if (index < 0 ||
         index >= session.itemCount ||
         session.itemAt(index) is! UserMessageItem) {
@@ -288,6 +334,7 @@ class WorkspaceBridge {
     final l10n = workspace.l10n();
     return LinkState(
       device: device(),
+      screen: screen?.call(),
       projects: [
         for (final project in projects)
           ProjectInfo(
@@ -447,22 +494,40 @@ class WorkspaceBridge {
   void _stateChanged() {
     if (_disposed) return;
     _refollow();
+    if (_stateSending) {
+      _stateDirty = true;
+      return;
+    }
     if (_stateTimer != null) return;
-    _stateTimer = Timer(throttle, () {
-      _stateTimer = null;
-      if (_disposed) return;
-      final json = state().toJson();
-      final text = jsonEncode(json);
-      if (text == _stateSent) return;
-      _stateSent = text;
-      peer.emit(LinkEvents.state, json);
-    });
+    _stateTimer = Timer(throttle, _sendState);
+  }
+
+  void _sendState() {
+    _stateTimer = null;
+    if (_disposed || _stateSending) return;
+    final json = state().toJson();
+    final text = jsonEncode(json);
+    if (text == _stateSent) return;
+    _stateSent = text;
+    _stateSending = true;
+    _stateDirty = false;
+    unawaited(
+      peer.emit(LinkEvents.state, json).whenComplete(() {
+        _stateSending = false;
+        if (_stateDirty && !_disposed) {
+          _stateDirty = false;
+          _stateChanged();
+        }
+      }),
+    );
   }
 
   /// Follows anew the agents whose conversation was opened again (see
   /// [Workspace.reload]): the phone sent all of it, as when it opened it.
   void _refollow() {
     for (final MapEntry(key: id, value: follow) in [..._follows.entries]) {
+      // The open RPC will answer with the new session if it was reloaded.
+      if (follow.opening) continue;
       final AgentThread thread;
       try {
         thread = _thread(id);
@@ -519,13 +584,13 @@ class WorkspaceBridge {
     if (!session.canSend) {
       throw const LinkRemoteException('busy', 'The agent is at work');
     }
-    session.send(
+    final turnId = session.send(
       _message(thread, params, images),
       now: params['now'] == true,
       from: _from(thread),
       notes: notes,
     );
-    return {'session': idOf(thread)};
+    return {'session': idOf(thread), 'turn': ?turnId};
   }
 
   Future<Object?> handle(String method, Map<String, Object?> params) async {
@@ -541,7 +606,7 @@ class WorkspaceBridge {
           bots!.seen(bot);
         }
         _follows.remove(id)?.dispose();
-        final follow = _follows[id] = _Follow(
+        var follow = _follows[id] = _Follow(
           id: id,
           session: thread.session,
           peer: peer,
@@ -550,13 +615,45 @@ class WorkspaceBridge {
           pathOf: (full) => _phonePath(thread.project, full),
           sessionOf: _phoneSession,
           quota: quota,
+          acks: acks,
+          nextAck: () => ++_nextAck,
+          maxInFlight: maxInFlight,
         );
-        return follow.start(
-          have: [
+        try {
+          follow.attach();
+          final have = [
             for (final digest in (params['have'] as List?) ?? const [])
               if (digest is String) digest,
-          ],
-        );
+          ];
+          final work = follow.matchHistory(have, _history, beforeHistoryReply);
+          final match = work is Future<_HistoryMatch?> ? await work : work;
+          if (!identical(_follows[id], follow)) {
+            throw const LinkRemoteException(
+              LinkErrors.notFound,
+              'Open superseded',
+            );
+          }
+          final session = _thread(id).session;
+          if (!identical(session, follow.session)) {
+            follow.dispose();
+            follow = _follows[id] = follow.over(session);
+            return follow.start();
+          }
+          // Revalidate here, in the same event-loop turn as the reply.
+          if (work is Future<_HistoryMatch?> && !follow.historyCurrent(match)) {
+            final current = follow.matchHistory(
+              have,
+              _history,
+              null,
+              offload: false,
+            );
+            return follow.initial(current as _HistoryMatch?);
+          }
+          return follow.initial(match);
+        } catch (_) {
+          if (identical(_follows[id], follow)) _follows.remove(id)?.dispose();
+          rethrow;
+        }
       case LinkMethods.earlier:
         final follow = _follows[params['session']];
         if (follow == null) {
@@ -619,6 +716,30 @@ class WorkspaceBridge {
         };
       case LinkMethods.stop:
         _thread(params['session']).session.stop();
+        return null;
+      case LinkMethods.cancelQueued:
+        final session = _thread(params['session']).session;
+        final id = params['id'];
+        if (id is! String) {
+          throw const LinkRemoteException('bad', 'No queued message id');
+        }
+        return {'cancelled': await session.cancelQueued(id)};
+      case LinkMethods.sendQueuedNow:
+        final session = _thread(params['session']).session;
+        final id = params['id'];
+        if (id is! String) {
+          throw const LinkRemoteException('bad', 'No queued message id');
+        }
+        session.sendQueuedNow(id);
+        return null;
+      case LinkMethods.moveQueued:
+        final session = _thread(params['session']).session;
+        final id = params['id'];
+        final index = params['index'];
+        if (id is! String || index is! int) {
+          throw const LinkRemoteException('bad', 'Bad queued move');
+        }
+        session.moveQueued(id, index);
         return null;
       case LinkMethods.answer:
         final session = _thread(params['session']).session;
@@ -726,7 +847,7 @@ class WorkspaceBridge {
           return null;
         }
         final task = _task(session, params['task']);
-        if (task != null) session.stopTask(task);
+        if (task != null && session.canStopTask(task)) session.stopTask(task);
         return null;
       case LinkMethods.output:
         final text = await _outputOf(params['session'], params['task']);
@@ -817,7 +938,10 @@ class WorkspaceBridge {
         if (image == null) {
           throw const LinkRemoteException(LinkErrors.notFound, 'No picture');
         }
-        return {'type': image.type, 'data': base64Encode(image.bytes)};
+        return {
+          'type': image.type,
+          'data': await _encodeLinkBytes(image.bytes),
+        };
       case LinkMethods.deleteBot:
         final bot = _bot(params['bot']);
         if (bot.assistant) {
@@ -922,7 +1046,10 @@ class WorkspaceBridge {
             'No picture ${params['image']}',
           );
         }
-        return {'type': image.type, 'data': base64Encode(image.bytes)};
+        return {
+          'type': image.type,
+          'data': await _encodeLinkBytes(image.bytes),
+        };
       case LinkMethods.setMe:
         String text(String key) => switch (params[key]) {
           final String value => value.trim(),
@@ -943,7 +1070,10 @@ class WorkspaceBridge {
         if (image == null) {
           throw LinkRemoteException(LinkErrors.notFound, 'No icon $id');
         }
-        return {'kind': image.kind.name, 'data': base64Encode(image.bytes)};
+        return {
+          'kind': image.kind.name,
+          'data': await _encodeLinkBytes(image.bytes),
+        };
     }
     throw LinkRemoteException('unknown', 'No such request: $method');
   }
@@ -1037,7 +1167,7 @@ class WorkspaceBridge {
       if (bytes.length > LinkLimits.image) {
         return {'tooLarge': true, 'size': bytes.length};
       }
-      return {'type': type, 'data': base64Encode(bytes)};
+      return {'type': type, 'data': await _encodeLinkBytes(bytes)};
     }
     throw LinkRemoteException(LinkErrors.notFound, 'No file $path');
   }
@@ -1071,7 +1201,7 @@ class WorkspaceBridge {
       if (bytes.length > LinkLimits.download) {
         return {'tooLarge': true, 'size': bytes.length};
       }
-      return {'data': base64Encode(bytes)};
+      return {'data': await _encodeLinkBytes(bytes)};
     }
     throw LinkRemoteException(LinkErrors.notFound, 'No file $path');
   }
@@ -1085,7 +1215,10 @@ class WorkspaceBridge {
   ) async {
     final Uint8List bytes;
     try {
-      bytes = base64Decode(params['data'] as String? ?? '');
+      final data = params['data'] as String? ?? '';
+      bytes = data.length < _linkBase64Offload
+          ? base64Decode(data)
+          : await compute(base64Decode, data);
     } on FormatException {
       throw const LinkRemoteException('bad', 'Not base64');
     }
@@ -1495,6 +1628,131 @@ class WorkspaceBridge {
   }
 }
 
+const _historyOffload = 64 * 1024;
+
+typedef _HistoryEntry = ({String json, String digest});
+typedef _HistoryMatch = ({
+  int from,
+  List<String> prefix,
+  Set<int> needsRecheck,
+});
+typedef _HistoryRequest = ({
+  List<String> have,
+  List<Object> inputs,
+  int? window,
+});
+typedef _HistoryResult = ({
+  Map<int, _HistoryEntry> entries,
+  int? from,
+  int same,
+});
+
+/// Per connection. Only cache items whose JSON is determined by their own
+/// immutable values. In particular, tool results, images, and session links
+/// must be encoded afresh.
+class _HistoryCache {
+  static const _maxItems = 512;
+  static const _maxUnits = 2 * 1024 * 1024;
+  final _entries =
+      LinkedHashMap<ChatItem, ({_HistoryEntry entry, int units})>.identity();
+  int _units = 0;
+
+  static bool canKeep(ChatItem item) => switch (item) {
+    UserMessageItem(:final images, fromSession: null) => images.isEmpty,
+    AssistantTextItem() ||
+    ThinkingItem() ||
+    NoticeItem() ||
+    PlanItem() ||
+    TerminalItem() => true,
+    _ => false,
+  };
+
+  _HistoryEntry? get(ChatItem item) => _entries[item]?.entry;
+
+  void put(ChatItem item, _HistoryEntry entry) {
+    if (!canKeep(item)) return;
+    // Account for text that the cache key retains even if the codec omits it.
+    final units =
+        entry.json.length +
+        switch (item) {
+          AssistantTextItem(:final raw) => raw.length,
+          TerminalItem(:final output) => output.length,
+          _ => 0,
+        };
+    if (units > _maxUnits) return;
+    _units -= _entries.remove(item)?.units ?? 0;
+    _entries[item] = (entry: entry, units: units);
+    _units += units;
+    while (_entries.length > _maxItems || _units > _maxUnits) {
+      _units -= _entries.remove(_entries.keys.first)!.units;
+    }
+  }
+
+  void clear() {
+    _entries.clear();
+    _units = 0;
+  }
+}
+
+/// Estimates encoding work without serializing the JSON on the UI isolate.
+int _historySize(Object? value, int limit) {
+  if (value is String) return value.length + 2;
+  final Iterable<Object?> children;
+  if (value is Map) {
+    children = value.entries.expand((entry) => [entry.key, entry.value]);
+  } else if (value is List) {
+    children = value;
+  } else {
+    return 8;
+  }
+  var size = 2;
+  for (final child in children) {
+    size += _historySize(child, limit - size) + 1;
+    if (size >= limit) break;
+  }
+  return size;
+}
+
+/// Finds the longest matching prefix, preferring the newest on ties as the
+/// synchronous implementation did. Reuses the JSON for the matched prefix.
+_HistoryResult _findHistory(_HistoryRequest request) {
+  final (:have, :inputs, :window) = request;
+  final entries = <int, _HistoryEntry>{};
+  String digestAt(int index) => (entries[index] ??= switch (inputs[index]) {
+    final _HistoryEntry entry => entry,
+    final value => _historyEntry(value),
+  }).digest;
+
+  int? bestFrom;
+  var bestSame = 0;
+  for (var from = inputs.length - 1; from >= 0; from--) {
+    if (digestAt(from) != have.first) continue;
+    var same = 1;
+    while (same < have.length &&
+        from + same < inputs.length &&
+        digestAt(from + same) == have[same]) {
+      same++;
+    }
+    if (same > bestSame) {
+      bestFrom = from;
+      bestSame = same;
+    }
+    if (same == have.length) break;
+  }
+  // A gap larger than the requested window snaps to the latest window.
+  if (bestFrom != null &&
+      window != null &&
+      inputs.length - bestFrom - bestSame > window) {
+    bestFrom = null;
+  }
+  return (entries: entries, from: bestFrom, same: bestSame);
+}
+
+_HistoryEntry _historyEntry(Object? value) {
+  final json = jsonEncode(value);
+  return (json: json, digest: linkDigestText(json));
+}
+
 /// An agent a phone follows: everything at first, then what changed, at
 /// most every [throttle].
 class _Follow {
@@ -1507,12 +1765,18 @@ class _Follow {
     required this.sessionOf,
     this.window,
     this.quota,
+    required this.nextAck,
+    this.acks = false,
+    this.maxInFlight = 2,
   });
 
   final String id;
   final ChatSession session;
   final LinkPeer peer;
   final Duration throttle;
+  final int Function() nextAck;
+  final bool acks;
+  final int maxInFlight;
 
   /// The same following, of [session] (its conversation read anew).
   _Follow over(ChatSession session) => _Follow(
@@ -1524,6 +1788,9 @@ class _Follow {
     sessionOf: sessionOf,
     window: window,
     quota: quota,
+    acks: acks,
+    nextAck: nextAck,
+    maxInFlight: maxInFlight,
   );
 
   /// How many of the last items the phone follows at first, if it pages
@@ -1559,13 +1826,22 @@ class _Follow {
 
   /// The items as last sent, from [_from]: what is still the same object
   /// was not changed (items are not changed in place).
-  List<ChatItem> _sent = const [];
+  final _sent = <ChatItem>[];
 
   /// [_sent]'s items as JSON text, to tell one read afresh from a change.
-  List<String> _sentJson = const [];
+  final _sentJson = <String>[];
   String? _restSent;
   Timer? _timer;
+  final _inFlight = <int>[];
+  bool _sending = false;
+  bool _dirty = false;
+  DateTime? _lastSent;
   bool _disposed = false;
+  bool _attached = false;
+  bool opening = true;
+
+  bool get _paused =>
+      opening || _sending || (acks && _inFlight.length >= maxInFlight);
 
   /// Slims what follows the first update against what was sent (see
   /// [LinkSessionWire]).
@@ -1575,75 +1851,187 @@ class _Follow {
   /// [_update] when it was sent.
   Object? _before;
 
-  /// Follows [session]: all of it at first, or the last of it with a
-  /// [window]. What the phone [have]s of it from before ([linkDigest]s of
-  /// its items, its first to its last), where it is found: from there,
-  /// those that are still as it has them left out.
-  Map<String, Object?> start({List<String> have = const []}) {
-    _prependedSeen = session.prependedCount;
-    if (window case final window?) {
-      _from = math.max(0, session.itemCount - window);
-    }
-    session
-      ..attach()
-      ..addListener(_changed);
+  Map<String, Object?> start() {
+    attach();
+    return initial(null);
+  }
+
+  void attach() {
+    session.attach();
+    _attached = true;
+    session.addListener(_changed);
     if (quota case final quota?) {
       quota.changes.addListener(_changed);
       // Not known, or old: nothing on the desktop may be asking now.
       unawaited(quota.refresh(session, force: false).catchError((_) {}));
     }
-    if (_had(have) case (:final from, :final same)) {
-      _from = from;
-      _sent = [for (var i = from; i < from + same; i++) session.itemAt(i)];
-      _sentJson = [for (final item in _sent) jsonEncode(_encode(item))];
-      _restSent = null;
-      if (_update() case final update?) {
-        return _slimmer.encode(update, full: true);
-      }
-    }
-    return _slimmer.encode(_update(full: true)!, full: true);
   }
 
-  /// Where the phone's first item ([have]'s) is in the session, and how
-  /// many from there are as it has them: the most; null where none is
-  /// (or the phone has nothing).
-  ({int from, int same})? _had(List<String> have) {
+  Map<String, Object?> initial(_HistoryMatch? match) {
+    _prependedSeen = session.prependedCount;
+    _from =
+        match?.from ??
+        math.max(0, session.itemCount - (window ?? session.itemCount));
+    if (match != null) {
+      for (final json in match.prefix) {
+        _sent.add(session.itemAt(_from + _sent.length));
+        _sentJson.add(json);
+      }
+    }
+    final update = _update(full: match == null)!;
+    // Any changes while matching are already included in this reply. Future
+    // changes can only schedule an event, after the open response is written.
+    opening = false;
+    _dirty = false;
+    return _slimmer.encode(update, full: true);
+  }
+
+  FutureOr<_HistoryMatch?> matchHistory(
+    List<String> have,
+    _HistoryCache cache,
+    Future<void> Function()? beforeReply, {
+    bool offload = true,
+  }) {
     if (have.isEmpty) return null;
     final total = session.itemCount;
-    // Looked for among the last items: as many as the phone has and as
-    // came since, and a window more.
-    final lowest = math.max(0, total - have.length - (window ?? 0) - 200);
-    final digests = <int, String>{};
-    String digestAt(int i) =>
-        digests[i] ??= linkDigest(_encode(session.itemAt(i)));
-    ({int from, int same})? best;
-    for (var from = total - 1; from >= lowest; from--) {
-      if (digestAt(from) != have.first) continue;
-      var same = 1;
-      while (same < have.length &&
-          from + same < total &&
-          digestAt(from + same) == have[same]) {
-        same++;
+    final from = math.max(0, total - have.length - (window ?? 200));
+    final items = [for (var i = from; i < total; i++) session.itemAt(i)];
+    final cacheable = [for (final item in items) _HistoryCache.canKeep(item)];
+    final inputs = <Object>[];
+    var work = 0;
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      final cached = cacheable[i] ? cache.get(item) : null;
+      if (cached != null) {
+        inputs.add(cached);
+        continue;
       }
-      if (best == null || same > best.same) best = (from: from, same: same);
-      if (same == have.length) break;
+      final encoded = _encode(item);
+      inputs.add(encoded);
+      if (work < _historyOffload) {
+        work += _historySize(encoded, _historyOffload - work);
+      }
     }
-    return best;
+    final request = (have: have, inputs: inputs, window: window);
+    _HistoryMatch? finish(_HistoryResult result) {
+      if (_disposed) return null;
+      for (var i = 0; i < items.length; i++) {
+        if (result.entries[i] case final entry? when cacheable[i]) {
+          cache.put(items[i], entry);
+        }
+      }
+      final at = result.from;
+      return at == null
+          ? null
+          : (
+              from: from + at,
+              prefix: [
+                for (var i = at; i < at + result.same; i++)
+                  result.entries[i]!.json,
+              ],
+              needsRecheck: {
+                for (var i = 0; i < result.same; i++)
+                  if (!cacheable[at + i]) i,
+              },
+            );
+    }
+
+    if (!offload || work < _historyOffload) {
+      return finish(_findHistory(request));
+    }
+    return () async {
+      _dirty = false;
+      final result = await compute(_findHistory, request);
+      if (beforeReply != null && !_disposed) await beforeReply();
+      return finish(result);
+    }();
+  }
+
+  bool historyCurrent(_HistoryMatch? match) {
+    if (_dirty) return false;
+    if (match == null) return true;
+    // These items can contain mutable data or resolve links through the
+    // workspace. Compare their current representation before omitting them.
+
+    if (match.from + match.prefix.length > session.itemCount) return false;
+    for (var i = 0; i < match.prefix.length; i++) {
+      final item = session.itemAt(match.from + i);
+      if ((match.needsRecheck.contains(i) || !_HistoryCache.canKeep(item)) &&
+          jsonEncode(_encode(item)) != match.prefix[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   void _changed() {
-    if (_disposed || _timer != null) return;
-    _timer = Timer(throttle, () {
-      _timer = null;
-      if (_disposed) return;
-      final update = _update();
-      if (update == null) return;
-      final full = update.start == 0 && _wasFull;
-      peer.emit(
-        LinkEvents.session,
-        _slimmer.encode(update, full: full, before: full ? null : _before),
-      );
-    });
+    if (_disposed) return;
+    if (_paused) {
+      _dirty = true;
+      return;
+    }
+    if (_timer != null) return;
+    _schedule();
+  }
+
+  void _schedule() {
+    if (_disposed || _paused || _timer != null) return;
+    final remaining = switch (_lastSent) {
+      final at? => throttle - DateTime.now().difference(at),
+      null => throttle,
+    };
+    _timer = Timer(
+      remaining > Duration.zero ? remaining : Duration.zero,
+      _flush,
+    );
+  }
+
+  void _flush() {
+    _timer = null;
+    if (_disposed) return;
+    if (_paused) {
+      _dirty = true;
+      return;
+    }
+    final update = _update();
+    if (update == null) {
+      _dirty = false;
+      return;
+    }
+    final full = update.start == 0 && _wasFull;
+    final wire = _slimmer.encode(
+      update,
+      full: full,
+      before: full ? null : _before,
+    );
+    if (acks) {
+      final seq = nextAck();
+      _inFlight.add(seq);
+      wire['seq'] = seq;
+    }
+    _sending = true;
+    _dirty = false;
+    _lastSent = DateTime.now();
+    unawaited(
+      peer.emit(LinkEvents.session, wire).whenComplete(() {
+        _sending = false;
+        if (_dirty && !_disposed && !_paused) {
+          _dirty = false;
+          _schedule();
+        }
+      }),
+    );
+  }
+
+  void ack(int seq) {
+    if (_disposed) return;
+    final seen = _inFlight.indexOf(seq);
+    if (seen < 0) return;
+    _inFlight.removeRange(0, seen + 1);
+    if (_dirty && !_paused) {
+      _dirty = false;
+      _schedule();
+    }
   }
 
   /// The last [_update] was a whole one (rewound before the window).
@@ -1660,16 +2048,21 @@ class _Follow {
       full = true;
     }
     final count = total - _from;
-    final items = [for (var i = _from; i < total; i++) session.itemAt(i)];
-    final encoded = List<Map<String, Object?>?>.filled(count, null);
+    ({ChatItem item, Map<String, Object?> encoded, String json})? firstChanged;
     var start = 0;
     if (!full) {
-      // The same object, or another of the same JSON (a history read
-      // afresh), is what was sent.
+      // Keep the sent prefix in place, including history reloaded into
+      // new objects whose wire representation is unchanged.
       while (start < _sent.length && start < count) {
-        if (!identical(_sent[start], items[start])) {
-          final json = encoded[start] = _encode(items[start]);
-          if (jsonEncode(json) != _sentJson[start]) break;
+        final item = session.itemAt(_from + start);
+        if (!identical(_sent[start], item)) {
+          final encoded = _encode(item);
+          final json = jsonEncode(encoded);
+          if (json != _sentJson[start]) {
+            firstChanged = (item: item, encoded: encoded, json: json);
+            break;
+          }
+          _sent[start] = item;
         }
         start++;
       }
@@ -1687,6 +2080,12 @@ class _Follow {
     final goal = _goal(session.goal);
     final context = _context(session.context);
     final quota = this.quota?.of(session);
+    final queued = session.canQueue
+        ? [
+            for (final (id, item) in session.queued)
+              {'id': id, 'item': _encode(item)},
+          ]
+        : null;
     final restText = jsonEncode([
       earlier,
       goal,
@@ -1697,6 +2096,7 @@ class _Follow {
       changes,
       [for (final task in tasks) task.toJson()],
       quota,
+      queued,
     ]);
     if (!full &&
         start == count &&
@@ -1704,18 +2104,27 @@ class _Follow {
         restText == _restSent) {
       return null;
     }
-    final json = [
-      for (var i = start; i < count; i++) encoded[i] ?? _encode(items[i]),
-    ];
+    final suffix = <ChatItem>[];
+    final json = <Map<String, Object?>>[];
+    final suffixJson = <String>[];
+    for (var i = start; i < count; i++) {
+      final changed = i == start ? firstChanged : null;
+      final item = changed?.item ?? session.itemAt(_from + i);
+      final encoded = changed?.encoded ?? _encode(item);
+      suffix.add(item);
+      json.add(encoded);
+      suffixJson.add(changed?.json ?? jsonEncode(encoded));
+    }
     _wasFull = full;
     _before = !full && start < count && start < _sentJson.length
         ? jsonDecode(_sentJson[start])
         : null;
-    _sentJson = [
-      ..._sentJson.take(start),
-      for (final item in json) jsonEncode(item),
-    ];
-    _sent = items;
+    _sentJson
+      ..length = start
+      ..addAll(suffixJson);
+    _sent
+      ..length = start
+      ..addAll(suffix);
     _restSent = restText;
     return LinkSessionUpdate(
       session: id,
@@ -1731,6 +2140,7 @@ class _Follow {
       goal: goal,
       context: context,
       quota: quota,
+      queued: queued,
     );
   }
 
@@ -1780,6 +2190,9 @@ class _Follow {
   /// Up to [count] items before the phone's first, oldest first, read from
   /// the history first if the session has no more in memory.
   Future<Map<String, Object?>> earlier(int count) async {
+    if (opening) {
+      throw const LinkRemoteException(LinkErrors.busy, 'Agent is opening');
+    }
     if (window == null) {
       throw const LinkRemoteException('bad', 'Not opened with a window');
     }
@@ -1792,8 +2205,9 @@ class _Follow {
     final n = math.min(math.max(count, 0), _from);
     final items = [for (var i = _from - n; i < _from; i++) session.itemAt(i)];
     final json = [for (final item in items) _encode(item)];
-    _sent = [...items, ..._sent];
-    _sentJson = [for (final item in json) jsonEncode(item), ..._sentJson];
+    final pageJson = [for (final item in json) jsonEncode(item)];
+    _sent.insertAll(0, items);
+    _sentJson.insertAll(0, pageJson);
     _from -= n;
     return {'items': json, 'earlier': _from > 0 || session.hasEarlierHistory};
   }
@@ -1818,6 +2232,7 @@ class _Follow {
               : null,
           summary: task.summary,
           output: task.outputFile != null,
+          stoppable: session.canStopTask(task),
         ),
     ];
   }
@@ -1874,9 +2289,11 @@ class _Follow {
     if (_disposed) return;
     _disposed = true;
     _timer?.cancel();
-    session.removeListener(_changed);
-    quota?.changes.removeListener(_changed);
-    session.detach();
+    if (_attached) {
+      session.removeListener(_changed);
+      quota?.changes.removeListener(_changed);
+      session.detach();
+    }
   }
 }
 

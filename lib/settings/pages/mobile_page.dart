@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../ide/ide_button.dart';
+import '../../ide/ide_dialog.dart';
 import '../../ide/ide_hover.dart';
 import '../../ide/ide_menu.dart';
 import '../../l10n/l10n.dart';
 import '../../link/link_host.dart';
 import '../../link/phone_downloads.dart';
 import '../../link/qr_view.dart';
+import '../../link/windows_screen_inventory.dart';
 import '../../theme/codicons.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
 import 'settings_dropdown.dart';
@@ -20,9 +22,14 @@ import 'settings_widgets.dart';
 /// with its relays (and relays of one's own), pairing one by QR code, and the
 /// phones paired, each with its path while connected.
 class MobileSettingsPage extends StatefulWidget {
-  const MobileSettingsPage({super.key, required this.host});
+  const MobileSettingsPage({
+    super.key,
+    required this.host,
+    this.openDownload = openExternal,
+  });
 
   final LinkHost host;
+  final Future<bool> Function(String) openDownload;
 
   @override
   State<MobileSettingsPage> createState() => _MobileSettingsPageState();
@@ -34,6 +41,9 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
 
   /// The relays' settings shown: folded at first, as few change them.
   bool _relaysOpen = false;
+  bool _changingPortmap = false;
+  bool _activatingVirtualDisplay = false;
+  bool? _virtualDisplayRequested;
 
   /// Custom picked to add, its address not yet given; and what is wrong
   /// with the address typed.
@@ -79,6 +89,41 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     setState(() => _copied = true);
     _copiedTimer = Timer(const Duration(seconds: 2), () {
       if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  Future<void> _setPortmap(bool value) async {
+    if (_changingPortmap) return;
+    final host = _host;
+    setState(() => _changingPortmap = true);
+    try {
+      if (host.enabled) {
+        final l10n = context.l10n;
+        final choice = await showIdeDialog(
+          context,
+          message: l10n.mobilePortmapConfirm,
+          detail: l10n.mobilePortmapConfirmDetail,
+          buttons: [l10n.mobilePortmapApply],
+        );
+        if (choice != 0 || !mounted || !identical(host, _host)) return;
+      }
+      await host.setPortmap(value);
+    } finally {
+      if (mounted) setState(() => _changingPortmap = false);
+    }
+  }
+
+  Future<void> _activateVirtualDisplay() async {
+    if (_activatingVirtualDisplay || !_host.screenViewingEnabled) return;
+    setState(() {
+      _activatingVirtualDisplay = true;
+      _virtualDisplayRequested = null;
+    });
+    final accepted = await WindowsScreenInventory.activateVirtualDisplay();
+    if (!mounted) return;
+    setState(() {
+      _activatingVirtualDisplay = false;
+      _virtualDisplayRequested = accepted;
     });
   }
 
@@ -130,11 +175,28 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
       title: l10n.settingsSectionMobile,
       description: l10n.mobileSettingsDescription,
       children: [
-        // The app first: no phone pairs without it.
         SettingsGroup(
           title: l10n.mobileGetApp,
           description: l10n.mobileGetAppDescription,
-          children: const [_PhoneDownloads()],
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  // BaoCode is a third party here: its own site, in a browser.
+                  IdeButton(
+                    label: l10n.baocodeWebsiteLink,
+                    icon: Codicons.linkExternal,
+                    secondary: true,
+                    onPressed: () =>
+                        unawaited(widget.openDownload(baocodeSite)),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         SettingsCard(
           children: [
@@ -144,11 +206,56 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
               value: host.enabled,
               onChanged: (value) => unawaited(host.setEnabled(value)),
             ),
+            if (host.supportsScreenViewing)
+              SettingsSwitchRow(
+                label: l10n.mobileScreenViewing,
+                description: l10n.mobileScreenViewingDescription,
+                value: host.screenViewingEnabled,
+                enabled: host.enabled,
+                onChanged: host.setScreenViewingEnabled,
+              ),
+            if (host.supportsScreenControl)
+              SettingsSwitchRow(
+                label: l10n.mobileScreenControl,
+                description: l10n.mobileScreenControlDescription,
+                value: host.screenControlEnabled,
+                enabled: host.screenViewingEnabled,
+                onChanged: host.setScreenControlEnabled,
+              ),
+            if (host.supportsScreenViewing)
+              SettingsRow(
+                label: l10n.mobileVirtualDisplay,
+                description: l10n.mobileVirtualDisplayDescription,
+                trailing: IdeButton(
+                  label: l10n.mobileVirtualDisplayActivate,
+                  secondary: true,
+                  onPressed:
+                      host.screenViewingEnabled && !_activatingVirtualDisplay
+                      ? () => unawaited(_activateVirtualDisplay())
+                      : null,
+                ),
+                below: [
+                  if (_virtualDisplayRequested case final accepted?)
+                    Text(
+                      accepted
+                          ? l10n.mobileVirtualDisplayRequested
+                          : l10n.mobileVirtualDisplayUnavailable,
+                      style: SettingsText.description,
+                    ),
+                ],
+              ),
             SettingsSwitchRow(
               label: l10n.mobileDiscoverable,
               description: l10n.mobileDiscoverableDescription,
               value: host.discoverable,
               onChanged: host.setDiscoverable,
+            ),
+            SettingsSwitchRow(
+              label: l10n.mobilePortmap,
+              description: l10n.mobilePortmapDescription,
+              value: host.portmap,
+              enabled: !_changingPortmap,
+              onChanged: (value) => unawaited(_setPortmap(value)),
             ),
             SettingsRow(label: l10n.mobileStatus, description: _status(l10n)),
           ],
@@ -570,70 +677,5 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${time.year}-${two(time.month)}-${two(time.day)} '
         '${two(time.hour)}:${two(time.minute)}';
-  }
-}
-
-/// The phone app's downloads, as codes to scan: the site's own links
-/// ([phoneDownloadTargets]), the same as its download page's, which lead to
-/// the release current when scanned. Clicked, opened in the browser.
-class _PhoneDownloads extends StatelessWidget {
-  const _PhoneDownloads();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = context.l10n;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _PhoneDownload(
-            os: 'android',
-            name: 'Android',
-            detail: l10n.mobileGetAndroidDetail,
-          ),
-          _PhoneDownload(
-            os: 'ios',
-            name: l10n.mobileGetIos,
-            detail: l10n.mobileGetIosDetail,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PhoneDownload extends StatelessWidget {
-  const _PhoneDownload({
-    required this.os,
-    required this.name,
-    required this.detail,
-  });
-
-  final String os;
-  final String name;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final url = phoneDownloadUrl(os);
-    return Column(
-      children: [
-        IdeHover(
-          message: context.l10n.mobileGetOpen(url),
-          child: MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              onTap: () => unawaited(openExternal(url)),
-              child: QrView(data: url, size: 148),
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(name, style: SettingsText.label),
-        Text(detail, style: SettingsText.description),
-      ],
-    );
   }
 }

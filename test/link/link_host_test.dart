@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -82,6 +83,109 @@ void main() {
     return peer;
   }
 
+  test('port mapping defaults on and can be saved while offline', () async {
+    final identity = LinkIdentity.generate();
+    final older = FakeLinkPlatform()..kept = {'identity': identity.toJson()};
+    final original = LinkHost(workspace: workspace, platform: older);
+    addTearDown(original.dispose);
+    await original.load();
+    expect(older.kept, isNot(contains('portmap')));
+    expect(original.portmap, isTrue);
+    await original.setPortmap(false);
+    expect(older.kept['portmap'], isFalse);
+    expect(older.binds, 0);
+
+    final reopened = LinkHost(workspace: workspace, platform: older);
+    addTearDown(reopened.dispose);
+    await reopened.load();
+    expect(reopened.portmap, isFalse);
+    await reopened.setEnabled(true);
+    expect(older.boundPortmap, isFalse);
+    await reopened.setPortmap(false);
+    expect(older.binds, 1);
+    await reopened.setPortmap(true);
+    expect(older.boundPortmap, isTrue);
+    expect(older.binds, 2);
+  });
+
+  test(
+    'port mapping rebind invalidates invitations but keeps paired phones',
+    () async {
+      final peer = await pair();
+      final old = platform.node;
+      final invite = (await host.beginPairing())!;
+      final guest = await connect(LinkIdentity.generate());
+      await guest.call(LinkMethods.hello, {
+        'name': 'Guest',
+        'token': encodeKey(invite.token),
+      });
+      expect(host.pending, isNotNull);
+      expect(platform.boundPortmap, isTrue);
+      final relays = platform.boundRelays;
+      final port = platform.boundPort;
+      await host.setPortmap(false);
+      expect(platform.node, isNot(same(old)));
+      expect(platform.binds, 2);
+      expect(platform.boundPortmap, isFalse);
+      expect(platform.boundRelays, relays);
+      expect(platform.boundPort, port);
+      await peer.done;
+      await guest.done;
+      expect(host.offer, isNull);
+      expect(host.pending, isNull);
+      expect(host.phones.single.id, phone.id);
+      expect(host.isConnected(phone.id), isFalse);
+      final again = await connect(phone);
+      expect(
+        await again.call(LinkMethods.hello, {'name': 'iPhone'}),
+        isA<Map>(),
+      );
+      expect(host.isConnected(phone.id), isTrue);
+      await again.close();
+    },
+  );
+
+  test('changing port mapping waits for a bind already in progress', () async {
+    final gate = Completer<void>();
+    platform.bindGate = gate.future;
+    final starting = host.setEnabled(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(platform.binds, 1);
+    expect(platform.boundPortmap, isTrue);
+    final changing = host.setPortmap(false);
+    await Future<void>.delayed(Duration.zero);
+    expect(platform.binds, 1);
+    platform.bindGate = null;
+    gate.complete();
+    await starting;
+    await changing;
+    expect(platform.binds, 2);
+    expect(platform.boundPortmap, isFalse);
+    expect(host.status, LinkHostStatus.listening);
+  });
+
+  test(
+    'a failed port mapping rebind keeps the setting and can be retried',
+    () async {
+      await host.setEnabled(true);
+      final gate = Completer<void>();
+      platform.bindGate = gate.future;
+      final changing = host.setPortmap(false);
+      await Future<void>.delayed(Duration.zero);
+      expect(platform.binds, 2);
+      gate.completeError(StateError('bind failed'));
+      await changing;
+      expect(host.status, LinkHostStatus.failed);
+      expect(host.error, contains('bind failed'));
+      expect(platform.kept['portmap'], isFalse);
+      platform.bindGate = null;
+      await host.setEnabled(false);
+      await host.setEnabled(true);
+      expect(host.status, LinkHostStatus.listening);
+      expect(platform.boundPortmap, isFalse);
+    },
+  );
+
   test('a phone pairs with the code shown, and is kept', () async {
     expect(host.enabled, isFalse);
     final peer = await pair();
@@ -123,7 +227,7 @@ void main() {
   });
 
   test('relays listed: the first bound to alone, all told and kept; '
-      'automatic again, all of BaoCode\'s', () async {
+      'automatic again, only the active built-in relay', () async {
     await host.setEnabled(true);
     expect(platform.boundRelays, defaultLinkRelays);
     // The one in use listed at first.
@@ -131,22 +235,22 @@ void main() {
     expect(host.relays, [defaultLinkRelays.first]);
     expect(platform.boundRelays, host.relays);
 
-    await host.setPinnedRelays([defaultLinkRelays.last]);
-    expect(platform.boundRelays, [defaultLinkRelays.last]);
+    const second = 'https://relay.other.example';
+    await host.setPinnedRelays([second]);
+    expect(platform.boundRelays, [second]);
 
-    // One at an address of one's own first, BaoCode's after it.
     const own = 'https://relay.example.com';
     final binds = platform.binds;
-    await host.setPinnedRelays([own, defaultLinkRelays.last, own]);
-    expect(host.relays, [own, defaultLinkRelays.last]);
+    await host.setPinnedRelays([own, second, own]);
+    expect(host.relays, [own, second]);
     expect(host.activeRelay, own);
     expect(platform.boundRelays, [own]);
     expect(platform.binds, binds + 1);
     expect(platform.kept['relayMode'], 'pinned');
-    expect(platform.kept['pinnedRelays'], [own, defaultLinkRelays.last]);
+    expect(platform.kept['pinnedRelays'], [own, second]);
     expect(platform.kept['pinnedRelay'], own);
     final offer = (await host.beginPairing())!;
-    expect(offer.relays, [own, defaultLinkRelays.last]);
+    expect(offer.relays, [own, second]);
 
     // One added after the one bound to: not bound again.
     await host.setPinnedRelays([...host.relays, defaultLinkRelays.first]);
@@ -157,6 +261,28 @@ void main() {
 
     await host.setRelayMode(LinkRelayMode.auto);
     expect(platform.boundRelays, defaultLinkRelays);
+  });
+
+  test('a saved list keeps explicitly pinned retired relay URLs', () async {
+    const pinned = [
+      'https://relay-us1.baocode.dev',
+      'https://relay-jp1.baocode.dev',
+      'https://relay.example.com',
+    ];
+    final saved = FakeLinkPlatform()
+      ..kept = {'enabled': true, 'relayMode': 'pinned', 'pinnedRelays': pinned};
+    final reopened = LinkHost(workspace: workspace, platform: saved);
+    addTearDown(reopened.dispose);
+    await reopened.load();
+    expect(reopened.relays, pinned);
+    expect(saved.boundRelays, [pinned.first]);
+    expect((await reopened.beginPairing())!.relays, pinned);
+    await reopened.setRelayMode(LinkRelayMode.auto);
+    expect(saved.boundRelays, ['https://relay-hk1.baocode.dev']);
+    expect(saved.kept['pinnedRelays'], pinned);
+    await reopened.setRelayMode(LinkRelayMode.pinned);
+    expect(reopened.relays, pinned);
+    expect(saved.boundRelays, [pinned.first]);
   });
 
   group('relays listed, in order', () {
@@ -1117,6 +1243,68 @@ void main() {
     await peer.done;
     expect(host.phones, isEmpty);
   });
+
+  test('auto mode self-heals a wedged relay endpoint when probe succeeds, '
+      'and skips rebind when relay is genuinely unreachable', () async {
+    final probePlatform = _ProbeOverridePlatform();
+    final autoHost = LinkHost(
+      workspace: workspace,
+      platform: probePlatform,
+      relayHeal: const Duration(milliseconds: 30),
+    );
+    addTearDown(autoHost.dispose);
+    await autoHost.load();
+    await autoHost.setEnabled(true);
+    expect(probePlatform.binds, 1);
+
+    // Relay genuinely down: endpoint reports offline AND HTTP probe fails ->
+    // do not churn/rebind the endpoint.
+    probePlatform.network.relaysDown.addAll(defaultLinkRelays);
+    probePlatform.probeResult = false;
+    await probePlatform.node!.changed();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(probePlatform.probed, isNotEmpty);
+    expect(probePlatform.binds, 1);
+
+    // Relay is actually reachable via HTTP while the endpoint is wedged
+    // offline -> rebind automatically and recover online state.
+    probePlatform.probeResult = true;
+    probePlatform.onBind = () => probePlatform.network.relaysDown.clear();
+    await _until(
+      () => probePlatform.binds == 2 && autoHost.info?.online == true,
+    );
+    expect(probePlatform.binds, 2);
+    expect(autoHost.info?.online, isTrue);
+  });
+}
+
+class _ProbeOverridePlatform extends FakeLinkPlatform {
+  bool probeResult = true;
+  void Function()? onBind;
+
+  @override
+  Future<LinkNode> bind(
+    LinkIdentity identity, {
+    required List<String> relays,
+    required int port,
+    bool strictPort = false,
+    bool portmap = true,
+  }) {
+    onBind?.call();
+    return super.bind(
+      identity,
+      relays: relays,
+      port: port,
+      strictPort: strictPort,
+      portmap: portmap,
+    );
+  }
+
+  @override
+  Future<bool> probeRelay(String url) async {
+    probed.add(url);
+    return probeResult;
+  }
 }
 
 Future<void> _until(bool Function() done) async {

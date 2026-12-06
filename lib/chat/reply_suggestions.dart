@@ -78,9 +78,27 @@ abstract final class ReplySuggestions {
 
   /// Removes standalone suggestion markup from prose, including a marker
   /// still being written at the end. Inline examples and code stay visible.
-  static String strip(String text) {
-    if (!_mightHaveTail(text)) return text;
+  static String strip(String text) => _parse(text).body;
+
+  static const _cacheLimit = 256;
+  static final _cache =
+      Map<String, ({String body, List<String> suggestions})>.identity();
+
+  static ({String body, List<String> suggestions}) _parse(String text) {
+    final cached = _cache.remove(text);
+    if (cached != null) {
+      _cache[text] = cached;
+      return cached;
+    }
+    if (!_mightHaveTail(text)) return (body: text, suggestions: const []);
     final at = _tailAt(text);
+    final parsed = (body: _strip(text, at), suggestions: _extract(text, at));
+    if (_cache.length == _cacheLimit) _cache.remove(_cache.keys.first);
+    _cache[text] = parsed;
+    return parsed;
+  }
+
+  static String _strip(String text, int? at) {
     final body = at == null ? text : text.substring(0, at).trimRight();
     final display = StringBuffer();
     var start = 0;
@@ -98,16 +116,19 @@ abstract final class ReplySuggestions {
   /// too long. Accepts both `[next-button:…]` and legacy
   /// `<reply_suggestion>…</reply_suggestion>` (where each line of a tag is
   /// one, as some models put them all in one).
-  static List<String> of(String text) {
-    final at = _tailAt(text);
+  static List<String> of(String text) => _parse(text).suggestions;
+
+  static List<String> _extract(String text, int? at) {
     if (at == null) return const [];
-    return [
-      for (final match in _whole.allMatches(text, at))
-        for (final line in (match[1] ?? match[2]!).split('\n'))
-          if (line.trim() case final said
-              when said.isNotEmpty && said.length <= maxLength)
-            said,
-    ].take(max).toList();
+    return List.unmodifiable(
+      [
+        for (final match in _whole.allMatches(text, at))
+          for (final line in (match[1] ?? match[2]!).split('\n'))
+            if (line.trim() case final said
+                when said.isNotEmpty && said.length <= maxLength)
+              said,
+      ].take(max),
+    );
   }
 
   /// [text] with [suggestions] at its end, as the agent writes them.
@@ -195,8 +216,6 @@ abstract final class ReplySuggestions {
   /// Where the suggestions at the end of [text] start (the space before
   /// them too); null when there are none.
   static int? _tailAt(String text) {
-    // Cheap first: neither format's opener, nor the start of one at the end.
-    if (!_mightHaveTail(text)) return null;
     var proseStart = 0;
     for (final (_, end) in _fencedCode(text)) {
       proseStart = end;

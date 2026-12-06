@@ -1,4 +1,4 @@
-import 'package:bao_remote/claude.dart' show ClaudeHistoryPage;
+import 'package:bao_remote/claude.dart' show ClaudeHistoryPage, IndexedTurnHit;
 
 import '../agent_kernel.dart';
 
@@ -25,6 +25,7 @@ class ClaudeStorage implements SessionCatalog, MovesSessions {
     String id,
     String into, {
     String? before,
+    String? after,
     String? title,
   }) => throw UnsupportedError('No local sessions on the web');
 
@@ -36,4 +37,10 @@ class ClaudeStorage implements SessionCatalog, MovesSessions {
     required int turns,
     String? before,
   }) async => const ClaudeHistoryPage([]);
+
+  static Future<List<IndexedTurnHit>> searchEarlier(
+    String path,
+    RegExp pattern, {
+    required String before,
+  }) async => const [];
 }

@@ -438,6 +438,7 @@
   "cmdQuickOpen": "Go to File…",
   "cmdGotoLine": "Go to Line/Column…",
   "cmdChangeEol": "Change End of Line Sequence",
+  "cmdChangeEncoding": "Change File Encoding",
   "cmdFind": "Find",
   "cmdReplace": "Replace",
   "cmdSave": "Save",
@@ -985,6 +986,18 @@
   "sidebarAgents": "Agents",
   "sidebarCollapseAll": "Collapse All",
   "sidebarExpandAll": "Expand All",
+  "sidebarAttentionTitle": "Recent attention",
+  "@sidebarAttentionTitle": {
+    "description": "Tooltip and header for the sidebar megaphone popover showing conversations needing attention or recently completed."
+  },
+  "sidebarAttentionNeedsYou": "Needs attention",
+  "sidebarAttentionRecentCompleted": "Recently completed",
+  "sidebarAttentionMarkAllRead": "Mark all read",
+  "sidebarAttentionEmpty": "No conversations need attention",
+  "sidebarAttentionApproval": "Needs approval",
+  "sidebarAttentionQuestion": "Needs answer",
+  "sidebarAttentionPlan": "Plan ready",
+  "sidebarAttentionNewReply": "New reply",
   "sidebarNoMatchingAgents": "No matching agents",
   "sidebarNoAgentsYet": "No agents yet",
   "sidebarHideArchived": "Hide archived",
@@ -1111,13 +1124,13 @@
   "@forkUnavailable": {
     "description": "Shown when /fork is sent in a conversation that cannot be copied (nothing sent yet, or its kernel cannot fork)."
   },
-  "sidebarFoldAsides": "Hide /btw Conversations",
+  "sidebarFoldAsides": "Hide Sub-conversations",
   "@sidebarFoldAsides": {
-    "description": "The arrow on a sidebar row with conversations asked beside it (/btw) listed under it: no longer lists them."
+    "description": "The arrow on a sidebar row with sub-conversations listed under it: no longer lists them."
   },
-  "sidebarUnfoldAsides": "{count, plural, =1{Show its /btw conversation} other{Show its {count} /btw conversations}}",
+  "sidebarUnfoldAsides": "{count, plural, =1{Show its sub-conversation} other{Show its {count} sub-conversations}}",
   "@sidebarUnfoldAsides": {
-    "description": "The arrow, or the tag, on a sidebar row whose conversations asked beside it (/btw) are hidden: lists them under it again.",
+    "description": "The arrow, or the tag, on a sidebar row whose sub-conversations are hidden: lists them under it again.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -1741,6 +1754,8 @@
     "description": "Shown in an earlier conversation while it is read, e.g. from a remote project's host."
   },
   "activityCompacting": "Compacting conversation",
+  "noticeKernelSwitched": "Kernel switched: {from} → {to}",
+  "@noticeKernelSwitched": {"placeholders": {"from": {"type": "String"}, "to": {"type": "String"}}},
   "noticeCompacted": "Conversation compacted",
   "noticeCompactedAuto": "Conversation compacted automatically",
   "noticeCompactedTooLong": "Conversation compacted early: the provider refused it as too long for the model",
@@ -1914,6 +1929,16 @@
       }
     }
   },
+  "swarmOverview": "Swarm overview",
+  "swarmMembers": "Members",
+  "swarmBoard": "Board",
+  "swarmNoMembers": "No members yet",
+  "swarmNoPosts": "No posts yet",
+  "swarmWorking": "Working",
+  "swarmWaiting": "Waiting",
+  "swarmStopped": "Stopped",
+  "swarmTerminated": "Terminated",
+  "swarmHistoryDetail": "Load earlier messages to view this worker’s details",
   "stripAgentsRunning": "{count, plural, =1{1 subagent running} other{{count} subagents running}}",
   "@stripAgentsRunning": {
     "placeholders": {
@@ -2731,6 +2756,17 @@
   "@openInDefaultAppFailed": {
     "placeholders": {
       "name": {
+        "type": "String"
+      }
+    }
+  },
+  "revealInFileManagerFailed": "Unable to show '{name}' in {manager}.",
+  "@revealInFileManagerFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "manager": {
         "type": "String"
       }
     }
@@ -3918,6 +3954,19 @@
   },
   "wbIndentation": "Indentation",
   "wbEncoding": "Encoding",
+  "wbSelectEncoding": "Select Encoding",
+  "encodingSelectAction": "Select Action",
+  "encodingReopenWith": "Reopen with Encoding",
+  "encodingReopenWithDescription": "Reopen active file with a specific encoding",
+  "encodingSaveWith": "Save with Encoding",
+  "encodingSaveWithDescription": "Save active file with a specific encoding",
+  "encodingSelectToReopen": "Select file encoding to reopen the file",
+  "encodingSelectToSave": "Select file encoding to save the file",
+  "encodingAutoDetect": "Auto Detect",
+  "encodingGuessed": "Guessed from content",
+  "encodingDirtyReopenTitle": "Reopen with Encoding",
+  "encodingDirtyReopenMessage": "This file has unsaved changes. Reopening with a different encoding will discard those changes.",
+  "encodingDiscardAndReopen": "Discard & Reopen",
   "wbEolMixed": "Mixed",
   "wbSelectEol": "Select End of Line Sequence",
   "wbEditorReadOnly": "The active code editor is read-only.",
@@ -4528,6 +4577,18 @@
   "generalSettingsMainWindowLast": "Where you left off",
   "generalSettingsWindows": "Windows",
   "generalSettingsIde": "Fast IDE",
+  "generalSettingsFileEncoding": "Default File Encoding",
+  "generalSettingsFileEncodingDescription": "Default character set encoding used when reading and writing files (files.encoding).",
+  "generalSettingsFileEncodingLabel": "Default File Encoding: {encoding}",
+  "@generalSettingsFileEncodingLabel": {
+    "placeholders": {
+      "encoding": {
+        "type": "String"
+      }
+    }
+  },
+  "generalSettingsAutoGuessEncoding": "Auto Guess Encoding",
+  "generalSettingsAutoGuessEncodingDescription": "Automatically guess the character set encoding when opening non-UTF-8 files (GBK, Shift JIS, Big5, etc.).",
   "explorerExcludeSetting": "Hidden files and folders",
   "explorerExcludeSettingDescription": "Files and folders the explorer does not show, comma separated: a name (`node_modules`, `*.log`) matches anywhere, a path (`build/**`, `src/generated`) matches within the folder.",
   "explorerExcludeSettingPlaceholder": "e.g. .git, node_modules, *.log",
@@ -5107,16 +5168,18 @@
   "modelsAccountCallback": "Address after sign-in",
   "modelsAccountCallbackDetail": "If the browser does not come back by itself, paste the address it ended on.",
   "modelsProtocolAnthropic": "Anthropic-compatible",
+  "modelsProtocolGemini": "Gemini-compatible",
   "modelsConnection": "Connection",
   "modelsName": "Name",
   "modelsIcon": "Icon",
   "modelsIconDescription": "Heads its models in the model picker: a maker's logo, the site's icon or a picture of your own. Unset, the maker's logo its base URL names.",
   "modelsIconChange": "Change Icon",
   "modelsProtocol": "Protocol",
-  "modelsProtocolDescription": "OpenAI's APIs go through the local proxy, which translates Claude Code's requests and the answers.",
+  "modelsProtocolDescription": "OpenAI and Gemini APIs go through the local proxy, which translates Claude Code's requests and the answers.",
   "modelsBaseUrl": "Base URL",
   "modelsBaseUrlAnthropicHint": "Without /v1, as ANTHROPIC_BASE_URL: Claude Code adds /v1/messages.",
   "modelsBaseUrlOpenAIHint": "As the upstream documents it; without a version in its path (…/v1), /v1 is added.",
+  "modelsBaseUrlGeminiHint": "As the upstream documents it (usually ending in /v1beta); a bare host gets /v1beta.",
   "modelsCustomUrls": "Custom URLs",
   "modelsCustomUrlsDescription": "Where models are listed and conversations go is made from the Base URL. When the upstream has them elsewhere, give them in full here.",
   "modelsModelsUrl": "Models URL",
@@ -5373,7 +5436,7 @@
       }
     }
   },
-  "modelsEndpointDescription": "Which API this model's requests go to, at the upstream's base URL and with its key: on a relay that serves several, its Claude models at the Anthropic one and its GPT at Responses, say.",
+  "modelsEndpointDescription": "Which API this model's requests go to, at the upstream's base URL and with its key: on a relay that serves several, its Claude models at the Anthropic one, its GPT at Responses and its Gemini at Gemini-compatible, say.",
   "modelsModelEndpointUrlDescription": "Where this model's requests go, in full. Apart from the endpoint type: that says how a request is made, this only where it goes. Empty, the one in grey is used.",
   "modelsImageBadge": "Image",
   "modelsImage": "Image model",
@@ -5409,6 +5472,9 @@
   "updatesSettingsTitle": "Updates",
   "updatesSettingsDescription": "Nexus is updated by running a newer Nexus installer.",
   "updateCurrentVersion": "Current Version",
+  "updateManualInstallTitle": "Update Nexus manually",
+  "updateManualInstallDescription": "Sign in to GitHub with an account that has repository access. Download the Windows x64 installer and check its SHA-256 hash and signature status against the release notes. If both match, close Nexus and run the installer over your current installation.",
+  "updateOpenNexusReleases": "View Nexus Releases",
   "updateLastChecked": "Last checked {time}",
   "@updateLastChecked": {
     "placeholders": {
@@ -5489,6 +5555,9 @@
   },
   "updateDisabled": "Updates are turned off (update.mode is \"none\").",
   "updateUnsupported": "This build of Nexus doesn't update itself.",
+  "updateManualInstallTitle": "Update Nexus manually",
+  "updateManualInstallDescription": "Sign in to GitHub with an account that has repository access. Download the Windows x64 installer and check its SHA-256 hash and signature status against the release notes. If both match, close Nexus and run the installer over your current installation.",
+  "updateOpenNexusReleases": "View Nexus Releases",
   "updateManual": "Nexus can't update itself here ({reason}). Use a newer Nexus installer.",
   "@updateManual": {
     "placeholders": {
@@ -5619,6 +5688,7 @@
     "description": "Command title; the English one is the command catalog's."
   },
   "settingsSectionAppearance": "Appearance",
+  "settingsGeneralKeywords": "git commit message prompt rules attribution window ide claude",
   "settingsAppearanceKeywords": "theme color colour dark light",
   "appearanceSettingsTitle": "Appearance",
   "appearanceSettingsColorTheme": "Color Theme",
@@ -5739,6 +5809,23 @@
   "appearanceSettingsWindowBlurDescription": "The system's blur under the windows (macOS's sidebar material, Windows 11's acrylic): what is behind them shows through the sidebar and the conversation. Off: the windows are opaque.",
   "appearanceSettingsSidebarTimes": "Times in the Sidebar",
   "appearanceSettingsSidebarTimesDescription": "Each agent in the sidebar ends with when it last did something. Off: only its hover tells it.",
+  "appearanceSettingsMessageTimes": "Message Times",
+  "appearanceSettingsMessageTimesDescription": "Show when each message and reply was sent, and date dividers across days. Hover or click a time for the full date and time.",
+  "chatDateYearMonthDay": "{month, select, 1{Jan {day}, {year}} 2{Feb {day}, {year}} 3{Mar {day}, {year}} 4{Apr {day}, {year}} 5{May {day}, {year}} 6{Jun {day}, {year}} 7{Jul {day}, {year}} 8{Aug {day}, {year}} 9{Sep {day}, {year}} 10{Oct {day}, {year}} 11{Nov {day}, {year}} 12{Dec {day}, {year}} other{{year}-{month}-{day}}}",
+  "@chatDateYearMonthDay": {
+    "description": "A full date with year for a chat date divider: month is 1 to 12.",
+    "placeholders": {
+      "year": {
+        "type": "int"
+      },
+      "month": {
+        "type": "String"
+      },
+      "day": {
+        "type": "int"
+      }
+    }
+  },
   "appearanceSettingsMinimapGlass": "Glass Opacity",
   "appearanceSettingsMinimapGlassDescription": "How much the liquid glass over where you are in the minimap shows: its tint, shadow and light. At 0% only the part in view stands out.",
   "appearanceSettingsMinimapGlassLabel": "Minimap glass opacity: {opacity}",
@@ -6201,9 +6288,9 @@
   "tipImportKeybindingsBody": "Bring your keybindings over from VS Code or Cursor.",
   "tipColorThemeBody": "Pick the colors of the chat, the IDE and the terminal.",
   "cmdShowSetupGuide": "Show Setup Guide",
-  "cmdStarOnGitHub": "Star upstream BaoCode on GitHub",
+  "cmdStarOnGitHub": "Star Nexus on GitHub",
   "starPromptMessage": "Enjoying Nexus?",
-  "starPromptDetail": "Nexus is based on the open-source project BaoCode. If you find it useful, consider starring BaoCode on GitHub.",
+  "starPromptDetail": "If you find Nexus useful, consider starring it on GitHub.",
   "starPromptStar": "Star on GitHub",
   "starPromptLater": "Maybe Later",
   "cmdResetFeatureTips": "Reset Feature Tips",
@@ -6726,7 +6813,7 @@
   },
   "settingsSectionMobile": "Mobile",
   "settingsMobileKeywords": "phone iphone android ios pair qr code remote lan",
-  "mobileSettingsDescription": "Follow and drive this computer's agents from BaoCode on your phone: directly on the same network, across the internet through a hole punched in the routers between them, or through BaoCode's relay when neither works. What goes between them is end-to-end encrypted; a relay cannot read it.",
+  "mobileSettingsDescription": "Once a phone is paired, follow and drive this computer's Nexus agents from it: directly on the same network, across the internet through a hole punched in the routers between them, or through a relay when neither works. What goes between them is end-to-end encrypted; a relay cannot read it.",
   "mobileAllow": "Allow Phones to Connect",
   "mobileAllowDescription": "Phones paired with this computer can connect to it, wherever they are.",
   "mobileStatus": "Status",
@@ -6744,22 +6831,14 @@
   "mobileRelayDescription": "Phones that cannot reach this computer directly go through one. It only passes along what is sealed between the two. Nothing to set on the phone: it learns them when paired, and again each time it connects.",
   "mobilePair": "Pair a Phone",
   "mobilePairDescription": "Scan the code with BaoCode on the phone (Me → Paired computers → Pair a computer), or pick this computer under Nearby Computers there.",
-  "mobilePairShow": "Show QR Code",
+  "mobilePairShow": "Show Pairing QR Code",
   "mobilePairCancel": "Cancel",
   "mobilePairNewCode": "New Code",
   "mobilePairCopyLink": "Copy Link",
   "mobilePairQrHint": "Click to copy the link, to paste on the phone",
-  "mobileGetApp": "Get the Phone App",
-  "mobileGetAppDescription": "Scan with the phone's camera: the same downloads as on baocode.dev.",
-  "mobileGetAndroidDetail": "The APK; it keeps itself up to date",
-  "mobileGetIos": "iPhone and iPad",
-  "mobileGetIosDetail": "The beta, on TestFlight",
-  "mobileGetOpen": "Click to open {url}",
-  "@mobileGetOpen": {
-    "placeholders": {
-      "url": {"type": "String"}
-    }
-  },
+  "mobileGetApp": "Nexus for phones",
+  "mobileGetAppDescription": "Nexus does not support a separate phone app yet. Coming soon.",
+  "baocodeWebsiteLink": "Open the BaoCode website (third party)",
   "mobilePairCopied": "Copied",
   "mobilePairExpires": "Good for {minutes} min, once. A phone that cannot scan it can paste the link instead.",
   "@mobilePairExpires": {
@@ -6802,6 +6881,45 @@
   "mobilePhoneRemove": "Remove",
   "mobileThisComputerKey": "This Computer's Key",
   "mobileThisComputerKeyDescription": "The phone shows it too: the same key on both means no one is in between.",
+  "mobilePortmap": "Automatic Port Mapping",
+  "mobilePortmapDescription": "Let Nexus request a UDP port mapping from your router through UPnP, NAT-PMP, or PCP.",
+  "mobilePortmapConfirm": "Change automatic port mapping?",
+  "mobilePortmapConfirmDetail": "Phone connections will briefly drop. Any pairing in progress will need to start again. Already paired phones stay paired.",
+  "mobilePortmapApply": "Apply and Reconnect",
+  "screenViewingRequestTitle": "Screen viewing request",
+  "screenViewingStartingTitle": "Screen viewing approved · starting",
+  "screenViewingActiveTitle": "Screen viewing is active",
+  "screenViewingDevice": "Device: {name}",
+  "@screenViewingDevice": {
+    "placeholders": {"name": {"type": "String"}}
+  },
+  "screenViewingDisplay": "Display: {name}",
+  "@screenViewingDisplay": {
+    "placeholders": {"name": {"type": "String"}}
+  },
+  "screenViewingReadOnly": "Viewing only. The device cannot control this computer.",
+  "screenViewingDeny": "Deny",
+  "screenViewingAllowOnce": "Allow this time",
+  "screenViewingStop": "Stop viewing",
+  "mobileScreenViewing": "Allow Screen Viewing Requests",
+  "mobileScreenViewingDescription": "Paired phones can ask to view one display. Approve each request here. Turns off when Nexus restarts.",
+  "mobileScreenControl": "Allow Remote Control Requests",
+  "mobileScreenControlDescription": "Paired phones can ask to use the keyboard and mouse. Approve each request separately on this computer. Turns off when Nexus restarts.",
+  "mobileVirtualDisplay": "Virtual Display",
+  "mobileVirtualDisplayDescription": "Run the Nexus virtual display tool in an administrator console under your Windows account. Use its arm command, then request activation here within 60 seconds.",
+  "mobileVirtualDisplayActivate": "Request Activation",
+  "mobileVirtualDisplayRequested": "Activation requested. Confirm it in the administrator tool’s prompt.",
+  "mobileVirtualDisplayUnavailable": "No request was delivered. Check that the tool is waiting in this Windows session.",
+  "screenControlRequestTitle": "Remote Control Request",
+  "screenControlStartingTitle": "Starting approved remote control",
+  "screenControlActiveTitle": "Sharing Screen and Input Control",
+  "screenControlDescription": "This device can use this computer's keyboard and mouse. Local input takes priority.",
+  "screenControlAllowOnce": "Allow remote control this time",
+  "screenControlStop": "Stop remote control",
+  "screenClipboardReadPrompt": "Allow this device to read the current clipboard text?",
+  "screenClipboardWritePrompt": "Allow this device to replace the current clipboard text?",
+  "screenClipboardAllowOnce": "Allow this operation",
+  "screenClipboardLocalInput": "Move the mouse or press a key on this computer to enable approval.",
   "mobileDiscoverable": "Find on the Local Network",
   "mobileDiscoverableDescription": "Phones paired with this computer find it on the local network, even after its address changes; while you pair one, new phones list it under Nearby Computers.",
   "mobilePairNearbyHint": "Phones on this network can also pick this computer under Nearby Computers.",
@@ -6832,7 +6950,7 @@
   "mobileRelayAddPick": "Choose…",
   "mobileRelayMode": "How",
   "mobileRelayModeAuto": "Automatic",
-  "mobileRelayModeAutoDescription": "BaoCode's relays, the nearest that answers.",
+  "mobileRelayModeAutoDescription": "Uses the built-in BaoCode relay. There is no second built-in relay to fall back to.",
   "mobileRelayModePinned": "Your List",
   "mobileRelayModePinnedDescription": "The relays you list, in order: the next when one cannot be reached, and back to an earlier one once it can. BaoCode's, or custom addresses.",
   "mobileRelayModeDirect": "Direct Only",
@@ -6951,9 +7069,11 @@
   "stashFormatClear": "Clear formatting",
   "stashPolish": "Polish",
   "stashPolishing": "Polishing…",
+  "stashCancelPolish": "Stop polishing",
   "stashPolishHint": "Has AI make the selection clearer, in your words, without adding structure",
   "composerPolish": "Enhance prompt",
   "composerPolishing": "Enhancing…",
+  "composerCancelPolish": "Stop enhancing",
   "composerPolishHint": "Enhance prompt: the auxiliary model makes the message a clearer, more specific prompt for the agent, filling in what you left vague; pictures, files, code and links stay as they are; Undo takes it back",
   "composerPolishFailed": "Could not enhance the prompt: {error}",
   "@composerPolishFailed": {
@@ -6963,6 +7083,17 @@
       }
     }
   },
+  "generalSettingsComposerSendShortcut": "Send message",
+  "generalSettingsComposerSendShortcutDescription": "Choose which key sends a message in the chat input.",
+  "generalSettingsComposerSendEnter": "Enter",
+  "gitCommitMessagePromptSetting": "Git commit message rules",
+  "gitCommitMessagePromptSettingDescription": "Custom rules for Generate Commit Message. Leave empty to use the built-in rules. (git.commitMessagePrompt)",
+  "gitCommitMessagePromptPlaceholder": "e.g. Write in Chinese using Conventional Commits with an emoji prefix (✨ feat:, 🐛 fix:), under 100 characters.",
+  "gitCommitMessagePromptReset": "Reset",
+  "generalSettingsComposerSendCmdEnter": "Cmd+Enter",
+  "generalSettingsAutoKeepChanges": "Always Accept File Changes",
+  "generalSettingsAutoKeepChangesDescription": "Accept pending and future agent edits across chats without keeping them for review. Editing an earlier message can still rewind files.",
+  "generalSettingsComposerSendCtrlEnter": "Ctrl+Enter",
   "generalSettingsComposerPolish": "Enhance Prompt button",
   "generalSettingsComposerPolishDescription": "A button in the message box that has the auxiliary model make what you wrote a clearer, more specific prompt before you send it",
   "generalSettingsLiveTurnStats": "Live Speed and Time",
@@ -7694,6 +7825,46 @@
   "sshSettingsAdd": "Add Server…",
   "sshSettingsEdit": "Edit…",
   "sshSettingsConnect": "Connect",
+  "sshSettingsRefreshClaude": "Refresh CLI",
+  "sshSettingsClaudeFound": "Claude Code found at {path}",
+  "@sshSettingsClaudeFound": {"placeholders": {"path": {"type": "String"}}},
+  "sshSettingsClaudeNotFound": "Claude Code is not installed on this host.",
+  "sshSettingsClaudeRefreshUnsupported": "Update the remote server to refresh CLI discovery.",
+  "sshSettingsClaudeRefreshFailed": "Could not refresh CLI discovery on this host.",
+  "sshSettingsAgyCheck": "Check ACP",
+  "sshSettingsAgyTitle": "Antigravity model check",
+  "sshSettingsAgyModelsFound": "{count, plural, one{1 model available on this host:} other{{count} models available on this host:}}",
+  "@sshSettingsAgyModelsFound": {"placeholders": {"count": {"type": "int"}}},
+  "sshSettingsAgyMoreModels": "… and {count} more",
+  "@sshSettingsAgyMoreModels": {"placeholders": {"count": {"type": "int"}}},
+  "sshSettingsAgyNotFound": "Antigravity CLI was not found on this host.",
+  "sshSettingsAgySignInRequired": "Sign in to Antigravity on this host, then check again.",
+  "sshSettingsAgyCheckUnsupported": "Update the Nexus SSH server to check Antigravity models.",
+  "sshSettingsAgyCheckFailed": "Could not read Antigravity models on this host.",
+  "sshSettingsAgyCancelSignIn": "Cancel ACP sign-in",
+  "sshSettingsAgySignIn": "Sign in to ACP",
+  "sshSettingsAgySignInFailed": "Could not complete Antigravity sign-in on this host.",
+  "sshSettingsAgySignInUnsupported": "Update the Nexus SSH server to sign in to Antigravity.",
+  "sshSettingsAgyAuthorizeDetail": "Continue to Google in your browser to authorize Antigravity on this SSH host.",
+  "sshSettingsAgyOpenBrowser": "Open browser",
+  "sshSettingsAgyCodeDetail": "Paste the authorization code shown in your browser.",
+  "sshSettingsAgyCode": "Authorization code",
+  "sshSettingsAgySubmitCode": "Submit code",
+  "sshSettingsAgyWaitingBrowser": "Complete authorization in your browser, then return to Nexus.",
+  "sshSettingsAgyCallbackUnavailable": "Could not open the local callback port. Retry after it becomes available.",
+  "sshSettingsAgyBrowserFailed": "Could not open the system browser.",
+  "sshSettingsAgyQuota": "ACP Quota",
+  "sshSettingsAgyQuotaLoading": "Reading quota…",
+  "sshSettingsAgyQuotaTitle": "Antigravity quota",
+  "sshSettingsAgyQuotaUnsupported": "Update the Nexus SSH server to view Antigravity quota.",
+  "sshSettingsAgyQuotaFailed": "Could not read Antigravity quota on this host.",
+  "sshSettingsAgyQuotaEmpty": "This host returned no Antigravity quota.",
+  "sshSettingsAgyQuotaDaily": "Daily",
+  "sshSettingsAgyQuotaWeekly": "Weekly",
+  "sshSettingsAgyQuotaRemaining": "{window} · {percent} remaining",
+  "@sshSettingsAgyQuotaRemaining": {"placeholders": {"window": {"type": "String"}, "percent": {"type": "String"}}},
+  "sshSettingsAgyQuotaReset": "Resets {date} at {time} (local time)",
+  "@sshSettingsAgyQuotaReset": {"placeholders": {"date": {"type": "String"}, "time": {"type": "String"}}},
   "sshSettingsDisconnect": "Disconnect",
   "sshSettingsDisconnectTitle": "Disconnect from {host}?",
   "@sshSettingsDisconnectTitle": {"placeholders": {"host": {"type": "String"}}},
@@ -7704,7 +7875,7 @@
   "@sshSettingsVia": {"placeholders": {"host": {"type": "String"}}},
   "sshSettingsTyped": "As typed",
   "sshSettingsConfigHosts": "Hosts of ~/.ssh/config",
-  "sshSettingsConfigHostsDescription": "Changed in that file; their core is Automatic.",
+  "sshSettingsConfigHostsDescription": "Edit the connection in that file and pick each host’s core here.",
   "sshSettingsOpenConfig": "Open File",
   "sshServerAddTitle": "Add SSH Server",
   "sshServerAddSubtitle": "Saved to the remote list: connect to it in one click.",
@@ -7740,6 +7911,11 @@
   "sshServerCoreCliHint": "The server's Claude Code CLI, installed there if it has none.",
   "sshServerJump": "Jump Host (optional)",
   "sshServerNoJump": "None: connect directly",
+  "sshServerJumpPin": "Jump host Ed25519 fingerprint (optional)",
+  "sshServerJumpPinHint": "Enter the fingerprint verified through a trusted channel to reuse the jump-host sign-in for this session. Leave blank for the usual OpenSSH connection.",
+  "sshServerJumpPinInvalid": "Enter a valid Ed25519 SHA256 fingerprint from OpenSSH.",
+  "sshServerJumpPinRejected": "The jump host Ed25519 fingerprint could not be verified. Compare the saved fingerprint with a trusted value before reconnecting.",
+  "sshServerJumpPinUnsupported": "Reuse requires a saved, direct jump host with an explicit user and Password selected (keyboard-interactive). Clear the fingerprint to use OpenSSH as before.",
   "sshServerSaveConnect": "Save and Connect",
   "sshServerSave": "Save",
   "sshServerHostRequired": "Enter the server's domain or IP",
@@ -7761,6 +7937,7 @@
   "remoteFailNoSsh": "There is no ssh on this computer: install the OpenSSH client.",
   "remoteFailAuth": "The server refused to sign in: check the user, password or key.",
   "remoteFailCancelled": "Signing in was cancelled.",
+  "remoteFailSignInRequired": "Sign-in is required to reconnect (such as a verification code or password). Click Retry when ready.",
   "remoteFailHostKey": "The server's key is not known, and your ssh config says not to accept new ones (StrictHostKeyChecking).",
   "remoteFailHostKeyChanged": "The server's key changed since the last connection: it was reinstalled, or someone is in between.",
   "remoteFailUnreachable": "The server could not be reached: check the address, port and network.",
@@ -7830,15 +8007,12 @@
   "@channelAccountBlocked": {"description": "The channel's account site's firewall (e.g. Cloudflare) refused the app's requests; not a sign-out.", "placeholders": {"site": {"type": "String"}, "request": {"type": "String", "example": "POST /api/v1/auth/refresh"}}},
   "settingsSectionAbout": "About",
   "aboutTagline": "Open-source Agent control plane, not just an interface.",
+  "aboutUpstreamCredit": "Nexus is based on the open-source project BaoCode.",
   "aboutVersion": "Version {version} ({build})",
   "@aboutVersion": {"placeholders": {"version": {"type": "String"}, "build": {"type": "int"}}},
   "aboutRepository": "{repository} · free and open source, under the GPL-3.0",
   "@aboutRepository": {"placeholders": {"repository": {"type": "String"}}},
-  "aboutWebsite": "BaoCode website",
-  "aboutChangelog": "BaoCode changelog",
-  "aboutChangelogDetail": "What each version changed",
-  "aboutFeedback": "BaoCode feedback",
-  "aboutFeedbackDetail": "Open an issue on GitHub, or see those others opened",
+  "aboutFeedback": "Nexus feedback",
   "aboutOpen": "Open",
   "aboutDeviceId": "Device ID",
   "aboutCopy": "Copy",
@@ -8714,6 +8888,7 @@
   "ustatCacheHit": "Cache hit rate",
   "ustatCacheDetail": "{read} read · {written} written",
   "@ustatCacheDetail": {"placeholders": {"read": {"type": "String"}, "written": {"type": "String"}}},
+  "ustatCacheUnreported": "Not reported",
   "ustatFirstToken": "Time to first token",
   "ustatDurationDetail": "{duration} per call on average",
   "@ustatDurationDetail": {"placeholders": {"duration": {"type": "String"}}},
@@ -9266,5 +9441,37 @@
   "tailReadOnlyHint": "Read-only while tailing (tail -f). Stop tailing to edit.",
   "@tailReadOnlyHint": {
     "description": "Inline tooltip shown at the caret when trying to edit a file while tail mode is active."
+  },
+  "remoteHostDialogTitle": "Open Remote Project",
+  "remoteHostDialogSubtitle": "Choose a saved server or add a new SSH connection",
+  "remoteFileHostDialogTitle": "Open Remote File",
+  "remoteFileHostDialogSubtitle": "Choose a host to browse its files",
+  "remoteHostSearchPlaceholder": "Filter hosts or enter user@host[:port]",
+  "remoteNoMatchingHosts": "No matching hosts",
+  "remoteDirectConnectSubtitle": "Connect directly via SSH",
+  "remoteClearSearch": "Clear",
+  "explorerCompactFoldersSetting": "Compact folders",
+  "explorerCompactFoldersSettingDescription": "Render folders in a compact form, combining single child folders into one row (e.g. java/com/example). (explorer.compactFolders)",
+  "gitLogBranchCount": "{count} branches",
+  "@gitLogBranchCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "gitBranchAddToLog": "Add to Log Filter",
+  "gitBranchRemoveFromLog": "Remove from Log Filter",
+  "terminalCopyOnSelectionSetting": "Terminal: Copy on Selection",
+  "@terminalCopyOnSelectionSetting": {
+    "description": "Settings label for terminal.integrated.copyOnSelection."
+  },
+  "terminalCopyOnSelectionSettingDescription": "Copy text selected in the terminal to the clipboard automatically.",
+  "@terminalCopyOnSelectionSettingDescription": {
+    "description": "Settings description for terminal.integrated.copyOnSelection."
+  },
+  "termCopyOnSelection": "Copy on Selection",
+  "@termCopyOnSelection": {
+    "description": "Terminal context menu toggle for copying selected text automatically."
   }
 }

@@ -99,7 +99,10 @@ class LanguageService extends ChangeNotifier {
   }
 
   /// The active document, or its text, changed: its symbols follow.
-  void documentChanged() => _symbols?.update(_workspace?.active);
+  void documentChanged() {
+    final active = _workspace?.active;
+    _symbols?.update(active != null && active.isLocal ? null : active);
+  }
 
   /// The display language can be read: what waited for it is done.
   void localized() {
@@ -153,7 +156,7 @@ class LanguageService extends ChangeNotifier {
     final languages = _languages;
     if (workspace == null || languages == null) return;
     final l10n = host.context?.l10n ?? englishLocalizations;
-    final targetPath = path ?? workspace.active?.path;
+    final targetPath = path ?? workspace.activePath;
     Future<String> read() async {
       var lines = languages.logFor(serverId, path: targetPath);
       if (lines.isEmpty && targetPath != null) {
@@ -235,7 +238,10 @@ class LanguageService extends ChangeNotifier {
   List<LspDocumentSymbol> get symbolPath {
     final symbols = _symbols;
     final active = _workspace?.active;
-    if (symbols == null || active == null || symbols.path != active.path) {
+    if (symbols == null ||
+        active == null ||
+        active.isLocal ||
+        symbols.path != active.path) {
       return const [];
     }
     return ideSymbolPathAt(symbols.symbols, caret);
@@ -243,7 +249,7 @@ class LanguageService extends ChangeNotifier {
 
   /// [symbol] of the active file shown.
   void revealSymbol(LspDocumentSymbol symbol) {
-    final path = _workspace?.active?.path;
+    final path = _workspace?.activePath;
     if (path == null) return;
     unawaited(host.openLocation(IdeLocation(path, symbol.selectionRange)));
   }
@@ -253,8 +259,11 @@ class LanguageService extends ChangeNotifier {
   /// (`FileBasedRecommendations`): a notification with Install.
   void recommendServers() {
     final languages = _languages;
-    final path = _workspace?.active?.path;
-    if (!_localized || languages == null || path == null) return;
+    final active = _workspace?.active;
+    if (!_localized || languages == null || active == null || active.isLocal) {
+      return;
+    }
+    final path = active.path;
     for (final status in languages.statusFor(path)) {
       if (status.state == LanguageServerState.missing &&
           status.installable &&
@@ -313,8 +322,9 @@ class LanguageService extends ChangeNotifier {
     final ids = {
       id,
       for (final doc in workspace.documents)
-        for (final status in languages.statusFor(doc.path))
-          if (status.serverId.split('#').first == id) status.serverId,
+        if (!doc.isLocal)
+          for (final status in languages.statusFor(doc.path))
+            if (status.serverId.split('#').first == id) status.serverId,
     };
     ids.forEach(languages.retry);
   }
@@ -327,11 +337,12 @@ class LanguageService extends ChangeNotifier {
     if (languages == null || workspace == null) return const {};
     return {
       for (final doc in workspace.documents)
-        for (final status in languages.statusFor(doc.path))
-          if (status.state == LanguageServerState.missing &&
-              status.installable &&
-              !_ignored().contains(status.serverId))
-            status.serverId.split('#').first,
+        if (!doc.isLocal)
+          for (final status in languages.statusFor(doc.path))
+            if (status.state == LanguageServerState.missing &&
+                status.installable &&
+                !_ignored().contains(status.serverId))
+              status.serverId.split('#').first,
     };
   }
 

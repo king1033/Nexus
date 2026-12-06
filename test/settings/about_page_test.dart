@@ -1,3 +1,5 @@
+import 'package:baocode/chat/widgets/bao_wordmark.dart';
+import 'package:baocode/icons/brand_logos.dart';
 import 'package:baocode/l10n/app_localizations.dart';
 import 'package:baocode/link/link_host.dart';
 import 'package:baocode/settings/pages/about_page.dart';
@@ -32,31 +34,45 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets(
-    'shows the Nexus name and slogan alongside the BaoCode upstream',
-    (tester) async {
-      await show(tester, const Locale('zh'));
-      expect(find.text('关于'), findsOneWidget);
-      expect(find.text('Nexus'), findsOneWidget);
-      expect(find.text('开源 Agent 控制面，不仅仅是界面'), findsOneWidget);
-      expect(
-        find.text(
-          '版本 ${currentAppVersion.marketing}（${currentAppVersion.build}）',
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.text('github.com/baocode-dev/baocode · 免费开源，GPL-3.0 许可证'),
-        findsOneWidget,
-      );
-      expect(find.text('去 GitHub 点 Star'), findsOneWidget);
-      expect(find.text('baocode.dev'), findsOneWidget);
-      expect(find.text('BaoCode 更新日志'), findsOneWidget);
-      expect(find.text('BaoCode 问题反馈'), findsOneWidget);
-      expect(find.text('设备 ID'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('shows the Nexus name, slogan and its own repository', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await show(tester, const Locale('zh'));
+    expect(find.text('关于'), findsOneWidget);
+    expect(find.byType(NexusWordmark), findsOneWidget);
+    expect(find.byType(NexusLogo), findsOneWidget);
+    expect(find.text('开源 Agent 控制面，不仅仅是界面'), findsOneWidget);
+    expect(
+      find.text(
+        '版本 ${currentAppVersion.marketing}（${currentAppVersion.build}）',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('github.com/king1033/Nexus · 免费开源，GPL-3.0 许可证'),
+      findsOneWidget,
+    );
+    expect(find.text('去 GitHub 点 Star'), findsOneWidget);
+    expect(find.text('Nexus 问题反馈'), findsOneWidget);
+    expect(find.text('github.com/king1033/Nexus/issues'), findsOneWidget);
+    expect(find.textContaining('BaoCode'), findsOneWidget);
+    expect(find.text('Nexus 基于开源项目 BaoCode。'), findsOneWidget);
+    expect(find.text('设备 ID'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await show(tester, const Locale('en'));
+    expect(find.text('Nexus feedback'), findsOneWidget);
+    expect(find.text('github.com/king1033/Nexus/issues'), findsOneWidget);
+    expect(find.textContaining('BaoCode'), findsOneWidget);
+    expect(
+      find.text('Nexus is based on the open-source project BaoCode.'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('this computer\'s device id, copied for a relay\'s list', (
     tester,
@@ -101,7 +117,7 @@ void main() {
   test('its links', () {
     expect(
       AboutSettingsPage.issues,
-      Uri.parse('https://github.com/baocode-dev/baocode/issues'),
+      Uri.parse('https://github.com/king1033/Nexus/issues'),
     );
   });
 }

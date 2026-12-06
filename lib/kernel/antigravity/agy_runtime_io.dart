@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:ffi' show Abi;
 import 'dart:io';
 
+import 'package:bao_remote/acp.dart'
+    show AgyProcessTransport, isAgySignInRequired, parseAgyUsageOutput;
 import 'package:bao_remote/local.dart' show ClaudeEnvironment;
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -84,7 +86,7 @@ class LocalAgyRuntime implements AgyRuntime {
     ...await NetworkProxy.instance.environment(),
     // BaoCode updates it (see [install]): agy's own updater would swap the
     // build under the sessions running on it.
-    'AGY_CLI_DISABLE_AUTO_UPDATE': '1',
+    'AGY_CLI_DISABLE_AUTO_UPDATE': 'true',
   };
 
   /// `agy acp` as each conversation runs it: its conversations in [home].
@@ -121,7 +123,15 @@ class LocalAgyRuntime implements AgyRuntime {
         environment: await _runEnvironment(),
         includeParentEnvironment: Platform.isWindows,
       );
-      return AgyProcessTransport(process);
+      _live.add(process);
+      unawaited(registry.add(process.pid));
+      return AgyProcessTransport(
+        process,
+        onExit: () {
+          _live.remove(process);
+          unawaited(registry.remove(process.pid));
+        },
+      );
     } on ProcessException catch (error) {
       throw AgyUnavailable(
         'Antigravity could not start',
@@ -366,42 +376,247 @@ class LocalAgyRuntime implements AgyRuntime {
 
   // --- The account -----------------------------------------------------------------
 
+  String? _catalogRoot;
+  _AccountCatalog? _catalog;
+  Future<List<AgyModel>>? _listing;
+  var _authGeneration = 0;
+
+  void _useCatalogRoot(String currentRoot) {
+    if (_catalogRoot == currentRoot) return;
+    _catalogRoot = currentRoot;
+    _authGeneration++;
+    _listing = null;
+    _catalog = _AccountCatalog.read(currentRoot);
+    _resetQuota();
+  }
+
+  final _quotaChanges = StreamController<void>.broadcast();
+  ({AgyQuota quota, DateTime time})? _quota;
+  Future<AgyQuota>? _quotaRequest;
+
   @override
-  Future<List<AgyModel>> models() async {
+  Stream<void> get quotaChanges => _quotaChanges.stream;
+
+  @override
+  AgyQuota? get cachedQuota {
+    _useCatalogRoot(root);
+    return _quota?.quota;
+  }
+
+  @override
+  Future<AgyQuota> quota({bool refresh = false}) {
+    final currentRoot = root;
+    _useCatalogRoot(currentRoot);
+    if (_quota case (:final quota, :final time)?
+        when !refresh &&
+            DateTime.now().difference(time) < const Duration(minutes: 1)) {
+      return Future.value(quota);
+    }
+    if (_quotaRequest case final running?) return running;
+    final generation = _authGeneration;
+    return _quotaRequest = _readQuota(currentRoot, generation).whenComplete(() {
+      if (_authGeneration == generation) _quotaRequest = null;
+    });
+  }
+
+  Future<AgyQuota> _readQuota(String currentRoot, int generation) async {
     final executable = await _executable();
-    final ProcessResult result;
+    final profile = await Directory(home).create(recursive: true);
+    final (code, output, errors) = await _runProbe(
+      executable,
+      profile.path,
+      await _runEnvironment(),
+      const ['--print', '/usage', '--output-format', 'json'],
+    );
+    if (generation != _authGeneration || root != currentRoot) {
+      throw const AgyUnavailable(
+        'Antigravity sign-in changed during discovery',
+      );
+    }
+    if (parseAgyUsageOutput(output) case final result? when code == 0) {
+      _quota = (quota: result, time: DateTime.now());
+      _quotaChanges.add(null);
+      return result;
+    }
+    if (isAgySignInRequired('$output\n$errors')) {
+      _clearAccount();
+      throw const AgyUnavailable('Sign in to Antigravity', signIn: true);
+    }
+    throw const AgyUnavailable('Antigravity did not report its quota');
+  }
+
+  void _resetQuota() {
+    _quotaRequest = null;
+    if (_quota == null) return;
+    _quota = null;
+    _quotaChanges.add(null);
+  }
+
+  @override
+  String? get signedInAccount {
+    _useCatalogRoot(root);
+    return _catalog?.account;
+  }
+
+  @override
+  Future<List<AgyModel>> models({bool refresh = false}) {
+    final currentRoot = root;
+    _useCatalogRoot(currentRoot);
+    if (_catalog case final catalog? when !refresh) {
+      return Future.value(catalog.models);
+    }
+    if (_listing case final running?) return running;
+    final generation = _authGeneration;
+    final operation = _listModels(currentRoot, generation);
+    return _listing = operation.whenComplete(() {
+      if (_authGeneration == generation) _listing = null;
+    });
+  }
+
+  Future<List<AgyModel>> _listModels(String currentRoot, int generation) async {
+    final executable = await _executable();
+    final profile = await Directory(home).create(recursive: true);
+    final environment = await _runEnvironment();
+    Directory? temporary;
     try {
-      result = await Process.run(
+      temporary = await Directory.systemTemp.createTemp('nexus-agy-models-');
+    } on FileSystemException {
+      // The catalog is still available without the optional account log.
+    }
+    final log = temporary == null
+        ? null
+        : File(p.join(temporary.path, 'models.log'));
+    try {
+      Future<(int, String, String)> run(List<String> args) =>
+          _runProbe(executable, profile.path, environment, args);
+      var (code, output, errors) = await run([
+        if (log != null) ...['--log-file', log.path],
+        'models',
+      ]);
+      if (log != null &&
+          code != 0 &&
+          errors.contains('--log-file') &&
+          !isAgySignInRequired(errors)) {
+        (code, output, errors) = await run(const ['models']);
+      }
+      if (generation != _authGeneration || root != currentRoot) {
+        throw const AgyUnavailable(
+          'Antigravity sign-in changed during discovery',
+        );
+      }
+      final models = code == 0 ? parseAgyModels(output) : const <AgyModel>[];
+      if (models.isNotEmpty) {
+        final catalog = _AccountCatalog(
+          _readAccount(log),
+          List.unmodifiable(models),
+        );
+        _catalog = catalog;
+        catalog.save(currentRoot);
+        return catalog.models;
+      }
+      if (isAgySignInRequired('$output\n$errors')) {
+        _clearAccount();
+        throw const AgyUnavailable('Sign in to Antigravity', signIn: true);
+      }
+      throw const AgyUnavailable('Antigravity listed no models');
+    } finally {
+      if (temporary != null) {
+        try {
+          await temporary.delete(recursive: true);
+        } on FileSystemException {
+          // The CLI has already exited.
+        }
+      }
+    }
+  }
+
+  void _clearAccount() {
+    final currentRoot = root;
+    _useCatalogRoot(currentRoot);
+    _authGeneration++;
+    _listing = null;
+    _catalog = null;
+    _resetQuota();
+    _AccountCatalog.clear(currentRoot);
+  }
+
+  static String? _readAccount(File? log) {
+    if (log == null) return null;
+    const limit = 256 * 1024;
+    try {
+      if (FileSystemEntity.typeSync(log.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        return null;
+      }
+      final input = log.openSync();
+      try {
+        final size = input.lengthSync();
+        input.setPositionSync(size > limit ? size - limit : 0);
+        final text = utf8.decode(input.readSync(limit), allowMalformed: true);
+        const email =
+            r'([A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+)';
+        for (final prefix in [
+          r'applyAuthResult:\s*email=',
+          r'authenticated successfully as\s+',
+        ]) {
+          final account = RegExp('$prefix$email')
+              .allMatches(text)
+              .lastOrNull
+              ?.group(1);
+          if (account != null && account.length <= 254) return account;
+        }
+      } finally {
+        input.closeSync();
+      }
+    } on FileSystemException {
+      // Account display is optional.
+    }
+    return null;
+  }
+
+  static Future<(int, String, String)> _runProbe(
+    String executable,
+    String cwd,
+    Map<String, String> environment,
+    List<String> arguments,
+  ) async {
+    final Process child;
+    try {
+      child = await Process.start(
         executable,
-        const ['models'],
-        environment: await _runEnvironment(),
+        arguments,
+        workingDirectory: cwd,
+        environment: environment,
         includeParentEnvironment: Platform.isWindows,
-        stdoutEncoding: const Utf8Codec(allowMalformed: true),
-        stderrEncoding: const Utf8Codec(allowMalformed: true),
-      ).timeout(_wait);
+      );
+    } on ProcessException {
+      throw const AgyUnavailable('Antigravity could not start');
+    }
+    child.stdin.done.ignore();
+    child.stdin.close().ignore();
+    final done = (
+      child.exitCode,
+      _readProbeOutput(child.stdout),
+      _readProbeOutput(child.stderr),
+    ).wait;
+    try {
+      return await done.timeout(_wait);
     } on TimeoutException {
-      throw const AgyUnavailable('Antigravity did not list its models');
-    } on ProcessException catch (error) {
-      throw AgyUnavailable(
-        'Antigravity could not start',
-        detail: error.message,
-      );
+      child.kill(ProcessSignal.sigkill);
+      await done
+          .timeout(const Duration(seconds: 3))
+          .then<void>((_) {}, onError: (Object _) {});
+      throw const AgyUnavailable('Antigravity did not finish the query');
     }
-    final output = '${result.stdout}';
-    final models = parseAgyModels(output);
-    if (models.isNotEmpty) return models;
-    final said = '$output\n${result.stderr}'.trim();
-    if (RegExp(
-      r'log ?in|sign ?in|logged',
-      caseSensitive: false,
-    ).hasMatch(said)) {
-      throw AgyUnavailable(
-        'Sign in to Antigravity',
-        signIn: true,
-        detail: said,
-      );
+  }
+
+  static Future<String> _readProbeOutput(Stream<List<int>> stream) async {
+    const limit = 1024 * 1024;
+    final bytes = <int>[];
+    await for (final chunk in stream) {
+      bytes.addAll(chunk.take(limit - bytes.length));
     }
-    throw AgyUnavailable('Antigravity listed no models', detail: said);
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   /// Runs [use] on an agy of its own, initialized, and ends it.
@@ -428,6 +643,7 @@ class LocalAgyRuntime implements AgyRuntime {
       await connection
           .request('authenticate', {'methodId': 'oauth-personal'})
           .timeout(const Duration(minutes: 10));
+      _clearAccount();
     } on TimeoutException {
       throw const AgyUnavailable('Signing in to Antigravity timed out');
     } on AcpError catch (error) {
@@ -442,6 +658,7 @@ class LocalAgyRuntime implements AgyRuntime {
   Future<void> signOut() => _session((connection) async {
     try {
       await connection.request('logout', {}).timeout(_wait);
+      _clearAccount();
     } on AcpError catch (error) {
       throw AgyUnavailable(
         'Signing out of Antigravity did not finish',
@@ -480,102 +697,90 @@ class LocalAgyRuntime implements AgyRuntime {
 }
 
 /// An `agy acp` process, its stdio as an [AcpTransport].
-class AgyProcessTransport implements AcpTransport {
-  AgyProcessTransport(this._process) {
-    LocalAgyRuntime._live.add(_process);
-    unawaited(LocalAgyRuntime.registry.add(_process.pid));
-    _process.stdout
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter())
-        .listen(_line, onDone: _stdoutDone);
-    _process.stderr
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .transform(const LineSplitter())
-        .listen(_stderrLine);
-    unawaited(
-      _process.exitCode.then((code) {
-        _code = code;
-        LocalAgyRuntime._live.remove(_process);
-        unawaited(LocalAgyRuntime.registry.remove(_process.pid));
-        _finish();
-      }),
-    );
-  }
+class _AccountCatalog {
+  const _AccountCatalog(this.account, this.models);
 
-  final Process _process;
-  final StreamController<Map<String, Object?>> _messages =
-      StreamController.broadcast();
-  final List<String> _stderr = [];
-  final Completer<AcpExit> _exit = Completer();
-  int? _code;
-  bool _stdoutClosed = false;
+  final String? account;
+  final List<AgyModel> models;
 
-  @override
-  Stream<Map<String, Object?>> get messages => _messages.stream;
+  static File _file(String root) => File(p.join(root, 'account_cache.json'));
 
-  @override
-  Future<AcpExit> get exited => _exit.future;
-
-  void _line(String line) {
-    if (line.trim().isEmpty) return;
+  static _AccountCatalog? read(String root) {
     try {
-      if (jsonDecode(line) case final Map<String, Object?> message) {
-        _messages.add(message);
-        return;
+      final file = _file(root);
+      if (FileSystemEntity.typeSync(file.path, followLinks: false) !=
+              FileSystemEntityType.file ||
+          file.lengthSync() > 1024 * 1024) {
+        return null;
       }
+      if (jsonDecode(file.readAsStringSync()) case {
+        'account': final String? account,
+        'models': final List<Object?> rows,
+      }) {
+        final models = <AgyModel>[];
+        for (final row in rows) {
+          if (row
+              case {
+                'id': final String id,
+                'label': final String label,
+                'efforts': final List<Object?> efforts,
+              }
+              when id.isNotEmpty && efforts.every((level) => level is String)) {
+            models.add(
+              AgyModel(
+                id,
+                label,
+                efforts: List.unmodifiable(efforts.cast<String>()),
+              ),
+            );
+          } else {
+            return null;
+          }
+        }
+        if (models.isNotEmpty) {
+          return _AccountCatalog(account, List.unmodifiable(models));
+        }
+      }
+    } on FileSystemException {
+      // No usable cache.
     } on FormatException {
-      // Not protocol: kept to say why it failed.
+      // Refresh from the CLI.
     }
-    _stderrLine(line);
+    return null;
   }
 
-  void _stderrLine(String line) {
-    _stderr.add(line);
-    if (_stderr.length > 30) _stderr.removeAt(0);
-  }
-
-  void _stdoutDone() {
-    _stdoutClosed = true;
-    _finish();
-  }
-
-  /// Whether it is gone, or going.
-  bool get ended => _code != null || _closing;
-  bool _closing = false;
-
-  void _finish() {
-    final code = _code;
-    if (code == null || !_stdoutClosed || _exit.isCompleted) return;
-    _exit.complete(AcpExit(code, _stderr.join('\n')));
-    unawaited(_messages.close());
-  }
-
-  @override
-  void write(Map<String, Object?> message) {
-    if (_code != null) return;
+  void save(String root) {
+    final target = _file(root);
+    Directory? temporary;
     try {
-      _process.stdin.writeln(jsonEncode(message));
-    } on StateError {
-      // Closed under us: the exit follows.
+      temporary = Directory(root).createTempSync('.catalog-');
+      final file = File(p.join(temporary.path, 'catalog.json'));
+      file.writeAsStringSync(
+        jsonEncode({
+          'account': account,
+          'models': [
+            for (final model in models)
+              {'id': model.id, 'label': model.label, 'efforts': model.efforts},
+          ],
+        }),
+      );
+      file.renameSync(target.path);
+    } on FileSystemException {
+      // The in-memory result remains usable.
+    } finally {
+      try {
+        temporary?.deleteSync(recursive: true);
+      } on FileSystemException {
+        // Best-effort cleanup of the temporary directory.
+      }
     }
   }
 
-  @override
-  void close() {
-    if (_code != null) return;
-    _closing = true;
-    unawaited(_process.stdin.close().catchError((_) {}));
-    if (Platform.isWindows) {
-      unawaited(
-        Process.run('taskkill', [
-          '/pid',
-          '${_process.pid}',
-          '/T',
-          '/F',
-        ]).then<void>((_) {}, onError: (Object _) => _process.kill()),
-      );
-    } else {
-      _process.kill();
+  static void clear(String root) {
+    try {
+      _file(root).deleteSync();
+    } on FileSystemException {
+      // Already absent or inaccessible.
     }
   }
 }

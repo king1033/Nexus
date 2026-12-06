@@ -147,6 +147,20 @@ void main() {
       ]);
     });
 
+    test('a worker post stays open without stealing the prompt footer', () {
+      final folds = _fold([
+        _prompt(),
+        _read,
+        const UserMessageItem(text: 'Worker update', fromAgent: 'parser'),
+        _read,
+        _grep,
+        const AssistantTextItem('Summary', finalReply: true),
+      ]);
+      expect(folds.workAt(2), isNull);
+      expect(folds.workAt(3)?.end, 5);
+      expect(folds.turnEndingAt(5), 0);
+    });
+
     test('the turn under way is the last sent, not one queued after it', () {
       final items = [
         _prompt(),
@@ -411,11 +425,67 @@ void main() {
       );
     });
 
+    test('a multi-part answer stays open when later work starts', () {
+      final folds = _fold([
+        _prompt(),
+        _read,
+        _grep,
+        const AssistantTextItem('First part', finalReply: true),
+        const ThinkingItem(text: 'More context', tokens: 5, seconds: 1),
+        const AssistantTextItem('Second part'),
+        const UserMessageItem(text: 'Worker update', queued: true),
+        _read,
+        const AssistantTextItem('Separate reply', unprompted: true),
+      ], live: true);
+      expect(folds.workAt(1)?.end, 3);
+      expect(folds.workAt(3), isNull);
+      expect(folds.replyContinuesAt(3), isTrue);
+      expect(folds.turnEndingAt(3), isNull);
+      expect(folds.turnEndingAt(5), 0);
+      expect(folds.turnEndingAt(6), isNull);
+      expect(folds.turnEndingAt(7), isNull);
+      expect(folds.turnEndingAt(8), isNull);
+    });
+
     test('the turn under way, and one not timed, end nowhere', () {
       final items = [_prompt(null), _answer, _prompt(), _read];
       final folds = _fold(items, live: true);
       expect(folds.turnEndingAt(1), isNull);
       expect(folds.turnEndingAt(3), isNull);
+    });
+
+    const compacted = NoticeItem(NoticeKind.compaction, 'Context compacted');
+
+    test('a compaction-only turn has no footer', () {
+      final folds = _fold([
+        const UserMessageItem(text: '/compact', worked: Duration(seconds: 1)),
+        compacted,
+      ]);
+      expect(folds.turnEndingAt(0), isNull);
+      expect(folds.turnEndingAt(1), isNull);
+    });
+
+    test('a trailing compaction keeps the footer on the previous answer', () {
+      const queued = UserMessageItem(text: 'Next', queued: true);
+      final folds = _fold([
+        _prompt(),
+        _read,
+        _grep,
+        _answer,
+        compacted,
+        queued,
+      ]);
+      expect(folds.turnEndingAt(3), 0);
+      expect(folds.turnEndingAt(4), isNull);
+      expect(folds.workAt(1)?.end, 3);
+      expect(folds.workAt(4), isNull);
+    });
+
+    test('a compaction divider stays visible inside closed work', () {
+      final folds = _fold([_prompt(), _read, compacted, _grep, _answer]);
+      expect(folds.workAt(2), isNotNull);
+      expect(folds.rowAt(2, compacted, (_) => false).item, isTrue);
+      expect(folds.turnEndingAt(4), 0);
     });
   });
 

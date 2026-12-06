@@ -11,7 +11,7 @@ import '../platform/app_paths.dart';
 /// the CLI is found by, and where it keeps its state.
 ///
 /// An app opened from the Finder gets a bare PATH, so the login shell is
-/// asked once (the commands Claude runs need it too); the app's own
+/// asked and cached (the commands Claude runs need it too); the app's own
 /// environment stands in when that fails, and is all there is on Windows,
 /// whose window already carries the user's environment.
 abstract final class ClaudeEnvironment {
@@ -26,9 +26,22 @@ abstract final class ClaudeEnvironment {
       'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC';
 
   static Future<Map<String, String>>? _environment;
+  static bool _pinned = false;
 
   /// The login shell's environment over the app's own.
   static Future<Map<String, String>> of() => _environment ??= _login();
+
+  /// Re-reads the login shell's environment unless it is pinned by [use].
+  /// With [previous], only refreshes if that lookup is still cached, so
+  /// concurrent misses share the next lookup.
+  static Future<Map<String, String>> refresh({
+    Future<Map<String, String>>? previous,
+  }) {
+    if (!_pinned && (previous == null || identical(_environment, previous))) {
+      _environment = null;
+    }
+    return of();
+  }
 
   /// Where Claude Code keeps its state: [dataPathVariable], else
   /// `CLAUDE_CONFIG_DIR`, else `<home>/.claude`.
@@ -50,8 +63,10 @@ abstract final class ClaudeEnvironment {
 
   /// Replaces the environment looked up, e.g. with one set up under test.
   /// Null asks the login shell again.
-  static void use(Map<String, String>? environment) =>
-      _environment = environment == null ? null : Future.value(environment);
+  static void use(Map<String, String>? environment) {
+    _pinned = environment != null;
+    _environment = environment == null ? null : Future.value(environment);
+  }
 
   /// The shell asked instead of the user's `SHELL`, under test.
   @visibleForTesting

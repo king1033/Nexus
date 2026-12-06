@@ -216,6 +216,7 @@ class ClaudeUsageMeter {
       task: agent?.task,
       input: tokens.input,
       output: tokens.output,
+      cacheReported: tokens.cacheReported,
       cacheRead: tokens.cacheRead,
       cacheWrite: tokens.cacheWrite,
     );
@@ -507,6 +508,7 @@ class ClaudeUsageMeter {
       compacted: compacted,
       input: tokens.input,
       output: tokens.output + more,
+      cacheReported: tokens.cacheReported,
       cacheRead: tokens.cacheRead,
       cacheWrite: tokens.cacheWrite,
       cacheWriteLong: tokens.cacheWriteLong,
@@ -634,6 +636,7 @@ class ClaudeUsageMeter {
           requestClass: UsageClass.auxiliary,
           input: past.input,
           output: past.output,
+          cacheReported: past.cacheReported,
           cacheRead: past.cacheRead,
           cacheWrite: past.cacheWrite,
         ),
@@ -709,6 +712,7 @@ class _Call {
 class _Tokens {
   int input = 0;
   int output = 0;
+  bool cacheReported = false;
   int cacheRead = 0;
   int cacheWrite = 0;
 
@@ -729,6 +733,11 @@ class _Tokens {
   static _Tokens ofTotals(Map<String, Object?> usage) => _Tokens()
     ..input = ClaudeUsageMeter._int(usage['inputTokens']) ?? 0
     ..output = ClaudeUsageMeter._int(usage['outputTokens']) ?? 0
+    ..cacheReported = _reportsCache(
+      usage,
+      'cacheReadInputTokens',
+      'cacheCreationInputTokens',
+    )
     ..cacheRead = ClaudeUsageMeter._int(usage['cacheReadInputTokens']) ?? 0
     ..cacheWrite =
         ClaudeUsageMeter._int(usage['cacheCreationInputTokens']) ?? 0;
@@ -747,6 +756,11 @@ class _Tokens {
       input = n;
     }
     output = at('output_tokens', output);
+    cacheReported |= _reportsCache(
+      usage,
+      'cache_read_input_tokens',
+      'cache_creation_input_tokens',
+    );
     cacheRead = at('cache_read_input_tokens', cacheRead);
     cacheWrite = at('cache_creation_input_tokens', cacheWrite);
     if (usage['cache_creation'] case final Map<Object?, Object?> creation) {
@@ -770,14 +784,26 @@ class _Tokens {
     }
   }
 
+  static bool _reportsCache(
+    Map<String, Object?> usage,
+    String read,
+    String write,
+  ) =>
+      (ClaudeUsageMeter._int(usage[read]) ?? -1) >= 0 ||
+      (ClaudeUsageMeter._int(usage[write]) ?? -1) >= 0;
+
   void add(_Tokens other) {
     input += other.input;
     output += other.output;
+    cacheReported |= other.cacheReported;
     cacheRead += other.cacheRead;
     cacheWrite += other.cacheWrite;
   }
 
-  void clear() => input = output = cacheRead = cacheWrite = 0;
+  void clear() {
+    cacheReported = false;
+    input = output = cacheRead = cacheWrite = 0;
+  }
 
   /// What this has past [other], each kind; null when any is less (the
   /// totals started over).
@@ -791,6 +817,7 @@ class _Tokens {
     return _Tokens()
       ..input = input - other.input
       ..output = output - other.output
+      ..cacheReported = cacheReported
       ..cacheRead = cacheRead - other.cacheRead
       ..cacheWrite = cacheWrite - other.cacheWrite;
   }

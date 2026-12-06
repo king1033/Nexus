@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
 
+import 'package:bao_remote/acp.dart' show AgyModel, AgyUnavailable;
 import 'package:bao_remote/client.dart';
 import 'package:baocode/ide/ide_input.dart';
 import 'package:baocode/l10n/l10n.dart';
@@ -14,8 +16,12 @@ import 'package:baocode/settings/user_settings.dart';
 import 'package:baocode/workspace/preference_store.dart';
 import 'package:baocode/workspace/workspace.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+
+import '../remote/remote_harness.dart';
 
 /// Settings → SSH Servers: the servers the app's form edits, added,
 /// edited and removed there; ~/.ssh/config's listed as they are; and
@@ -60,17 +66,62 @@ void main() {
     dir.deleteSync(recursive: true);
   });
 
-  Future<void> pumpPage(WidgetTester tester) async {
+  final shots = Platform.environment['NEXUS_PHASE5A_SHOTS'];
+  const previewKey = ValueKey('ssh-preview');
+  Future<void> saveShot(WidgetTester tester, String name) async {
+    if (shots == null) return;
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(previewKey),
+    );
+    await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      final bytes = await image.toByteData(format: ImageByteFormat.png);
+      File(p.join(shots, '$name.png'))
+          .writeAsBytesSync(bytes!.buffer.asUint8List());
+      image.dispose();
+    });
+  }
+
+  Future<void> pumpPage(
+    WidgetTester tester, {
+    Future<bool> Function(Uri)? openAuthorization,
+  }) async {
+    if (shots != null) {
+      await tester.runAsync(() async {
+        final font = FontLoader('Snapshot')
+          ..addFont(
+            File(r'C:\Windows\Fonts\segoeui.ttf')
+                .readAsBytes()
+                .then(ByteData.sublistView),
+          );
+        await font.load();
+        await (FontLoader(
+          'codicon',
+        )..addFont(rootBundle.load('assets/codicons/codicon.ttf'))).load();
+      });
+    }
     tester.view.physicalSize = const Size(1000, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: const [AppLocalizations.delegate],
+        theme: shots == null
+            ? null
+            : ThemeData.dark().copyWith(
+                textTheme: ThemeData.dark().textTheme.apply(
+                  fontFamily: 'Snapshot',
+                ),
+              ),
+        builder: shots == null
+            ? null
+            : (context, child) =>
+                  RepaintBoundary(key: previewKey, child: child),
         home: Scaffold(
           body: SshSettingsPage(
             workspace: workspace,
             configHosts: () async => ['bastion', 'gpu'],
+            openAgyAuthorization: openAuthorization,
           ),
         ),
       ),
@@ -98,6 +149,628 @@ void main() {
     expect(find.text('Edit…'), findsNWidgets(2));
   });
 
+  testWidgets('config host core is picked and reloaded per host', (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    final gpu = find.bySemanticsLabel('gpu, Core: Automatic');
+    expect(gpu, findsOneWidget);
+    await tester.tap(gpu);
+    await tester.pumpAndSettle();
+    await saveShot(tester, 'ssh-core-picker');
+    await tester.tap(find.text('Built-in'));
+    await tester.pumpAndSettle();
+
+    final reloaded = RemoteHostSettings(
+      file: p.join(dir.path, 'remote-hosts.json'),
+    );
+    addTearDown(reloaded.dispose);
+    expect(reloaded.core('gpu'), SshCore.builtin);
+    expect(reloaded.core('bastion'), SshCore.auto);
+    expect(find.bySemanticsLabel('gpu, Core: Built-in'), findsOneWidget);
+    expect(find.bySemanticsLabel('bastion, Core: Automatic'), findsOneWidget);
+  });
+
+  testWidgets('refresh stays on its connected host and drops a late reply', (
+    tester,
+  ) async {
+    final connector = MemoryConnector(dir.path);
+    final hosts = SshHosts.instance = SshHosts(connect: connector.call)
+      ..savedServers = () => workspace.sshServers;
+    await pumpPage(tester);
+    expect(find.text('Refresh CLI'), findsNothing);
+    expect(connector.attempts, 0);
+    final gpu = hosts['gpu'];
+    final other = hosts['bastion'];
+    await gpu.reconnect();
+    await other.reconnect();
+    final first = connector.links.first.server.peer.handlers;
+    final second = connector.links.last.server.peer.handlers;
+    first[RemoteProtocol.claudeRefresh] = (_, _) => '/fixture/gpu/claude';
+    second.remove(RemoteProtocol.claudeRefresh);
+    await tester.pumpAndSettle();
+
+    Future<void> refresh(int row) async {
+      await tester.tap(find.text('Refresh CLI').at(row));
+      await tester.pumpAndSettle();
+    }
+
+    await refresh(1);
+    expect(find.text('gpu · Refresh CLI'), findsOneWidget);
+    await saveShot(tester, 'ssh-cli-refresh');
+    expect(
+      find.text('Claude Code found at /fixture/gpu/claude'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    await refresh(0);
+    expect(find.text('bastion · Refresh CLI'), findsOneWidget);
+    expect(
+      find.text('Update the remote server to refresh CLI discovery.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+
+    final lateReply = Completer<String>();
+    first[RemoteProtocol.claudeRefresh] = (_, _) => lateReply.future;
+    await refresh(1);
+    final closingGpu = gpu.close();
+    lateReply.complete('/fixture/gpu/stale');
+    await tester.pumpAndSettle();
+    await closingGpu;
+    expect(find.textContaining('/fixture/gpu/stale'), findsNothing);
+    expect(find.text('gpu · Refresh CLI'), findsNothing);
+    expect(find.text('Refresh CLI'), findsOneWidget);
+    expect(connector.attempts, 2);
+    await other.close();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('ACP checks the selected model on the same SSH connection', (
+    tester,
+  ) async {
+    final connector = MemoryConnector(dir.path);
+    final hosts = SshHosts.instance = SshHosts(connect: connector.call)
+      ..savedServers = () => workspace.sshServers;
+    await pumpPage(tester);
+    final gpu = hosts['gpu'];
+    final other = hosts['bastion'];
+    await gpu.reconnect();
+    await other.reconnect();
+    addTearDown(() async {
+      await gpu.close();
+      await other.close();
+    });
+    final first = connector.links.first.server.peer.handlers;
+    final second = connector.links.last.server.peer.handlers;
+    first[RemoteProtocol.agyModels] = (_, _) => [
+      {'id': 'default', 'label': 'Default model', 'efforts': []},
+      {'id': 'target', 'label': 'Target model', 'efforts': []},
+    ];
+    final models = <Object?>[];
+    var otherCalls = 0;
+    var cancelled = false;
+    first[RemoteProtocol.agyTestModel] = (params, call) async {
+      models.add((params as Map)['model']);
+      if (models.length == 2) {
+        await call.cancelled;
+        cancelled = true;
+        throw const RpcCancelled();
+      }
+      return {
+        'text': 'Reply from target',
+        'firstTextUs': 120000,
+        'lastTextUs': 170000,
+      };
+    };
+    second[RemoteProtocol.agyTestModel] = (_, _) => ++otherCalls;
+    await tester.pumpAndSettle();
+
+    Future<void> testTarget() async {
+      await tester.tap(find.text('Check ACP').last);
+      await tester.pumpAndSettle();
+      expect(models.length, lessThan(2));
+      await tester.tap(find.text('Test Connection'));
+      await tester.pumpAndSettle();
+      await saveShot(tester, 'ssh-agy-test-picker');
+      await tester.tap(find.text('Default model (default)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Target model (target)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Test'));
+      await tester.pumpAndSettle();
+    }
+
+    await testTarget();
+    expect(models, ['target']);
+    expect(otherCalls, 0);
+    expect(find.textContaining('Reply from target'), findsOneWidget);
+    expect(find.textContaining('First token 0.12s'), findsOneWidget);
+    await saveShot(tester, 'ssh-agy-test-result');
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    await testTarget();
+    expect(models, ['target', 'target']);
+    expect(find.text('Connecting…'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(cancelled, isTrue);
+    expect(find.textContaining('Reply from target'), findsNothing);
+  });
+
+  testWidgets(
+    'ACP check uses only its connected host and cancels on disconnect',
+    (tester) async {
+      final connector = MemoryConnector(dir.path);
+      final hosts = SshHosts.instance = SshHosts(connect: connector.call)
+        ..savedServers = () => workspace.sshServers;
+      await pumpPage(tester);
+      expect(find.text('Check ACP'), findsNothing);
+      expect(connector.attempts, 0);
+      final gpu = hosts['gpu'];
+      final other = hosts['bastion'];
+      await gpu.reconnect();
+      await other.reconnect();
+      final first = connector.links.first.server.peer.handlers;
+      final second = connector.links.last.server.peer.handlers;
+      var gpuCalls = 0;
+      first[RemoteProtocol.agyModels] = (_, _) {
+        gpuCalls++;
+        return [
+          {
+            'id': 'fixture-gpu',
+            'label': 'Fixture GPU',
+            'efforts': ['low'],
+          },
+        ];
+      };
+      second.remove(RemoteProtocol.agyModels);
+      await tester.pumpAndSettle();
+
+      Future<void> check(int row) async {
+        await tester.tap(find.text('Check ACP').at(row));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> dismiss() async {
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+
+      await saveShot(tester, 'ssh-agy-check-button');
+      tester.view.physicalSize = const Size(450, 1000);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(1000, 1000);
+      await tester.pumpAndSettle();
+      await check(1);
+      expect(find.text('gpu · Antigravity model check'), findsOneWidget);
+      expect(
+        find.textContaining('1 model available on this host:'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Fixture GPU (fixture-gpu)'), findsOneWidget);
+      expect(gpu.agyModels.map((model) => model.id), ['fixture-gpu']);
+      expect(other.agyModels, isEmpty);
+      await saveShot(tester, 'ssh-agy-check-result');
+      await dismiss();
+      await check(0);
+      expect(find.text('bastion · Antigravity model check'), findsOneWidget);
+      expect(
+        find.text('Update the Nexus SSH server to check Antigravity models.'),
+        findsOneWidget,
+      );
+      expect(gpuCalls, 1);
+      await dismiss();
+      other.publishAgyModels(other.client!, const [AgyModel('old', 'Old')]);
+      second[RemoteProtocol.agyModels] = (_, _) =>
+          throw const AgyUnavailable('fixture', signIn: true);
+      await check(0);
+      expect(
+        find.text('Sign in to Antigravity on this host, then check again.'),
+        findsOneWidget,
+      );
+      expect(other.agyModels, isEmpty);
+      expect(gpu.agyModels.map((model) => model.id), ['fixture-gpu']);
+      await dismiss();
+
+      final lateReply = Completer<List<Object?>>();
+      var cancelled = false;
+      var pendingCalls = 0;
+      first[RemoteProtocol.agyModels] = (_, call) {
+        pendingCalls++;
+        unawaited(call.cancelled.then((_) => cancelled = true));
+        return lateReply.future;
+      };
+      await check(1);
+      await check(1);
+      expect(pendingCalls, 1);
+      final closing = gpu.close();
+      await tester.pumpAndSettle();
+      await closing;
+      expect(cancelled, isTrue);
+      lateReply.complete([
+        {'id': 'stale', 'label': 'Stale', 'efforts': []},
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('gpu · Antigravity model check'), findsNothing);
+      expect(gpu.agyModels, isEmpty);
+      expect(find.text('Check ACP'), findsOneWidget);
+      expect(connector.attempts, 2);
+      await other.close();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'ACP sign-in asks before opening Google and refreshes only its host',
+    (tester) async {
+      final connector = MemoryConnector(dir.path);
+      final hosts = SshHosts.instance = SshHosts(connect: connector.call)
+        ..savedServers = () => workspace.sshServers;
+      final opened = <Uri>[];
+      await pumpPage(
+        tester,
+        openAuthorization: (url) async {
+          opened.add(url);
+          return true;
+        },
+      );
+      expect(find.text('Sign in to ACP'), findsNothing);
+      final gpu = hosts['gpu'];
+      final other = hosts['bastion'];
+      await gpu.reconnect();
+      await other.reconnect();
+      final peer = connector.links.first.server.peer;
+      final oldPeer = connector.links.last.server.peer;
+      int? attempt;
+      var modelReads = 0;
+      Object? response;
+      var cancelled = false;
+      final completion = Completer<void>();
+      final url = Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
+        'client_id': 'fixture-client',
+        'state': 'fixture-state',
+        'redirect_uri': 'https://antigravity.google/oauth-callback',
+      });
+      peer.handlers[RemoteProtocol.agySignIn] = (params, call) async {
+        attempt = (params as Map)['attempt'] as int;
+        peer.notify(RemoteProtocol.agyAuthorization, {
+          'attempt': attempt,
+          'url': url.toString(),
+        });
+        await Future.any([
+          completion.future,
+          call.cancelled.then((_) => cancelled = true),
+        ]);
+        return null;
+      };
+      peer.handlers[RemoteProtocol.agySignInRespond] = (params, _) {
+        response = params;
+        completion.complete();
+        return null;
+      };
+      peer.handlers[RemoteProtocol.agyModels] = (_, _) {
+        modelReads++;
+        return [
+          {'id': 'fixture-model', 'label': 'Fixture model', 'efforts': []},
+        ];
+      };
+      oldPeer.handlers.remove(RemoteProtocol.agySignIn);
+      oldPeer.handlers[RemoteProtocol.agyModels] = (_, _) {
+        fail('Sign-in must not refresh the other host');
+      };
+      await tester.pumpAndSettle();
+      await saveShot(tester, 'ssh-acp-sign-in-entry');
+
+      Future<void> tap(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Sign in to ACP').first);
+      expect(
+        find.text('Update the Nexus SSH server to sign in to Antigravity.'),
+        findsOneWidget,
+      );
+      await tap(find.text('OK'));
+      await tap(find.text('Sign in to ACP').last);
+      expect(find.text('gpu · Sign in to ACP'), findsOneWidget);
+      expect(opened, isEmpty);
+      expect(modelReads, 0);
+      await saveShot(tester, 'ssh-acp-sign-in-confirmation');
+      await tap(find.text('Open browser'));
+      expect(opened, [url]);
+      final field = find.byWidgetPredicate(
+        (widget) => widget is EditableText && widget.obscureText,
+      );
+      expect(tester.widget<EditableText>(field).obscureText, isTrue);
+      await saveShot(tester, 'ssh-acp-sign-in-code');
+      await tester.enterText(field, 'fixture-code');
+      await tap(find.text('Submit code'));
+      expect(response, {'attempt': attempt, 'code': 'fixture-code'});
+      expect(cancelled, isFalse);
+      expect(modelReads, 1);
+      expect(gpu.agyModels.single.id, 'fixture-model');
+      expect(other.agyModels, isEmpty);
+      expect(
+        find.textContaining('Fixture model (fixture-model)'),
+        findsOneWidget,
+      );
+      await tap(find.text('OK'));
+      await hosts.closeAll();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'closing the ACP authorization dialog cancels the active request',
+    (tester) async {
+      final connector = MemoryConnector(dir.path);
+      final hosts = SshHosts.instance = SshHosts(connect: connector.call)
+        ..savedServers = () => workspace.sshServers;
+      await pumpPage(
+        tester,
+        openAuthorization: (_) async {
+          fail('The browser must not open without confirmation');
+        },
+      );
+      await hosts['gpu'].reconnect();
+      final peer = connector.links.single.server.peer;
+      var cancelled = false;
+      peer.handlers[RemoteProtocol.agySignIn] = (params, call) async {
+        peer.notify(RemoteProtocol.agyAuthorization, {
+          'attempt': (params as Map)['attempt'],
+          'url': Uri.https('accounts.google.com', '/o/oauth2/v2/auth', {
+            'client_id': 'fixture-client',
+            'state': 'fixture-state',
+            'redirect_uri': 'https://antigravity.google/oauth-callback',
+          }).toString(),
+        });
+        await call.cancelled;
+        cancelled = true;
+        return null;
+      };
+      await tester.pumpAndSettle();
+      final button = find.text('Sign in to ACP');
+      await tester.ensureVisible(button);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Open browser'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(cancelled, isTrue);
+      expect(find.text('Open browser'), findsNothing);
+      expect(find.text('Sign in to ACP'), findsOneWidget);
+      await hosts.closeAll();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('ACP quota reads one host and presents quota windows and errors', (
+    tester,
+  ) async {
+    final connector = MemoryConnector(dir.path);
+    final hosts = SshHosts.instance = SshHosts(connect: connector.call)
+      ..savedServers = () => workspace.sshServers;
+    await pumpPage(tester);
+    expect(find.text('ACP Quota'), findsNothing);
+    expect(connector.attempts, 0);
+    final gpu = hosts['gpu'];
+    final other = hosts['bastion'];
+    await gpu.reconnect();
+    await other.reconnect();
+    final gpuHandlers = connector.links.first.server.peer.handlers;
+    final otherHandlers = connector.links.last.server.peer.handlers;
+    final result = Completer<Map<String, Object?>>();
+    var calls = 0;
+    gpuHandlers[RemoteProtocol.agyQuota] = (_, _) {
+      calls++;
+      return result.future;
+    };
+    otherHandlers.remove(RemoteProtocol.agyQuota);
+    await tester.pumpAndSettle();
+    expect(calls, 0);
+
+    Future<void> check(int row) async {
+      final button = find.text('ACP Quota').at(row);
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> dismiss() async {
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
+    await saveShot(tester, 'ssh-quota-entry');
+    await check(1);
+    expect(find.text('Reading quota…'), findsOneWidget);
+    await tester.tap(find.text('Reading quota…'));
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+    result.complete({
+      'groups': [
+        {
+          'name': 'Fixture Pro',
+          'buckets': [
+            {
+              'id': 'daily',
+              'window': 'daily',
+              'remaining_fraction': 0.825,
+              'reset_time': '2026-12-10T12:00:00Z',
+            },
+            {'id': 'weekly', 'window': 'weekly', 'remaining_fraction': 0},
+          ],
+        },
+        {
+          'name': 'Fixture Flash',
+          'buckets': [
+            {'id': '5h', 'window': '5h', 'remaining_fraction': 1},
+          ],
+        },
+      ],
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('gpu · Antigravity quota'), findsOneWidget);
+    final detail = find.textContaining('Fixture Pro');
+    expect(detail, findsOneWidget);
+    final text = tester.widget<EditableText>(detail).controller.text;
+    expect(text, contains('Daily · 82.5% remaining'));
+    expect(text, contains('Weekly · 0% remaining'));
+    expect(text, contains('Fixture Flash\n5h · 100% remaining'));
+    final reset = DateTime.utc(2026, 12, 10, 12).toLocal();
+    final strings = MaterialLocalizations.of(tester.element(detail));
+    expect(
+      text,
+      contains(
+        'Resets ${strings.formatShortDate(reset)} at '
+        '${strings.formatTimeOfDay(TimeOfDay.fromDateTime(reset))} (local time)',
+      ),
+    );
+    expect('Resets'.allMatches(text), hasLength(1));
+    await saveShot(tester, 'ssh-quota-result');
+    await dismiss();
+
+    await check(0);
+    expect(find.text('bastion · Antigravity quota'), findsOneWidget);
+    expect(
+      find.text('Update the Nexus SSH server to view Antigravity quota.'),
+      findsOneWidget,
+    );
+    await dismiss();
+    otherHandlers[RemoteProtocol.agyQuota] = (_, _) =>
+        throw const AgyUnavailable('private diagnostic', signIn: true);
+    await check(0);
+    expect(
+      find.text('Sign in to Antigravity on this host, then check again.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('private diagnostic'), findsNothing);
+    await dismiss();
+    otherHandlers[RemoteProtocol.agyQuota] = (_, _) =>
+        throw const AgyUnavailable('private diagnostic', notInstalled: true);
+    await check(0);
+    expect(
+      find.text('Antigravity CLI was not found on this host.'),
+      findsOneWidget,
+    );
+    await dismiss();
+    otherHandlers[RemoteProtocol.agyQuota] = (_, _) =>
+        throw const AgyUnavailable('private diagnostic');
+    await check(0);
+    expect(
+      find.text('Could not read Antigravity quota on this host.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('private diagnostic'), findsNothing);
+    await dismiss();
+    otherHandlers[RemoteProtocol.agyQuota] = (_, _) => {'groups': []};
+    await check(0);
+    expect(
+      find.text('This host returned no Antigravity quota.'),
+      findsOneWidget,
+    );
+    await dismiss();
+    expect(calls, 1);
+    expect(connector.attempts, 2);
+
+    otherHandlers[RemoteProtocol.agyQuota] = (_, _) => {
+      'groups': [
+        for (var i = 1; i <= 18; i++)
+          {
+            'name': 'Fixture Tier $i',
+            'buckets': [
+              {'id': 'daily', 'window': 'daily', 'remaining_fraction': 0.5},
+            ],
+          },
+      ],
+    };
+    tester.view.physicalSize = const Size(480, 500);
+    await tester.pumpAndSettle();
+    await check(0);
+    final longDetail = find.textContaining('Fixture Tier 18');
+    expect(longDetail, findsOneWidget);
+    final scroller = find.ancestor(
+      of: longDetail,
+      matching: find.byType(SingleChildScrollView),
+    );
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: scroller,
+                matching: find.byWidgetPredicate(
+                  (w) =>
+                      w is Scrollable && w.axisDirection == AxisDirection.down,
+                ),
+              )
+              .first,
+        )
+        .position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    await tester.drag(scroller, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    expect(position.pixels, greaterThan(0));
+    expect(tester.takeException(), isNull);
+    await dismiss();
+    await gpu.close();
+    await other.close();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('ACP quota cancels on host disconnect and page disposal', (
+    tester,
+  ) async {
+    final connector = MemoryConnector(dir.path);
+    final hosts = SshHosts.instance = SshHosts(connect: connector.call)
+      ..savedServers = () => workspace.sshServers;
+    await pumpPage(tester);
+    final gpu = hosts['gpu'];
+    final other = hosts['bastion'];
+    await gpu.reconnect();
+    await other.reconnect();
+    var cancelled = 0;
+    final lateReplies = [
+      for (var i = 0; i < 2; i++) Completer<Map<String, Object?>>(),
+    ];
+    for (final (i, link) in connector.links.indexed) {
+      link.server.peer.handlers[RemoteProtocol.agyQuota] = (_, call) {
+        unawaited(call.cancelled.then((_) => cancelled++));
+        return lateReplies[i].future;
+      };
+    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ACP Quota').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Reading quota…'), findsOneWidget);
+    final closing = gpu.close();
+    await tester.pumpAndSettle();
+    await closing;
+    expect(cancelled, 1);
+    lateReplies[0].complete({'groups': []});
+    await tester.pumpAndSettle();
+    expect(find.text('gpu · Antigravity quota'), findsNothing);
+    await tester.tap(find.text('ACP Quota'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reading quota…'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    expect(cancelled, 2);
+    lateReplies[1].complete({'groups': []});
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await other.close();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('edited with the form: what it saves is kept', (tester) async {
     await pumpPage(tester);
     await tester.tap(find.text('Edit…').first);
@@ -108,7 +781,12 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(workspace.sshServers['prod']!.core, SshCore.auto);
-    expect(find.textContaining('Core: Automatic'), findsOneWidget);
+    expect(
+      find.text(
+        'Not connected · deploy@10.0.0.5 · Password · through bastion · Core: Automatic',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('added from the page', (tester) async {

@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:math' show min;
 import 'dart:typed_data';
 
+import 'package:bao_agent/encoding.dart';
 import 'package:path/path.dart' as p;
 
 import 'git_ignore.dart';
@@ -87,101 +88,189 @@ class LocalFiles {
     return files;
   }
 
-  Future<String> read(String path, {bool force = false}) =>
-      _serialize(() async {
-        if (!await File(path).exists()) throw IdeFileNotFoundException(path);
-        final resolved = await _regularFile(path);
-        final handle = await File(resolved).open();
-        final limit = force ? _forcedMaximumFileBytes : _maximumFileBytes;
-        void checkSize(int length) => _checkSize(path, length, limit: limit);
-        late Uint8List bytes;
-        try {
-          checkSize(await handle.length());
-          // Bound the read itself, not just the earlier stat: files may grow.
-          bytes = await handle.read(limit + 1);
-          checkSize(bytes.length);
-          checkSize(await handle.length());
-          if (await _regularFile(path) != resolved) {
-            throw IdeFileConflictException(path);
-          }
-        } finally {
-          await handle.close();
-        }
-        final text = force
-            ? utf8.decode(bytes, allowMalformed: true)
-            : _decode(path, bytes);
-        _snapshots[_key(path)] = _FileSnapshot(
-          resolved,
-          bytes,
-          text,
-          RegExp(r'\r\n|\n|\r').firstMatch(text)?.group(0) ?? '\n',
-          bytes.length >= 3 &&
-              bytes[0] == 0xef &&
-              bytes[1] == 0xbb &&
-              bytes[2] == 0xbf,
-          forced: force,
-        );
-        return text;
-      });
+  Future<String> read(String path, {bool force = false}) async =>
+      (await _readText(path, force: force, legacy: true)).text;
+
+  Future<DecodedFileText> readEncoded(
+    String path, {
+    bool force = false,
+    String? encoding,
+    String defaultEncoding = TextEncodings.utf8Id,
+    bool autoGuess = true,
+    bool remember = true,
+  }) => _readText(
+    path,
+    force: force,
+    encoding: encoding,
+    defaultEncoding: defaultEncoding,
+    autoGuess: autoGuess,
+    remember: remember,
+  );
+
+  Future<DecodedFileText> _readText(
+    String path, {
+    required bool force,
+    bool legacy = false,
+    String? encoding,
+    String defaultEncoding = TextEncodings.utf8Id,
+    bool autoGuess = true,
+    bool remember = true,
+  }) => _serialize(() async {
+    final sourceEncoding = encoding == null ? null : _requireEncoding(encoding);
+    if (!await File(path).exists()) throw IdeFileNotFoundException(path);
+    final resolved = await _regularFile(path);
+    final handle = await File(resolved).open();
+    final limit = force ? _forcedMaximumFileBytes : _maximumFileBytes;
+    void checkSize(int length) => _checkSize(path, length, limit: limit);
+    late Uint8List bytes;
+    try {
+      checkSize(await handle.length());
+      // Bound the read itself, not just the earlier stat: files may grow.
+      bytes = await handle.read(limit + 1);
+      checkSize(bytes.length);
+      checkSize(await handle.length());
+      if (await _regularFile(path) != resolved) {
+        throw IdeFileConflictException(path);
+      }
+    } finally {
+      await handle.close();
+    }
+    final DecodedFileText decoded;
+    if (legacy) {
+      decoded = DecodedFileText(
+        force ? utf8.decode(bytes, allowMalformed: true) : _decode(path, bytes),
+        encoding: detectBomEncoding(bytes) == TextEncodings.utf8BomId
+            ? TextEncodings.utf8BomId
+            : TextEncodings.utf8Id,
+      );
+    } else {
+      if (!force && sourceEncoding == null && isBinaryBytes(bytes)) {
+        throw IdeBinaryFileException(path);
+      }
+      decoded = decodeTextBytes(
+        bytes,
+        encoding: sourceEncoding,
+        defaultEncoding: defaultEncoding,
+        autoGuess: autoGuess,
+      );
+    }
+    if (remember) {
+      _snapshots[_key(path)] = _FileSnapshot(
+        resolved,
+        bytes,
+        decoded.text,
+        decoded.encoding,
+        forced: force,
+      );
+    }
+    return decoded;
+  });
 
   Future<void> write(String path, String text, {String? expectedText}) =>
-      _serialize(() async {
-        final snapshot = _snapshots[_key(path)];
-        if (snapshot == null) {
-          throw StateError('Read the file before saving it: $path');
-        }
-        final resolved = await _regularFile(path);
-        if (snapshot.path != resolved ||
-            (expectedText != null && _lf(expectedText) != _lf(snapshot.text))) {
-          throw IdeFileConflictException(path);
-        }
-        // A no-op preserves even mixed line endings byte for byte. Otherwise,
-        // retain the original BOM and newline convention, regardless of the
-        // line endings emitted by the editor.
-        final bytes = _lf(text) == _lf(snapshot.text)
-            ? snapshot.bytes
-            : Uint8List.fromList([
-                if (snapshot.hasBom) ...[0xef, 0xbb, 0xbf],
-                ...utf8.encode(_lf(text).replaceAll('\n', snapshot.lineEnding)),
-              ]);
-        if (!snapshot.forced) {
-          _checkSize(path, bytes.length);
-          _decode(path, bytes);
-        }
+      _writeText(path, text, expectedText: expectedText, legacy: true);
 
-        // Compare the complete file before opening it for writing. Opening in
-        // FileMode.write would truncate before a conflict could be detected;
-        // writeOnly keeps the existing bytes until the comparison is done.
-        final current = await File(resolved).readAsBytes();
-        if (await _regularFile(path) != resolved ||
-            !_sameBytes(current, snapshot.bytes)) {
-          throw IdeFileConflictException(path);
-        }
-        final handle = await File(resolved).open(mode: FileMode.writeOnly);
-        var locked = false;
-        try {
-          await handle.lock(FileLock.blockingExclusive);
-          locked = true;
-          await handle.setPosition(0);
-          await handle.writeFrom(bytes);
-          await handle.truncate(bytes.length);
-          await handle.flush();
-          _snapshots[_key(path)] = _FileSnapshot(
-            resolved,
-            bytes,
-            text,
-            snapshot.lineEnding,
-            snapshot.hasBom,
-            forced: snapshot.forced,
-          );
-        } finally {
-          try {
-            if (locked) await handle.unlock();
-          } finally {
-            await handle.close();
-          }
-        }
-      });
+  Future<void> writeEncoded(
+    String path,
+    String text, {
+    String? expectedText,
+    String? encoding,
+  }) => _writeText(path, text, expectedText: expectedText, encoding: encoding);
+
+  Future<void> _writeText(
+    String path,
+    String text, {
+    String? expectedText,
+    String? encoding,
+    bool legacy = false,
+  }) => _serialize(() async {
+    final key = _key(path);
+    final snapshot = _snapshots[key];
+    if (snapshot == null) {
+      throw StateError('Read the file before saving it: $path');
+    }
+    final resolved = await _regularFile(path);
+    String compared(String value) => legacy ? _lf(value) : value;
+    if (snapshot.path != resolved ||
+        (expectedText != null &&
+            compared(expectedText) != compared(snapshot.text))) {
+      throw IdeFileConflictException(path);
+    }
+    final targetEncoding = encoding == null
+        ? snapshot.encoding
+        : _requireEncoding(encoding);
+    final hasUtf8Bom = targetEncoding == TextEncodings.utf8BomId;
+    if (legacy && !hasUtf8Bom && targetEncoding != TextEncodings.utf8Id) {
+      throw const FormatException('This file requires an encoding-aware save');
+    }
+    final unchanged =
+        targetEncoding == snapshot.encoding &&
+        compared(text) == compared(snapshot.text);
+    // Legacy callers retain the first on-disk line ending. The encoded path
+    // takes the editor's text as-is, including explicit LF/CRLF changes.
+    final lineEnding = snapshot.legacyLineEnding ?? _firstEol(snapshot.text);
+    final savedText = legacy && !unchanged
+        ? _lf(text).replaceAll('\n', lineEnding)
+        : text;
+    final bytes = unchanged
+        ? snapshot.bytes
+        : legacy
+        ? Uint8List.fromList([
+            if (hasUtf8Bom) ...[0xef, 0xbb, 0xbf],
+            ...utf8.encode(savedText),
+          ])
+        : _encodeText(savedText, targetEncoding, snapshot);
+    if (!legacy || !snapshot.forced) {
+      _checkSize(
+        path,
+        bytes.length,
+        limit: snapshot.forced ? _forcedMaximumFileBytes : _maximumFileBytes,
+      );
+    }
+    if (legacy && !snapshot.forced) _decode(path, bytes);
+
+    // Bound the comparison even if an outside writer grew the file since it
+    // was opened. Do not open a write handle for a byte-for-byte no-op.
+    final input = await File(resolved).open();
+    try {
+      if (await input.length() != snapshot.bytes.length ||
+          !_sameBytes(
+            await input.read(snapshot.bytes.length + 1),
+            snapshot.bytes,
+          ) ||
+          await _regularFile(path) != resolved) {
+        throw IdeFileConflictException(path);
+      }
+    } finally {
+      await input.close();
+    }
+    if (unchanged) return;
+
+    // FileMode.write would truncate as soon as the handle is opened.
+    final handle = await File(resolved).open(mode: FileMode.writeOnly);
+    var locked = false;
+    try {
+      await handle.lock(FileLock.blockingExclusive);
+      locked = true;
+      await handle.setPosition(0);
+      await handle.writeFrom(bytes);
+      await handle.truncate(bytes.length);
+      await handle.flush();
+      _snapshots[key] = _FileSnapshot(
+        resolved,
+        bytes,
+        savedText,
+        targetEncoding,
+        legacyLineEnding: legacy ? lineEnding : null,
+        forced: snapshot.forced,
+      );
+    } finally {
+      try {
+        if (locked) await handle.unlock();
+      } finally {
+        await handle.close();
+      }
+    }
+  });
 
   /// [path] resolved in its (existing) parent; [path] itself need not
   /// exist.
@@ -329,7 +418,42 @@ class LocalFiles {
 
   static String _key(String path) => p.normalize(p.absolute(path));
 
-  static String _lf(String text) => text.replaceAll(RegExp(r'\r\n?'), '\n');
+  static final _eol = RegExp(r'\r\n|\n|\r');
+
+  static String _lf(String text) => text.replaceAll(_eol, '\n');
+
+  static String _firstEol(String text) =>
+      _eol.firstMatch(text)?.group(0) ?? '\n';
+
+  static String _requireEncoding(String name) =>
+      TextEncodings.resolve(name)?.id ??
+      (throw const FormatException('Unknown file encoding'));
+
+  static Uint8List _encodeText(
+    String text,
+    String encoding,
+    _FileSnapshot snapshot,
+  ) {
+    final bytes = TextEncodings.encode(text, encoding);
+    if (TextEncodings.decode(bytes, encoding) != text) {
+      throw FormatException(
+        'This text cannot be saved losslessly as ${TextEncodings.labelShortOf(encoding)}',
+      );
+    }
+    // A malformed source is safe to keep unchanged, but an edit must not
+    // silently turn an undecodable byte sequence into a literal U+FFFD.
+    if (text.contains('�') &&
+        snapshot.text.contains('�') &&
+        !_sameBytes(
+          TextEncodings.encode(snapshot.text, snapshot.encoding),
+          snapshot.bytes,
+        )) {
+      throw const FormatException(
+        'Reopen with the correct encoding or remove the undecodable characters before saving',
+      );
+    }
+    return bytes;
+  }
 
   static void _checkSize(
     String path,
@@ -365,18 +489,18 @@ class _FileSnapshot {
     this.path,
     this.bytes,
     this.text,
-    this.lineEnding,
-    this.hasBom, {
+    this.encoding, {
+    this.legacyLineEnding,
     this.forced = false,
   });
 
   final String path;
   final Uint8List bytes;
   final String text;
-  final String lineEnding;
-  final bool hasBom;
+  final String encoding;
+  final String? legacyLineEnding;
 
-  /// Opened anyway: saved without the binary and size checks.
+  /// Opened anyway: subject to the higher limit on encoded saves.
   final bool forced;
 }
 

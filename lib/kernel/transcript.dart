@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:bao_remote/acp.dart' show SwarmSnapshot;
+
 import '../chat/chat_models.dart';
 import 'kernel_event.dart';
 import 'kernel_types.dart';
@@ -75,6 +77,7 @@ class Transcript {
   /// (see [TurnStarted.unprompted]).
   bool lastTurnUnprompted = false;
   bool _activeUnprompted = false;
+  int? _activeTurnStart;
 
   /// Whether the turn under way is one the agent took up on its own.
   bool get activeTurnUnprompted => activeTurn != null && _activeUnprompted;
@@ -95,6 +98,7 @@ class Transcript {
   ContextUsage? usage;
   UsageStats? stats;
   List<KernelTask> tasks = const [];
+  SwarmSnapshot? swarm;
 
   /// The session's goal, if it has one (or just met one).
   KernelGoal? goal;
@@ -163,18 +167,22 @@ class Transcript {
         activeTurn = turnId;
         turnStartedAt = DateTime.now();
         _activeUnprompted = unprompted;
+        _activeTurnStart = _items.length;
         output = null;
       case TurnEnded(
         :final turnId,
         :final interrupted,
         :final worked,
         :final usage,
+        :final finishedAt,
       ):
         if (!_endedTurns.add(turnId)) return false;
+        final turnStart = activeTurn == turnId ? _activeTurnStart : null;
         lastTurnUnprompted = activeTurn == turnId && _activeUnprompted;
         if (activeTurn == turnId) {
           activeTurn = null;
           turnStartedAt = null;
+          _activeTurnStart = null;
         }
         activity = null;
         output = null;
@@ -182,12 +190,34 @@ class Transcript {
         lastTurnInterrupted = interrupted;
         _pending.clear();
         _settleStreaming();
-        if (worked != null) {
-          _timeTurn(turnId, worked, usage, stopped: interrupted);
+        if (turnStart != null && (!interrupted || lastTurnUnprompted)) {
+          _finishReply(
+            turnStart,
+            finalReply: !interrupted,
+            unprompted: lastTurnUnprompted,
+            worked: lastTurnUnprompted ? worked : null,
+            usage: lastTurnUnprompted ? usage : null,
+          );
+        }
+        if (!lastTurnUnprompted &&
+            (worked != null || usage != null || finishedAt != null)) {
+          _timeTurn(
+            turnId,
+            worked,
+            usage,
+            stopped: interrupted,
+            finishedAt: finishedAt,
+          );
         }
       case ItemUpserted(:final id, :final item, :final streaming):
         _put(id, item);
         streaming ? _streaming.add(id) : _streaming.remove(id);
+      case PromptKernelSwitched(:final id, :final change):
+        final index = _indexOf[id];
+        if (index == null || _items[index] is! UserMessageItem) return false;
+        final prompt = _items[index] as UserMessageItem;
+        if (prompt.kernelSwitch == change) return false;
+        _items[index] = prompt.copyWith(kernelSwitch: change);
       case TextDelta(:final id, :final offset, :final text, :final tokens):
         if (!_appendAt(id, offset, text, tokens)) return false;
       case ItemCompleted(:final id, :final item):
@@ -224,6 +254,8 @@ class Transcript {
         usage = reported;
       case TasksReported(tasks: final reported):
         tasks = reported;
+      case SwarmReported(swarm: final reported):
+        swarm = reported;
       case GoalReported(goal: final reported):
         goal = reported;
       case StatsReported(stats: final reported):
@@ -253,9 +285,16 @@ class Transcript {
             usage: taken.usage,
             stopped: taken.stopped,
             sentAt: sent,
+            finishedAt: taken.finishedAt,
             fromAgent: taken.fromAgent,
             fromSession: taken.fromSession,
+            kernelSwitch: taken.kernelSwitch,
           ),
+        (
+          UserMessageItem(kernelSwitch: final change?),
+          final UserMessageItem updated,
+        ) =>
+          updated.copyWith(kernelSwitch: updated.kernelSwitch ?? change),
         _ => item,
       };
       return;
@@ -278,6 +317,9 @@ class Transcript {
     ];
     if (fresh.isEmpty) return false;
     prepended += fresh.length;
+    if (_activeTurnStart case final start?) {
+      _activeTurnStart = start + fresh.length;
+    }
     _ids.insertAll(0, [for (final (id, _) in fresh) id]);
     _items.insertAll(0, [for (final (_, item) in fresh) item]);
     for (var i = 0; i < _ids.length; i++) {
@@ -291,6 +333,9 @@ class Transcript {
     final index = _indexOf.remove(id);
     if (index == null) return false;
     _items.removeAt(index);
+    if (_activeTurnStart case final start? when index < start) {
+      _activeTurnStart = start - 1;
+    }
     _ids.removeAt(index);
     _streaming.remove(id);
     for (var i = index; i < _ids.length; i++) {
@@ -332,6 +377,7 @@ class Transcript {
           seconds: seconds,
           startedAt: startedAt,
         ),
+      final AssistantTextItem text => text.copyWith(raw: merged),
       _ => AssistantTextItem(merged),
     };
     return true;
@@ -349,11 +395,38 @@ class Transcript {
     null => null,
   };
 
+  void _finishReply(
+    int start, {
+    required bool finalReply,
+    required bool unprompted,
+    Duration? worked,
+    TurnUsage? usage,
+  }) {
+    for (var i = _items.length - 1; i >= start; i--) {
+      switch (_items[i]) {
+        case ThinkingItem() || NoticeItem(kind: NoticeKind.compaction):
+          continue;
+        case final AssistantTextItem reply when reply.raw.trim().isNotEmpty:
+          _items[i] = reply.copyWith(
+            finalReply: finalReply,
+            unprompted: unprompted,
+            worked: worked,
+            usage: usage,
+            at: worked == null ? null : reply.at ?? DateTime.now(),
+          );
+          return;
+        default:
+          return;
+      }
+    }
+  }
+
   void _timeTurn(
     String id,
-    Duration worked,
+    Duration? worked,
     TurnUsage? usage, {
     required bool stopped,
+    DateTime? finishedAt,
   }) {
     final index = _indexOf[id];
     if (index == null) return;
@@ -362,6 +435,7 @@ class Transcript {
         worked: worked,
         usage: usage,
         stopped: stopped,
+        finishedAt: finishedAt,
       );
     }
   }
@@ -406,6 +480,9 @@ class Transcript {
       }
       _items.removeRange(from, _items.length);
       _ids.removeRange(from, _ids.length);
+    }
+    if (_activeTurnStart case final start? when start > _items.length) {
+      _activeTurnStart = _items.length;
     }
     _streaming.removeWhere((id) => !_indexOf.containsKey(id));
     _pending.clear();

@@ -15,6 +15,7 @@ import 'package:super_sliver_list/super_sliver_list.dart';
 import '../../base/shown_when_ready.dart';
 import '../../base/smooth_scroll.dart';
 import '../../ide/editor_word_wrap.dart';
+import '../../ide/file_encoding.dart';
 import '../../ide/file_service.dart';
 import '../../ide/ide_agent_edits.dart';
 import '../../ide/ide_code_diff.dart';
@@ -31,6 +32,7 @@ import '../../ide/ide_editor_placeholder.dart'
     show IdeEditorPlaceholder, ideFormatSize;
 import '../../ide/markdown/markdown_paste.dart';
 import '../../ide/markdown/markdown_preview.dart';
+import '../../ide/tab_strip_scroll.dart';
 import '../../l10n/l10n.dart';
 import '../../platform/app_platform.dart';
 import '../../theme/app_theme.dart';
@@ -233,6 +235,9 @@ class _FilePreviewState extends State<FilePreview> {
   Timer? _tailDebounce;
   Timer? _tailPoll;
   bool _tailReading = false;
+  String _encoding = TextEncodings.utf8Id;
+  bool _encodingGuessed = false;
+  final _barScroll = ScrollController();
 
   /// [FilePreview.agentEdit] in the editor, and where it is among its parts.
   IdeAgentDiff? _agent;
@@ -333,6 +338,7 @@ class _FilePreviewState extends State<FilePreview> {
     _dropMarkdown();
     _detach();
     _hunks.dispose();
+    _barScroll.dispose();
     _ready();
     super.dispose();
   }
@@ -421,11 +427,28 @@ class _FilePreviewState extends State<FilePreview> {
   Future<void> _read(int load) async {
     final request = _request;
     String? text;
+    var encoding = _edit?.encoding ?? TextEncodings.utf8Id;
+    var encodingGuessed = false;
     Object? error;
     try {
-      text =
-          await (request.modified?.call() ??
-              widget.files.read(request.path, force: _force));
+      if (request.modified case final modified?) {
+        text = await modified();
+      } else {
+        final decoded = await readEncodedThrough(
+          widget.files,
+          request.path,
+          force: _force,
+          encoding: FileEncodingOverrides.instance.of(
+            _encodingKey(request.path),
+          ),
+          defaultEncoding: FileEncodingSettings.defaultEncoding.value,
+          autoGuess: FileEncodingSettings.autoGuess.value,
+          remember: _edit?.dirty != true,
+        );
+        text = decoded.text;
+        encoding = decoded.encoding;
+        encodingGuessed = decoded.guessed;
+      }
     } catch (e) {
       error = e;
     }
@@ -454,7 +477,9 @@ class _FilePreviewState extends State<FilePreview> {
     }
     setState(() {
       _loaded = loaded;
-      if (_editable && text != null) _edited(text);
+      _encoding = encoding;
+      _encodingGuessed = encodingGuessed;
+      if (_editable && text != null) _edited(text, encoding: encoding);
       if (_isMarkdown && text != null) {
         _dropMarkdown();
         _markdown = _edit?.controller.document ?? EditorDocumentModel(text);
@@ -465,15 +490,16 @@ class _FilePreviewState extends State<FilePreview> {
   }
 
   /// The file's [text], read: in its edit, made now unless there is one.
-  void _edited(String text) {
+  void _edited(String text, {String encoding = TextEncodings.utf8Id}) {
     if (_edit case final edit?) {
-      edit.reload(text, reveal: !_tailing);
+      edit.reload(text, reveal: !_tailing, encoding: encoding);
       return;
     }
     final edit = SidePanelFileEdit(
       path: _request.path,
       files: widget.files,
       text: text,
+      encoding: encoding,
     );
     // Where it was left; the lines asked for, if any, shown after.
     final view = widget.viewState;
@@ -608,9 +634,16 @@ class _FilePreviewState extends State<FilePreview> {
     if (!mounted || !_tailing || _tailReading) return;
     _tailReading = true;
     final path = _request.path;
-    String? text;
+    DecodedFileText decoded;
     try {
-      text = await widget.files.read(path, force: true);
+      decoded = await readEncodedThrough(
+        widget.files,
+        path,
+        force: true,
+        encoding: FileEncodingOverrides.instance.of(_encodingKey(path)),
+        defaultEncoding: FileEncodingSettings.defaultEncoding.value,
+        autoGuess: FileEncodingSettings.autoGuess.value,
+      );
     } catch (_) {
       return;
     } finally {
@@ -619,7 +652,7 @@ class _FilePreviewState extends State<FilePreview> {
     if (!mounted || !_tailing || _request.path != path) return;
     final edit = _edit;
     if (edit == null) return;
-    if (edit.reload(text, reveal: false)) {
+    if (edit.reload(decoded.text, reveal: false, encoding: decoded.encoding)) {
       if (!_tailPaused) _editor.currentState?.scrollToBottom();
     }
   }
@@ -628,9 +661,7 @@ class _FilePreviewState extends State<FilePreview> {
     if (!_tailing) return;
     final view = _editor.currentState?.view;
     if (view == null) return;
-    final atBottom = view.isAtBottom(
-      tolerance: math.max(8.0, view.lineHeight),
-    );
+    final atBottom = view.isAtBottom(tolerance: math.max(8.0, view.lineHeight));
     if (!atBottom && !_tailPaused) {
       setState(() => _tailPaused = true);
     } else if (atBottom && _tailPaused) {
@@ -642,6 +673,104 @@ class _FilePreviewState extends State<FilePreview> {
     if (!_tailing) return;
     if (_tailPaused) setState(() => _tailPaused = false);
     _editor.currentState?.scrollToBottom();
+  }
+
+  void _openEncodingPicker(BuildContext context) {
+    final path = _request.path;
+    final current = _edit?.encoding ?? _encoding;
+    final canReopen = _request.modified == null;
+    final canSave = _editable && _edit != null;
+    changeFileEncoding(
+      context,
+      currentEncoding: current,
+      canReopen: canReopen,
+      canSave: canSave,
+      guessedEncoding: _encodingGuessed ? current : null,
+      onReopen: (encodingId) =>
+          unawaited(_reopenWithEncoding(path, encodingId)),
+      onSave: (encodingId) => unawaited(_saveWithEncoding(path, encodingId)),
+    );
+  }
+
+  String _encodingKey(String path) => switch (widget.files) {
+    final IdeEncodingScope remote => remote.encodingKey(path),
+    _ => path,
+  };
+
+  Future<void> _reopenWithEncoding(String path, String? encodingId) async {
+    if (!mounted || _request.path != path) return;
+    final edit = _edit;
+    if (edit != null && edit.dirty) {
+      final l10n = context.l10n;
+      final chosen = await showIdeDialog(
+        context,
+        message: l10n.encodingDirtyReopenTitle,
+        detail: l10n.encodingDirtyReopenMessage,
+        buttons: [l10n.encodingDiscardAndReopen],
+      );
+      if (chosen != 0 || !mounted || _request.path != path) return;
+    }
+    final load = ++_load;
+    DecodedFileText decoded;
+    try {
+      decoded = await readEncodedThrough(
+        widget.files,
+        path,
+        force: _force,
+        encoding: encodingId,
+        defaultEncoding: FileEncodingSettings.defaultEncoding.value,
+        autoGuess: FileEncodingSettings.autoGuess.value,
+      );
+    } catch (error) {
+      if (mounted && load == _load && _request.path == path) {
+        await showIdeDialog(
+          context,
+          message: localizedFileError(context.l10n, error),
+          buttons: [context.l10n.commonOk],
+        );
+      }
+      return;
+    }
+    if (!mounted || load != _load || _request.path != path) return;
+    FileEncodingOverrides.instance.set(_encodingKey(path), encodingId);
+    final original = switch (_loaded) {
+      _Diff(:final original) => original,
+      _ => null,
+    };
+    final loaded = original == null
+        ? _Text(diffLines(decoded.text), noOriginal: _request.diff)
+        : _Diff(original, decoded.text);
+    setState(() {
+      _encoding = decoded.encoding;
+      _encodingGuessed = decoded.guessed;
+      if (_edit case final activeEdit?) {
+        activeEdit.reloadWithEncoding(decoded.text, decoded.encoding);
+      }
+      _loaded = loaded;
+      if (_isMarkdown) {
+        _dropMarkdown();
+        _markdown =
+            _edit?.controller.document ?? EditorDocumentModel(decoded.text);
+      }
+    });
+    if (_edit == null) {
+      unawaited(_colorize(load, loaded, original, decoded.text));
+    }
+  }
+
+  Future<void> _saveWithEncoding(String path, String encodingId) async {
+    final edit = _edit;
+    if (!mounted || _request.path != path || edit == null) return;
+    final normalized = TextEncodings.normalizeId(encodingId);
+    await edit.saveWithEncoding(normalized);
+    if (!mounted || _request.path != path) return;
+    if (edit.error == null) {
+      FileEncodingOverrides.instance.set(_encodingKey(path), normalized);
+      setState(() {
+        _encoding = normalized;
+        _encodingGuessed = false;
+      });
+    }
   }
 
   @override
@@ -675,77 +804,110 @@ class _FilePreviewState extends State<FilePreview> {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.partBorder)),
       ),
-      child: Row(
-        children: [
-          FileIcon(path, size: 14),
-          const SizedBox(width: 6),
-          Expanded(
-            // The whole path, which the bar may cut short.
-            child: IdeHover(
-              message: path,
-              followMouse: true,
-              child: Text.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(text: shown),
-                    if (range != null &&
-                        !_request.diff &&
-                        !_request.agentChange)
-                      TextSpan(
-                        text: '  ${range.label}',
-                        style: TextStyle(color: AppColors.textFaint),
-                      ),
-                  ],
+      child: LayoutBuilder(
+        builder: (context, constraints) => Row(
+          children: [
+            FileIcon(path, size: 14),
+            const SizedBox(width: 6),
+            Expanded(
+              // The whole path, which the bar may cut short.
+              child: IdeHover(
+                message: path,
+                followMouse: true,
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(text: shown),
+                      if (range != null &&
+                          !_request.diff &&
+                          !_request.agentChange)
+                        TextSpan(
+                          text: '  ${range.label}',
+                          style: TextStyle(color: AppColors.textFaint),
+                        ),
+                    ],
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: AppColors.textMuted, fontSize: 12),
                 ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: AppColors.textMuted, fontSize: 12),
               ),
             ),
-          ),
-          if (!_image && widget.language)
-            _TextButton(
-              label: IdeLanguageNames.forPath(path),
-              tooltip: l10n.languageModeChange,
-              onPressed: () => unawaited(changeLanguageMode(context, path)),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: (constraints.maxWidth - 60).clamp(
+                  0.0,
+                  double.infinity,
+                ),
+              ),
+              child: TabStripScroll(
+                key: const ValueKey('file-preview-actions'),
+                controller: _barScroll,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!_image &&
+                        widget.language &&
+                        _loaded != null &&
+                        _loaded is! _Failed)
+                      _TextButton(
+                        label: TextEncodings.labelShortOf(
+                          _edit?.encoding ?? _encoding,
+                        ),
+                        tooltip: l10n.wbSelectEncoding,
+                        onPressed: () => _openEncodingPicker(context),
+                      ),
+                    if (!_image && widget.language)
+                      _TextButton(
+                        label: IdeLanguageNames.forPath(path),
+                        tooltip: l10n.languageModeChange,
+                        onPressed: () =>
+                            unawaited(changeLanguageMode(context, path)),
+                      ),
+                    if (_isMarkdown && _markdown != null)
+                      _TextButton(
+                        label: _source
+                            ? l10n.sidePanelPreview
+                            : _loaded is _Diff
+                            ? l10n.sidePanelChanges
+                            : l10n.sidePanelSource,
+                        onPressed: () => setState(() {
+                          _source = !_source;
+                          if (!_source && _tailing) {
+                            _stopTailWatch();
+                            _tailing = false;
+                            _tailPaused = false;
+                          }
+                        }),
+                      ),
+                    if ((widget.agentEdit, _agent) case (final edit?, _?)
+                        when !_isMarkdown || _source)
+                      IdeAgentEditActions(edit: edit, hunks: _hunks),
+                    if (_canTail &&
+                        (_tailing || p.extension(path).toLowerCase() == '.log'))
+                      IdeTailActionButton(
+                        tailing: _tailing,
+                        dirty: _edit?.dirty ?? false,
+                        onPressed: _toggleTail,
+                      ),
+                    // Its lines, the editor's or only shown, wrapped or not: the
+                    // editors' one setting.
+                    if (_loaded is _Text &&
+                        !_image &&
+                        (_markdown == null || _source))
+                      IdeActionButton(
+                        icon: Codicons.wordWrap,
+                        tooltip: l10n.menuWordWrap,
+                        checked: EditorWordWrap.on.value,
+                        onPressed: EditorWordWrap.toggle,
+                      ),
+                    ...widget.actions,
+                  ],
+                ),
+              ),
             ),
-          if (_isMarkdown && _markdown != null)
-            _TextButton(
-              label: _source
-                  ? l10n.sidePanelPreview
-                  : _loaded is _Diff
-                  ? l10n.sidePanelChanges
-                  : l10n.sidePanelSource,
-              onPressed: () => setState(() {
-                _source = !_source;
-                if (!_source && _tailing) {
-                  _stopTailWatch();
-                  _tailing = false;
-                  _tailPaused = false;
-                }
-              }),
-            ),
-          if ((widget.agentEdit, _agent) case (final edit?, _?)
-              when !_isMarkdown || _source)
-            IdeAgentEditActions(edit: edit, hunks: _hunks),
-          if (_canTail &&
-              (_tailing || p.extension(path).toLowerCase() == '.log'))
-            IdeTailActionButton(
-              tailing: _tailing,
-              dirty: _edit?.dirty ?? false,
-              onPressed: _toggleTail,
-            ),
-          // Its lines, the editor's or only shown, wrapped or not: the
-          // editors' one setting.
-          if (_loaded is _Text && !_image && (_markdown == null || _source))
-            IdeActionButton(
-              icon: Codicons.wordWrap,
-              tooltip: l10n.menuWordWrap,
-              checked: EditorWordWrap.on.value,
-              onPressed: EditorWordWrap.toggle,
-            ),
-          ...widget.actions,
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1285,6 +1447,7 @@ class _LinesState extends State<_Lines> {
                         notificationPredicate: (notification) =>
                             notification.metrics.axis == Axis.horizontal,
                         child: SingleChildScrollView(
+                          key: const ValueKey('file-preview-text-scroll'),
                           controller: _sideways,
                           scrollDirection: Axis.horizontal,
                           child: SizedBox(

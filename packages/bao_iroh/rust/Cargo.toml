@@ -29,6 +29,11 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["s
 # once netdev builds for aarch64-apple-ios with a newer libc.
 libc = "=0.2.189"
 
+# BaoCode's iroh 1.4.1 fix starts the relay without waiting for UDP probes.
+[patch.crates-io]
+iroh = { git = "https://github.com/baocode-dev/iroh.git", rev = "6be1cc2dd10f14c1545b2aa8a973fdd7946c6715" }
+iroh-dns = { git = "https://github.com/baocode-dev/iroh.git", rev = "6be1cc2dd10f14c1545b2aa8a973fdd7946c6715" }
+
 [profile.release]
 opt-level = "s"
 lto = "thin"

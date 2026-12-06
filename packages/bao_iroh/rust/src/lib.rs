@@ -33,8 +33,8 @@ use iroh::{
     Endpoint, EndpointAddr, PublicKey, RelayConfig, RelayMap, RelayMode, RelayUrl, SecretKey,
     TransportAddr, Watcher,
     endpoint::{
-        BindOpts, Connection, IdleTimeout, QuicTransportConfig, ReadExactError, RecvStream,
-        SendStream, VarInt, presets,
+        BindOpts, Connection, IdleTimeout, NetReportConfig, PortmapperConfig, QuicTransportConfig,
+        ReadExactError, RecvStream, SendStream, VarInt, presets,
     },
 };
 use serde::Deserialize;
@@ -308,6 +308,9 @@ struct BindConfig {
     /// Direct connections (UDP); off, only relays (under test).
     #[serde(default = "yes")]
     ip: bool,
+    /// Automatic port mapping (UPnP / NAT-PMP / PCP).
+    #[serde(default = "yes")]
+    portmap: bool,
     /// Takes connections ([bi_endpoint_accept]).
     #[serde(default)]
     accept: bool,
@@ -389,11 +392,17 @@ async fn bind(secret: &[u8; 32], config: &BindConfig, port: u16) -> Result<Endpo
         .keep_alive_interval(Duration::from_millis(config.keep_alive_ms))
         .max_idle_timeout(Some(idle))
         .build();
+    let mut net_report = NetReportConfig::default();
+    net_report.captive_portal_check = false;
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(SecretKey::from_bytes(secret))
         .alpns(vec![config.alpn.clone().into_bytes()])
         .relay_mode(relay_mode)
+        .net_report_config(net_report)
         .transport_config(transport);
+    if !config.portmap {
+        builder = builder.portmapper_config(PortmapperConfig::Disabled);
+    }
     if !config.ip {
         builder = builder.clear_ip_transports();
     } else if port != 0 {

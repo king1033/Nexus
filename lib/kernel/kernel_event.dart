@@ -1,3 +1,5 @@
+import 'package:bao_remote/acp.dart' show SwarmSnapshot;
+
 import '../chat/chat_models.dart';
 import 'kernel_types.dart';
 
@@ -38,6 +40,7 @@ final class TurnEnded extends KernelEvent {
     this.interrupted = false,
     this.worked,
     this.usage,
+    this.finishedAt,
   });
 
   final String turnId;
@@ -49,6 +52,9 @@ final class TurnEnded extends KernelEvent {
 
   /// What it spent, when known: kept with [worked].
   final TurnUsage? usage;
+
+  /// When the turn finished, when known.
+  final DateTime? finishedAt;
 }
 
 /// Adds the item [id], or replaces it. A [streaming] item is still being
@@ -59,6 +65,14 @@ final class ItemUpserted extends KernelEvent {
   final String id;
   final ChatItem item;
   final bool streaming;
+}
+
+/// Tags an existing prompt after its reply confirmed a change of runtime.
+final class PromptKernelSwitched extends KernelEvent {
+  const PromptKernelSwitched(super.seq, this.id, this.change);
+
+  final String id;
+  final ChatKernelSwitch change;
 }
 
 /// Earlier [items] of the conversation, read on asking: they go before all
@@ -141,9 +155,10 @@ final class PlanWritten extends KernelEvent {
 /// Renamed in the agent itself (Claude Code's `/rename`): the name its
 /// list shows.
 final class SessionRenamed extends KernelEvent {
-  const SessionRenamed(super.seq, this.title);
+  const SessionRenamed(super.seq, this.title, {this.automatic = false});
 
   final String title;
+  final bool automatic;
 }
 
 /// The files changed so far are back as they were.
@@ -180,6 +195,13 @@ final class TasksReported extends KernelEvent {
   const TasksReported(super.seq, this.tasks);
 
   final List<KernelTask> tasks;
+}
+
+/// The session's Swarm board and roster, separate from conversation items.
+final class SwarmReported extends KernelEvent {
+  const SwarmReported(super.seq, this.swarm);
+
+  final SwarmSnapshot swarm;
 }
 
 /// The session's goal, as it now stands; null with none.

@@ -86,8 +86,21 @@ abstract final class CliLocator {
             runnable(candidate) &&
             !onWindowsDrive(_realPath(candidate)) &&
             seen.add(_realPath(candidate)))
-          ClaudeCli(candidate, environment),
+          ClaudeCli(candidate, _withDirectoryOnPath(environment, candidate)),
     ];
+  }
+
+  /// Gives a POSIX CLI shim found outside `PATH` access to its sibling `node`.
+  static Map<String, String> _withDirectoryOnPath(
+    Map<String, String> environment,
+    String executable,
+  ) {
+    if (Platform.isWindows) return environment;
+    final dir = p.posix.dirname(executable);
+    if (!p.posix.isAbsolute(dir)) return environment;
+    final path = environment['PATH'] ?? '';
+    if (path.split(':').contains(dir)) return environment;
+    return {...environment, 'PATH': path.isEmpty ? dir : '$dir:$path'};
   }
 
   /// Under WSL, where Windows' drives are mounted (`/mnt/c`, …), from
@@ -246,14 +259,63 @@ abstract final class CliLocator {
         p.join(home, '.local', 'bin', 'claude.exe'),
       ];
     }
+    final nvmDir = switch (environment['NVM_DIR']) {
+      final dir? when dir.isNotEmpty => dir,
+      _ => home.isEmpty ? '' : '$home/.nvm',
+    };
     return [
       for (final dir in path.split(':'))
         if (dir.isNotEmpty) '$dir/claude',
-      '$home/.claude/local/claude',
-      '$home/.local/bin/claude',
+      if (home.isNotEmpty) ...[
+        '$home/.claude/local/claude',
+        '$home/.local/bin/claude',
+        '$home/.npm-global/bin/claude',
+        '$home/.volta/bin/claude',
+        '$home/.bun/bin/claude',
+        '$home/.local/share/pnpm/claude',
+        '$home/.local/share/mise/shims/claude',
+        '$home/.asdf/shims/claude',
+        '$home/.local/share/fnm/aliases/default/bin/claude',
+        '$home/.fnm/aliases/default/bin/claude',
+      ],
+      if (nvmDir.isNotEmpty) ..._nvmCandidates(nvmDir),
       '/opt/homebrew/bin/claude',
+      '/home/linuxbrew/.linuxbrew/bin/claude',
       '/usr/local/bin/claude',
     ];
+  }
+
+  /// Nvm's versioned Node bins, newest first, if its shell init did not run.
+  static List<String> _nvmCandidates(String nvmDir) {
+    final root = Directory('$nvmDir/versions/node');
+    if (!root.existsSync()) return const [];
+    try {
+      final versions = [
+        for (final entry in root.listSync())
+          if (entry is Directory) p.posix.basename(entry.path),
+      ]..sort((a, b) => _compareVersions(b, a));
+      return [
+        for (final version in versions) '${root.path}/$version/bin/claude',
+      ];
+    } on FileSystemException {
+      return const [];
+    }
+  }
+
+  static int _compareVersions(String a, String b) {
+    List<int> parts(String version) => [
+      for (final part in version.replaceFirst('v', '').split('.'))
+        int.tryParse(part) ?? 0,
+    ];
+    final left = parts(a);
+    final right = parts(b);
+    for (var i = 0; i < left.length || i < right.length; i++) {
+      final order = (i < left.length ? left[i] : 0).compareTo(
+        i < right.length ? right[i] : 0,
+      );
+      if (order != 0) return order;
+    }
+    return a.compareTo(b);
   }
 
   /// The native build the npm shim at [shim] forwards to, or the shim itself

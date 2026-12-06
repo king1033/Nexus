@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bao_remote/client.dart';
 import 'package:baocode/ide/ide_input.dart';
 import 'package:baocode/remote/ssh_server_form.dart';
@@ -32,7 +34,19 @@ void main() {
       address: address,
       server: server,
       hasPassword: hasPassword,
-      jumps: const ['bastion', 'dev'],
+      jumps: const ['bastion', 'dev', 'other'],
+      savedJumps: const {
+        'bastion': SshServer(
+          hostName: 'jump.test',
+          user: 'qa',
+          auth: SshAuth.password,
+        ),
+        'other': SshServer(
+          hostName: 'other.test',
+          user: 'qa',
+          auth: SshAuth.password,
+        ),
+      },
     );
     await tester.pumpAndSettle();
     return result;
@@ -111,6 +125,57 @@ void main() {
     expect(saved.password, isNull);
     expect(saved.connect, isFalse);
   });
+
+  const pin = 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+  const fingerprint = 'Jump host Ed25519 fingerprint (optional)';
+  testWidgets('rejects a malformed jump fingerprint, then saves a valid one', (
+    tester,
+  ) async {
+    final result = await open(
+      tester,
+      host: 'dev',
+      server: const SshServer(hostName: 'dev.test', jump: 'bastion'),
+    );
+    await tester.enterText(input(fingerprint), 'SHA256:invalid');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Enter a valid Ed25519 SHA256 fingerprint from OpenSSH.'),
+      findsOne,
+    );
+    await tester.enterText(input(fingerprint), pin);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect((await result)!.server.jumpEd25519Fingerprint, pin);
+  }, skip: !Platform.isWindows);
+
+  testWidgets(
+    'switching to another saved jump clears the previous fingerprint',
+    (tester) async {
+      final result = await open(
+        tester,
+        host: 'dev',
+        server: const SshServer(
+          hostName: 'dev.test',
+          jump: 'bastion',
+          jumpEd25519Fingerprint: pin,
+        ),
+      );
+      expect(find.text(pin), findsOne);
+      await tester.tap(find.text('bastion'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('other').last);
+      await tester.pumpAndSettle();
+      expect(input(fingerprint), findsOne);
+      expect(find.text(pin), findsNothing);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final saved = (await result)!.server;
+      expect(saved.jump, 'other');
+      expect(saved.jumpEd25519Fingerprint, isNull);
+    },
+    skip: !Platform.isWindows,
+  );
 
   testWidgets('a host typed in the picker starts the form', (tester) async {
     final result = await open(tester, address: 'me@box');

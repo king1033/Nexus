@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
 import '../../ide/ide_button.dart';
 import '../../kernel/antigravity/agy_runtime.dart';
@@ -48,6 +49,9 @@ class _AgySettingsGroupState extends State<AgySettingsGroup> {
   @override
   void initState() {
     super.initState();
+    _quotaSubscription = _runtime.quotaChanges.listen((_) {
+      if (mounted) setState(() {});
+    });
     unawaited(_load());
   }
 
@@ -71,9 +75,13 @@ class _AgySettingsGroupState extends State<AgySettingsGroup> {
     }
   }
 
-  Future<void> _list() async {
+  bool _listing = false;
+
+  Future<void> _list({bool refresh = false}) async {
+    if (!mounted || _listing) return;
+    setState(() => _listing = true);
     try {
-      final models = await _runtime.models();
+      final models = await _runtime.models(refresh: refresh);
       if (!mounted) return;
       setState(() {
         _signedIn = true;
@@ -95,6 +103,33 @@ class _AgySettingsGroupState extends State<AgySettingsGroup> {
         _signedIn = error.signIn ? false : _signedIn;
         _error = error.signIn ? null : '$error';
       });
+    } finally {
+      if (mounted) setState(() => _listing = false);
+    }
+  }
+
+  bool _readingQuota = false;
+  bool _quotaUnavailable = false;
+  StreamSubscription<void>? _quotaSubscription;
+
+  Future<void> _readQuota() async {
+    setState(() {
+      _readingQuota = true;
+      _quotaUnavailable = false;
+    });
+    try {
+      await _runtime.quota(refresh: true);
+    } on AgyUnavailable catch (error) {
+      if (mounted) {
+        setState(() {
+          _quotaUnavailable = true;
+          if (error.signIn) _signedIn = false;
+        });
+      }
+    } on Exception {
+      if (mounted) setState(() => _quotaUnavailable = true);
+    } finally {
+      if (mounted) setState(() => _readingQuota = false);
     }
   }
 
@@ -112,7 +147,7 @@ class _AgySettingsGroupState extends State<AgySettingsGroup> {
       final version = await _runtime.version();
       if (!mounted) return;
       setState(() => _version = version);
-      await _list();
+      await _list(refresh: true);
     } on Object catch (error) {
       if (mounted) setState(() => _error = '$error');
     } finally {
@@ -130,7 +165,7 @@ class _AgySettingsGroupState extends State<AgySettingsGroup> {
     try {
       if (cancel != null) {
         await _runtime.signIn(cancel: cancel.future);
-        await _list();
+        await _list(refresh: true);
       } else {
         await _runtime.signOut();
         if (mounted) setState(() => _signedIn = false);
@@ -152,6 +187,7 @@ class _AgySettingsGroupState extends State<AgySettingsGroup> {
 
   @override
   void dispose() {
+    unawaited(_quotaSubscription?.cancel());
     if (_cancelSignIn case final cancel? when !cancel.isCompleted) {
       cancel.complete();
     }
@@ -213,6 +249,18 @@ class _AgySettingsGroupState extends State<AgySettingsGroup> {
                     color: signedIn ? AppColors.added : null,
                   ),
                 ),
+              if (_runtime.signedInAccount case final account?
+                  when _signedIn == true)
+                Text(account, style: SettingsText.description),
+              if (_signedIn == true || error != null)
+                IdeButton(
+                  label: l10n.commonRefresh,
+                  spinning: _listing,
+                  secondary: true,
+                  onPressed: _busy || _listing || installing != null
+                      ? null
+                      : () => unawaited(_list(refresh: true)),
+                ),
               if (error != null)
                 SelectableText(
                   error,
@@ -253,6 +301,43 @@ class _AgySettingsGroupState extends State<AgySettingsGroup> {
                 ),
               ),
             ],
+          ),
+        if (version != null && _signedIn == true)
+          SettingsRow(
+            label: l10n.sshSettingsAgyQuotaTitle,
+            below: [
+              for (final group in _runtime.cachedQuota?.groups ?? []) ...[
+                Text(group.name, style: SettingsText.description),
+                for (final bucket in group.buckets)
+                  Text(
+                    l10n.sshSettingsAgyQuotaRemaining(
+                      switch (bucket.window.toLowerCase()) {
+                        'daily' => l10n.sshSettingsAgyQuotaDaily,
+                        'weekly' => l10n.sshSettingsAgyQuotaWeekly,
+                        _ => bucket.window,
+                      },
+                      NumberFormat.percentPattern(
+                        Localizations.localeOf(context).toLanguageTag(),
+                      ).format(bucket.remainingFraction),
+                    ),
+                    style: SettingsText.description,
+                  ),
+              ],
+              if (_quotaUnavailable)
+                Text(
+                  l10n.usageLimitsUnavailable,
+                  style: SettingsText.description,
+                ),
+            ],
+            trailing: IdeButton(
+              label: l10n.sshSettingsAgyQuota,
+              spinning: _readingQuota,
+              secondary: true,
+              onPressed:
+                  _readingQuota || _busy || _listing || installing != null
+                  ? null
+                  : () => unawaited(_readQuota()),
+            ),
           ),
       ],
     );

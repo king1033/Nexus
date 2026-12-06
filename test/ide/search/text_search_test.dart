@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bao_agent/encoding.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bao_remote/local.dart' show GitIgnore;
 import 'package:baocode/ide/search/text_search.dart';
@@ -443,12 +444,49 @@ void main() {
       ]);
       final (files, _) = await run(const IdeTextQuery('needle'));
       expect(files, {'lib/a.dart': 2, 'le.txt': 1, 'be.txt': 1, 'late.log': 1});
-      final le = await ideSearchText(
-        root.path,
-        const IdeTextQuery('中'),
-      ).where((event) => event is IdeFileMatches).single as IdeFileMatches;
+      final le =
+          await ideSearchText(
+                root.path,
+                const IdeTextQuery('中'),
+              ).where((event) => event is IdeFileMatches).single
+              as IdeFileMatches;
       expect(le.matches.single.line, 1);
     });
+
+    test(
+      'legacy text and BOM-less UTF-16 are searched with decoded columns',
+      () async {
+        const needle = '服务端';
+        const original = 'start\r\n-- 远程服务端脚本配置\r\n';
+        File(p.join(root.path, 'legacy.txt'))
+            .writeAsBytesSync(TextEncodings.encode(original, 'gbk'));
+        File(p.join(root.path, 'wide.txt')).writeAsBytesSync(
+          TextEncodings.encode(
+            'ascii header\r\n$original',
+            'utf16le',
+          ).sublist(2),
+        );
+        File(p.join(root.path, 'binary.dat')).writeAsBytesSync([
+          0,
+          0,
+          1,
+          0,
+          3,
+          0,
+          ...TextEncodings.encode(original, 'gbk'),
+        ]);
+        final results = <String, (int, int, int)>{};
+        await for (final event in ideSearchText(
+          root.path,
+          const IdeTextQuery(needle),
+        )) {
+          if (event is! IdeFileMatches) continue;
+          final hit = event.matches.single;
+          results[p.basename(event.path)] = (hit.line, hit.start, hit.end);
+        }
+        expect(results, {'legacy.txt': (1, 5, 8), 'wide.txt': (2, 5, 8)});
+      },
+    );
 
     test('links followed, not into a loop', () async {
       final outside = Directory.systemTemp.createTempSync('ide_search_out_');

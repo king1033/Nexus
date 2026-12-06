@@ -213,7 +213,13 @@ class ForgeRef {
     if (uri.host.isEmpty) return null;
     final host = forgeAuthority(uri);
     final scheme = uri.isScheme('http') ? 'http' : 'https';
-    final parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+    final List<String> parts;
+    try {
+      // Uri.tryParse leaves percent-encoded UTF-8 in the path undecoded.
+      parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+    } on FormatException {
+      return null;
+    }
     final known = kindOf?.call(host) ?? publicForgeKind(host);
     // GitLab: <path>/-/(issues|merge_requests)/<n>, on any host but
     // GitHub's and Gitee's.

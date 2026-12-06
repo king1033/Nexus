@@ -3,6 +3,8 @@
 // marked where it shows and stepped through, the history scrolling to each
 // match.
 
+import 'dart:async';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -12,6 +14,7 @@ import '../ide/ide_find_widget.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import 'chat_feed.dart';
 import 'chat_models.dart';
+import 'chat_session.dart';
 import 'widgets/markdown_tags.dart';
 import 'widgets/markdown_view.dart';
 
@@ -38,9 +41,12 @@ class ChatFindMatch {
 /// The find of a conversation: whether its bar shows, what it looks for,
 /// the matches in [feed] and the one at hand.
 class ChatFind extends ChangeNotifier {
-  ChatFind() {
+  ChatFind({this.revealOnScreen}) {
     text.addListener(_typed);
   }
+
+  /// Reveals a mark in global coordinates, accounting for overlay content.
+  final void Function(Rect)? revealOnScreen;
 
   final TextEditingController text = TextEditingController();
   final FocusNode focusNode = FocusNode(debugLabel: 'BaoCode chat find');
@@ -131,6 +137,7 @@ class ChatFind extends ChangeNotifier {
     if (!_visible) return;
     _visible = false;
     _revealFound = false;
+    _cancelEarlier();
     _feed?.removeListener(_feedChanged);
     _matches = const [];
     _current = -1;
@@ -156,6 +163,21 @@ class ChatFind extends ChangeNotifier {
   }
 
   void _step(int by) {
+    if (searchingEarlier) return;
+    final session = _feed;
+    final pattern = this.pattern;
+    final wrapping = _current + by < 0 || _current + by >= _matches.length;
+    if ((_matches.isEmpty || wrapping) &&
+        session is ChatSession &&
+        session.canSearchEarlier &&
+        pattern != null) {
+      unawaited(_findEarlier(session, pattern, by));
+    } else {
+      _stepLoaded(by);
+    }
+  }
+
+  void _stepLoaded(int by) {
     if (_matches.isEmpty) return;
     _revealFound = false;
     _current = _current < 0
@@ -163,6 +185,104 @@ class ChatFind extends ChangeNotifier {
         : (_current + by) % _matches.length;
     _reveals++;
     notifyListeners();
+  }
+
+  bool get searchingEarlier => _earlierPending;
+  bool _earlierPending = false;
+  bool _probedEarlier = false;
+  int _queryGeneration = 0;
+  Timer? _earlierDebounce;
+
+  void _cancelEarlier() {
+    _queryGeneration++;
+    _earlierDebounce?.cancel();
+    _earlierDebounce = null;
+    _earlierPending = false;
+    _probedEarlier = false;
+  }
+
+  void _probeEarlier(ChatFeed? feed, RegExp? pattern) {
+    if (!_visible ||
+        pattern == null ||
+        _matches.isNotEmpty ||
+        _probedEarlier ||
+        feed is! ChatSession ||
+        !feed.canSearchEarlier) {
+      return;
+    }
+    _probedEarlier = true;
+    _earlierPending = true;
+    _earlierDebounce = Timer(const Duration(milliseconds: 200), () {
+      if (_matches.isNotEmpty || !feed.canSearchEarlier) {
+        _earlierPending = false;
+        notifyListeners();
+        return;
+      }
+      unawaited(_findEarlier(feed, pattern, 0));
+    });
+  }
+
+  Future<void> _findEarlier(ChatSession session, RegExp pattern, int by) async {
+    final generation = _queryGeneration;
+    _probedEarlier = true;
+    _earlierPending = true;
+    _revealFound = false;
+    notifyListeners();
+    var selected = false;
+    try {
+      final hits = await session.searchEarlier(pattern);
+      if (generation != _queryGeneration) return;
+      for (final hit in by > 0 ? hits : hits.reversed) {
+        int? start = _promptIndex(session, hit.promptUuid);
+        while (start == null && session.hasEarlierHistory) {
+          final before = session.prependedCount;
+          await session.loadEarlier();
+          // The kernel publishes the prepended rows on its event stream.
+          await Future<void>.delayed(Duration.zero);
+          if (generation != _queryGeneration) return;
+          if (session.prependedCount == before) break;
+          start = _promptIndex(session, hit.promptUuid);
+        }
+        if (start == null) break;
+        var end = start + 1;
+        while (end < session.itemCount &&
+            session.itemAt(end) is! UserMessageItem) {
+          end++;
+        }
+        _search(keep: true);
+        // The index sees Markdown source. Only select an actual display match
+        // in this exact turn, never a same-word hit in a neighboring turn.
+        final matches = by < 0 ? _matches.reversed : _matches;
+        for (final match in matches) {
+          if (match.item < start || match.item >= end) continue;
+          _current = _matches.indexOf(match);
+          _reveals++;
+          selected = true;
+          return;
+        }
+      }
+    } on Exception {
+      // A session can disappear or its remote host can go offline. The
+      // loaded conversation and its matches remain usable.
+    } finally {
+      if (generation == _queryGeneration) {
+        _earlierPending = false;
+        if (!selected && by != 0 && _matches.isNotEmpty) {
+          _stepLoaded(by);
+        } else {
+          notifyListeners();
+        }
+      }
+    }
+  }
+
+  static int? _promptIndex(ChatSession session, String uuid) {
+    for (var i = 0; i < session.itemCount; i++) {
+      if (session.itemAt(i) is UserMessageItem && session.itemIdAt(i) == uuid) {
+        return i;
+      }
+    }
+    return null;
   }
 
   void _typed() {
@@ -199,12 +319,27 @@ class ChatFind extends ChangeNotifier {
 
   /// The matches anew: the one at hand kept where it still is ([keep]), or
   /// the first, brought into view with [reveal].
+  int _prepended = 0;
+
   void _search({required bool keep, bool reveal = false}) {
     _due = false;
-    _searched = text.text;
-    final before = currentMatch;
-    final pattern = _pattern = _compile();
+    if (!keep) {
+      _cancelEarlier();
+      _searched = text.text;
+      _pattern = _compile();
+    }
+    final pattern = _pattern;
     final feed = _feed;
+    final prepended = feed is ChatSession ? feed.prependedCount : 0;
+    final before = switch (currentMatch) {
+      final match? => ChatFindMatch(
+        match.item + prepended - _prepended,
+        match.occurrence,
+        match.fraction,
+      ),
+      null => null,
+    };
+    _prepended = prepended;
     final found = <ChatFindMatch>[];
     if (_visible && pattern != null && feed != null) {
       final texts = <ChatItem, String>{};
@@ -234,6 +369,7 @@ class ChatFind extends ChangeNotifier {
       _current = found.isEmpty ? -1 : 0;
       if (reveal && found.isNotEmpty) _reveals++;
     }
+    _probeEarlier(feed, pattern);
     notifyListeners();
   }
 
@@ -283,6 +419,7 @@ class ChatFind extends ChangeNotifier {
   @override
   void dispose() {
     _due = false;
+    _cancelEarlier();
     _feed?.removeListener(_feedChanged);
     text.dispose();
     focusNode.dispose();
@@ -502,12 +639,20 @@ class _RenderMarks extends RenderProxyBox {
         find._revealed = scope.reveals;
         final rect = shown;
         SchedulerBinding.instance.addPostFrameCallback((_) {
-          if (!attached) return;
-          showOnScreen(
-            rect: rect.inflate(48),
-            duration: const Duration(milliseconds: 120),
-            curve: Curves.easeOut,
-          );
+          if (!attached ||
+              find.reveals != scope.reveals ||
+              !identical(find.pattern, scope.pattern)) {
+            return;
+          }
+          if (find.revealOnScreen case final reveal?) {
+            reveal(MatrixUtils.transformRect(getTransformTo(null), rect));
+          } else {
+            showOnScreen(
+              rect: rect.inflate(48),
+              duration: const Duration(milliseconds: 120),
+              curve: Curves.easeOut,
+            );
+          }
         });
       }
     }
@@ -534,6 +679,7 @@ class ChatFindBar extends StatelessWidget {
         regex: find.regex,
         matchCount: find.matches.length,
         currentIndex: find.current,
+        searching: find.searchingEarlier,
         onToggleMatchCase: find.toggleMatchCase,
         onToggleWholeWord: find.toggleWholeWord,
         onToggleRegex: find.toggleRegex,

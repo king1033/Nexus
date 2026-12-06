@@ -1,6 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+
+import '../encoding/encoding_detector.dart';
+import '../encoding/text_encodings.dart';
 
 /// A file as the agent last read or wrote it: what it held, and when it
 /// was last changed then. An edit is refused when the file changed since.
@@ -97,81 +98,82 @@ class ReadFileState {
 
 /// A text file's content, its line endings made `\n`, and what it had.
 class FileText {
-  const FileText(this.text, {this.crlf = false, this.encoding = 'utf8'});
+  const FileText(this.text, {this.crlf = false, this.encoding = 'utf8'})
+    : _source = null;
+
+  FileText._read(this.text, this.crlf, this.encoding, this._source);
 
   final String text;
+  final List<int>? _source;
 
   /// Whether its lines ended `\r\n`: written back so.
   final bool crlf;
 
-  /// `utf8` or `utf16le`.
+  /// Canonical encoding id from [TextEncodings] (e.g. `utf8`, `utf8bom`,
+  /// `utf16le`, `utf16be`, `gbk`, `shiftjis`, …).
   final String encoding;
 
   /// [content] as it is to be written to a file read as this one was.
   List<int> encode(String content) {
-    final text = crlf
-        ? content.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')
-        : content;
-    if (encoding == 'utf16le') {
-      final units = text.codeUnits;
-      final bytes = Uint8List(2 + units.length * 2);
-      bytes[0] = 0xFF;
-      bytes[1] = 0xFE;
-      for (var i = 0; i < units.length; i++) {
-        bytes[2 + i * 2] = units[i] & 0xFF;
-        bytes[3 + i * 2] = units[i] >> 8;
-      }
-      return bytes;
+    final source = _source;
+    if (source != null && looksBinary(source)) {
+      throw const FormatException(
+        'Cannot write a binary file with a text tool.',
+      );
     }
-    return utf8.encode(text);
+    final normalized = crlf ? content.replaceAll('\r\n', '\n') : content;
+    if (source != null && normalized == text) return source;
+    final output = crlf ? normalized.replaceAll('\n', '\r\n') : normalized;
+    final encoded = TextEncodings.encode(output, encoding);
+    if (TextEncodings.decode(encoded, encoding) != output) {
+      throw FormatException(
+        'This text cannot be saved losslessly as ${TextEncodings.labelShortOf(encoding)}.',
+      );
+    }
+    if (source != null && text.contains('�') && output.contains('�')) {
+      final originalText = TextEncodings.decode(source, encoding);
+      final reproduced = _likeSource(
+        TextEncodings.encode(originalText, encoding),
+      );
+      if (source.length != reproduced.length ||
+          Iterable<int>.generate(source.length)
+              .any((i) => source[i] != reproduced[i])) {
+        throw const FormatException(
+          'The file contains undecodable characters; use the correct encoding or remove them before writing.',
+        );
+      }
+    }
+    return _likeSource(encoded);
+  }
+
+  List<int> _likeSource(List<int> encoded) {
+    final source = _source;
+    if (source != null &&
+        (encoding == TextEncodings.utf16LeId ||
+            encoding == TextEncodings.utf16BeId) &&
+        detectBomEncoding(source) == null) {
+      return encoded.sublist(2);
+    }
+    return encoded;
   }
 }
 
-/// [file]'s text: UTF-8 (or UTF-16 with its mark), its line endings made
-/// `\n`.
+/// [file]'s text in its detected encoding, its line endings made `\n`.
 FileText readText(File file) => decodeText(file.readAsBytesSync());
 
 FileText decodeText(List<int> bytes) {
-  var encoding = 'utf8';
-  String text;
-  if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
-    encoding = 'utf16le';
-    final units = <int>[
-      for (var i = 2; i + 1 < bytes.length; i += 2)
-        bytes[i] | (bytes[i + 1] << 8),
-    ];
-    text = String.fromCharCodes(units);
-  } else {
-    var start = 0;
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xEF &&
-        bytes[1] == 0xBB &&
-        bytes[2] == 0xBF) {
-      start = 3;
-    }
-    text = utf8.decode(bytes.sublist(start), allowMalformed: true);
-  }
-  final crlf = text.contains('\r\n');
-  return FileText(
-    crlf ? text.replaceAll('\r\n', '\n') : text,
-    crlf: crlf,
-    encoding: encoding,
+  final decoded = decodeTextBytes(bytes);
+  final crlf = decoded.text.contains('\r\n');
+  return FileText._read(
+    crlf ? decoded.text.replaceAll('\r\n', '\n') : decoded.text,
+    crlf,
+    decoded.encoding,
+    bytes,
   );
 }
 
 /// Whether [bytes] (the start of a file) look like anything but text.
-bool looksBinary(List<int> bytes) {
-  final sample = bytes.length > 8192 ? bytes.sublist(0, 8192) : bytes;
-  if (sample.length >= 2 && sample[0] == 0xFF && sample[1] == 0xFE) {
-    return false;
-  }
-  var control = 0;
-  for (final byte in sample) {
-    if (byte == 0) return true;
-    if (byte < 7 || (byte > 13 && byte < 32 && byte != 27)) control++;
-  }
-  return sample.isNotEmpty && control / sample.length > 0.1;
-}
+bool looksBinary(List<int> bytes) => isBinaryBytes(bytes);
 
 /// [lines] numbered from [first]: each its number, a tab, the line.
 String numberLines(List<String> lines, int first) {

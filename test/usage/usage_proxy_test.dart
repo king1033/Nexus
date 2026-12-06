@@ -387,6 +387,46 @@ void main() {
     expect(call.output, 0);
   });
 
+  test('Gemini array responses distinguish explicit zero cache and omit URL credentials from traces', () async {
+    ledger.trace = true;
+    final base = upstream.base.replaceFirst('/v1', '');
+    providers['gem'] = ModelProvider(
+      id: 'gem',
+      name: 'Gemini',
+      protocol: ProviderProtocol.gemini,
+      baseUrl: '$base?key=synthetic-query-value',
+      models: const [ProviderModel(id: 'gemini-test')],
+    );
+    for (final reportsCache in [true, false]) {
+      upstream.reply = () => (
+        200,
+        [
+          '[',
+          '{"candidates":[{"content":{"parts":[{"text":"Hi"}]},"finishReason":"STOP"}]},',
+          '{"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2',
+          if (reportsCache) ',"cachedContentTokenCount":0',
+          '}}]',
+        ],
+      );
+      expect(
+        await _post(await url('gem'), request(model: 'gemini-test'), {
+          'x-api-key': 'tok',
+        }),
+        200,
+      );
+      await finishCalls();
+    }
+    final calls = await ledger.ofSession(session);
+    expect(calls.map((call) => call.cacheReported), [true, false]);
+    expect(calls.map((call) => call.input), [10, 10]);
+    final trace = (await ledger.traceOf(calls.first))!;
+    expect(
+      trace.sent.single.url,
+      '$base/v1beta/models/gemini-test:streamGenerateContent',
+    );
+    expect(trace.sent.single.headers['x-goog-api-key'], '••••');
+  });
+
   test('debugging, keeps each request whole: as asked, sent, answered and '
       'answered back, the keys cut down', () async {
     ledger.trace = true;

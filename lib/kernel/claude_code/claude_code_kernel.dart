@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:bao_remote/claude.dart' show ClaudeHistoryPage;
+import 'package:bao_remote/acp.dart'
+    show AgyModel, SwarmSnapshot, isAgySignInRequired;
+import 'package:bao_remote/claude.dart' show ClaudeHistoryPage, IndexedTurnHit;
 import 'package:bao_remote/client.dart' show SshCore;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -20,12 +22,14 @@ import '../../models/model_runtime.dart';
 import '../../remote/port_forwards.dart';
 import '../../remote/remote_claude.dart' show remoteCoreOf;
 import '../../remote/remote_location.dart';
+import '../../remote/ssh_host.dart';
 import '../../settings/user_settings.dart';
 import '../../usage/agy_usage_meter.dart';
 import '../../usage/claude_usage_meter.dart';
 import '../../usage/usage_ledger.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
 import '../agent_kernel.dart';
+import '../antigravity/agy_runtime.dart';
 import '../commit_attribution.dart';
 import '../extension_switches.dart';
 import '../kernel_event.dart';
@@ -60,6 +64,12 @@ typedef ClaudeHistoryPager = Future<ClaudeHistoryPage> Function(
   String? before,
 });
 
+typedef ClaudeHistorySearch = Future<List<IndexedTurnHit>> Function(
+  SessionRecord session,
+  RegExp pattern, {
+  required String before,
+});
+
 /// Copies the session [id], run in [cwd], into a new one, [into] (see
 /// ClaudeSessions.fork): the new session's file.
 typedef ClaudeSessionForker = Future<String> Function(
@@ -67,6 +77,7 @@ typedef ClaudeSessionForker = Future<String> Function(
   String id,
   String into, {
   String? before,
+  String? after,
   String? title,
 });
 
@@ -124,13 +135,15 @@ class ClaudeCodeKernel
         ConfirmsModelSwitch,
         ReportsModelFallback,
         WatchesEdits,
-        LoadsHistory {
+        LoadsHistory,
+        SearchesEarlierHistory {
   ClaudeCodeKernel(
     this.descriptor,
     this._context, {
     required this._start,
     ClaudeHistoryReader? readHistory,
     ClaudeHistoryPager? readHistoryPage,
+    this._searchHistory,
     this._readGoal,
     this._forkSession,
     ClaudeUsageSwitch? usageOffBy,
@@ -156,6 +169,10 @@ class ClaudeCodeKernel
     ExtensionSwitches.changes?.addListener(_applySwitches);
     _live.add(this);
     _sessionId = _context.resume?.id;
+    if (_remoteHost case final host?) {
+      _agyHost = SshHosts.instance[host]..addListener(_agyCatalogChanged);
+      _updateAgyCatalog();
+    }
     final settings = _context.settings;
     _work = _pick(settings[KernelChoiceKind.mode.name], _works, 'agent');
     _approval = _pick(
@@ -171,6 +188,7 @@ class ClaudeCodeKernel
       final tokens? when tokens > 0 => tokens,
       _ => null,
     };
+    if (_usesAgyWindow(_pickedModel)) _window = null;
     final efforts = '${KernelChoiceKind.effort.name}@';
     final contexts = '${KernelChoiceKind.context.name}@';
     final speeds = '${KernelChoiceKind.fast.name}@';
@@ -178,8 +196,10 @@ class ClaudeCodeKernel
       if (key.startsWith(efforts)) {
         _pickedEfforts[key.substring(efforts.length)] = value;
       } else if (key.startsWith(contexts)) {
-        if (parseTokens(value) case final tokens? when tokens > 0) {
-          _pickedWindows[key.substring(contexts.length)] = tokens;
+        final model = key.substring(contexts.length);
+        if (parseTokens(value) case final tokens?
+            when tokens > 0 && !_usesAgyWindow(model)) {
+          _pickedWindows[model] = tokens;
         }
       } else if (key.startsWith(speeds)) {
         _pickedFast[key.substring(speeds.length)] = value == 'fast';
@@ -193,7 +213,7 @@ class ClaudeCodeKernel
     // not on the context another model was last on.
     if ((_context.resume, _model, _window)
         case (_?, final model?, final window?)
-        when _providers.resolve(model) != null) {
+        when _resolveCustom(model) != null && !_usesAgyWindow(model)) {
       _pickedWindows[model] = window;
     }
     Future<ClaudeHistoryPage> wholePage(
@@ -275,6 +295,8 @@ class ClaudeCodeKernel
   /// cut so; see [ClaudeTranslator.head]): the turn the page before it ends
   /// with goes on past it, and is timed to where it ends.
   ({DateTime? until, bool stopped})? _readHead;
+  SwarmSnapshot? _restoredSwarm;
+  DateTime? _firstHistoryTimestamp;
 
   /// Writes wait on this: for the process to be ready, and for a rewind to
   /// land before the message that follows it.
@@ -296,6 +318,7 @@ class ClaudeCodeKernel
   final _scheduled = ScheduledJobs();
 
   String? _turn;
+  bool _turnUnprompted = false;
 
   /// When [_turn] began, to time it if the CLI does not.
   DateTime? _turnStarted;
@@ -318,7 +341,9 @@ class ClaudeCodeKernel
   static _Catalog? _last;
   static _Catalog get _lastCatalog => _last ??= _Catalog(models: _keptModels());
   static set _lastCatalog(_Catalog catalog) => _last = catalog;
-  _Catalog _catalog = _lastCatalog;
+  late _Catalog _catalog = _remoteHost == null
+      ? _lastCatalog
+      : const _Catalog();
 
   /// Where Claude Code's own models are kept between runs (main.dart sets
   /// it), so the picker lists them while every session is on a provider's:
@@ -417,11 +442,10 @@ class ClaudeCodeKernel
   /// there, else to the first offered upstream's.
   String? get _model {
     final picked = _pickedModel;
-    if (_resolveCustom(picked) != null) return picked;
-    if (_builtinAvailable &&
-        (parseModelRef(picked) == null || _builtinOffered)) {
+    if (_isRemoteAgyRef(picked) || _resolveCustom(picked) != null) {
       return picked;
     }
+    if (_builtinOffered) return picked;
     return _firstModel ?? (_builtinAvailable ? picked : null);
   }
 
@@ -506,10 +530,14 @@ class ClaudeCodeKernel
   /// model's and [_window].
   int _contextWindow = 200000;
   bool _contextReported = false;
+  String? _appliedAgyModel;
+  ({String? model, int? window})? _contextAfterModelChange;
+  int? _lastReportedWindow;
 
   /// What filled the context as last counted (`get_context_usage`): the
   /// Claude plan's calls' makeup, which no proxy sees.
   ContextDetail? _contextDetail;
+  int _agyContextRevision = 0;
 
   /// What the CLI last counted in the context, by part: told again,
   /// scaled, as the model tells what its context comes to.
@@ -605,7 +633,8 @@ class ClaudeCodeKernel
   /// What a process started now is on: the provider, the model as it is
   /// asked for, and the effort. A model of a provider gone falls back to
   /// the CLI's.
-  ({String provider, String? model, String? effort}) get _launchTarget {
+  ({String provider, String? model, String? effort, int? window})
+  get _launchTarget {
     final custom = _custom;
     final effort = switch (custom) {
       (_, final info) => _effortFor(info),
@@ -624,21 +653,26 @@ class ClaudeCodeKernel
         null => _model,
       },
       effort: effort,
+      window: _autocompact,
     );
   }
 
   Future<void> _launch() async {
+    _pinRemoteAgyModel();
     await _history;
     // One process at a time on a session: the last one, if restarted.
     await _stopped;
     _setHealth(const KernelHealth(KernelHealthStatus.starting));
     try {
+      if (_remoteAgyUnavailable) {
+        throw const ClaudeUnavailable(_checkRemoteAgyHint);
+      }
       // On a provider of the user's: its model as it is asked for, the
       // environment that points Claude Code at it, and compaction within
       // the model's window.
       final custom = _custom;
       final target = _launchTarget;
-      final (:model, :effort, provider: _) = target;
+      final (:model, :effort, :window, provider: _) = target;
       // Through the proxy, the effort goes with the model's name; to
       // Anthropic's API, as Claude Code's own, if it is one of its.
       final direct = custom == null || !custom.$1.protocolOf(custom.$2).proxied;
@@ -652,7 +686,7 @@ class ClaudeCodeKernel
           env = {
             // The window picked, as the model's own: else the CLI holds
             // the conversation to 200K. The provider's env may say else.
-            ClaudeModelVariables.maxContextTokens: '${_autocompact!}',
+            ClaudeModelVariables.maxContextTokens: '$window',
             ...await _providerEnvironment(provider, model),
           };
         } on Object catch (error) {
@@ -666,9 +700,11 @@ class ClaudeCodeKernel
       _launchedProvider = target.provider;
       _launchedModel = custom != null ? _model : null;
       _modelRefused = false;
-      _launchedWindow = _autocompact;
+      _launchedWindow = window;
       // Counted again by the CLI it starts: until then, the window it has.
       _contextReported = false;
+      _appliedAgyModel = agy ? model : null;
+      _contextAfterModelChange = null;
       _appliedSwitches = ExtensionSwitches.current();
       final sdkServers = ClaudeSdkTools.serversFor(_cwd);
       _launchEnv = env;
@@ -687,7 +723,7 @@ class ClaudeCodeKernel
               ? effort
               : null,
           thinking: custom != null && direct && effort == 'none' ? false : null,
-          autocompact: _autocompact,
+          autocompact: window,
           switches: _appliedSwitches,
           attribution: CommitAttribution.current(),
           env: env,
@@ -757,15 +793,15 @@ class ClaudeCodeKernel
       };
       final control = _control = ControlChannel(transport.write);
       _subscription = transport.messages.listen(_receive);
-      _applyInitialize(
-        await control.request('initialize', {
-          // The app's own, in the agent's replies (ReplySuggestions): none
-          // of the CLI's, each a request of its own.
-          'promptSuggestions': false,
-          if (sdkServers.isNotEmpty) 'sdkMcpServers': sdkServers,
-          if (_editWatch != null) 'hooks': _editHooks,
-        }),
-      );
+      final initialized = await control.request('initialize', {
+        // The app's own, in the agent's replies (ReplySuggestions): none
+        // of the CLI's, each a request of its own.
+        'promptSuggestions': false,
+        if (sdkServers.isNotEmpty) 'sdkMcpServers': sdkServers,
+        if (_editWatch != null) 'hooks': _editHooks,
+      });
+      if (_disposed || !identical(_control, control)) return;
+      _applyInitialize(initialized);
       if (_mode != _cliMode) {
         _cliMode = _mode;
         await control.request('set_permission_mode', {'mode': _mode});
@@ -780,10 +816,10 @@ class ClaudeCodeKernel
       // Switched since it was started.
       _applySwitches();
       _syncGoal();
-      final window = _window;
+      final pickedWindow = _window;
       _change([
         // A 1M variant, if its model has one, to fill past 200K.
-        if ((window, _custom == null ? _currentModel : null) case (
+        if ((pickedWindow, _custom == null ? _currentModel : null) case (
           final window?,
           final current?,
         ))
@@ -972,7 +1008,6 @@ class ClaudeCodeKernel
     if (!_running) return;
     final otherModel = _providerKey != _launchedProvider || _modelRefused;
     if (!otherModel && _autocompact == _launchedWindow) return;
-    if (!otherModel && _busy) return;
     _teardown();
     _translator.endTasks();
     _setHealth(KernelHealth.idle);
@@ -998,7 +1033,9 @@ class ClaudeCodeKernel
   void dispose() {
     _disposed = true;
     _goalRetry?.cancel();
+    unawaited(_agyQuotaSubscription?.cancel());
     _providers.removeListener(_providersChanged);
+    _agyHost?.removeListener(_agyCatalogChanged);
     ExtensionSwitches.changes?.removeListener(_applySwitches);
     _live.remove(this);
     _cancelSdkCalls();
@@ -1022,7 +1059,27 @@ class ClaudeCodeKernel
   @override
   void send(KernelTurn sent) {
     if (_sent.containsKey(sent.id)) return;
+    _pinRemoteAgyModel();
+    if (_remoteAgyUnavailable) {
+      _sent[sent.id] = sent;
+      emit(ItemUpserted(nextSeq, sent.id, _sentItem(sent)));
+      emit(
+        ItemUpserted(
+          nextSeq,
+          'error:${sent.id}',
+          const NoticeItem(NoticeKind.error, _checkRemoteAgyHint),
+        ),
+      );
+      return;
+    }
     var turn = sent;
+    if (_onAgy &&
+        !_startsPlan &&
+        _translator.awaitingPlan != null &&
+        _work != 'plan') {
+      _work = 'plan';
+      _applyMode();
+    }
     if (_startsPlan) {
       _startsPlan = false;
       // Told the model with it, so that it builds rather than plans on;
@@ -1110,6 +1167,9 @@ class ClaudeCodeKernel
     final askEnded = _inAsk && !ask;
     _inAsk = ask;
     _whenReady((transport) {
+      if (_remoteAgyUnavailable) {
+        throw const ClaudeUnavailable(_checkRemoteAgyHint);
+      }
       // Queued to go now, with tasks in the background: the CLI's interrupt
       // ends those too, so the CLI stops the turn for it itself, once the
       // call under way is done.
@@ -1123,6 +1183,8 @@ class ClaudeCodeKernel
         'uuid': turn.id,
         'session_id': _sessionId ?? '',
         'parent_tool_use_id': null,
+        if (_onAgy && turn.notes.any(ClaudeTranslator.startsPlan))
+          'agy_start_plan': true,
         // Taken up once the turn before it ends, unless the user would have
         // it folded into the turn running, between its tool calls (the
         // CLI's own default).
@@ -1181,7 +1243,9 @@ class ClaudeCodeKernel
   }
 
   void _beginTurn(String id, {bool unprompted = false}) {
+    if (!unprompted) _turnRuntimes.putIfAbsent(id, () => null);
     _turn = id;
+    _turnUnprompted = unprompted;
     _limitHit(null);
     _turnStarted = DateTime.now();
     _usage?.requested();
@@ -1197,7 +1261,9 @@ class ClaudeCodeKernel
   }) {
     final turn = _turn;
     if (turn == null) return;
+    final unprompted = _turnUnprompted;
     _turn = null;
+    _turnUnprompted = false;
     if (interrupted) _cancelSdkCalls();
     worked ??= switch (_turnStarted) {
       final started? => DateTime.now().difference(started),
@@ -1232,7 +1298,10 @@ class ClaudeCodeKernel
     // was stopped).
     if (worked != null) {
       if ((_turnStats, _sessionId) case (final stats?, final session?)) {
-        stats.write(session, turn, (worked: worked, usage: usage));
+        final key = unprompted ? _translator.lastReplyEventId : turn;
+        if (key != null) {
+          stats.write(session, key, (worked: worked, usage: usage));
+        }
       }
     }
     emit(
@@ -1242,6 +1311,7 @@ class ClaudeCodeKernel
         interrupted: interrupted,
         worked: worked,
         usage: usage,
+        finishedAt: DateTime.now(),
       ),
     );
   }
@@ -1446,6 +1516,14 @@ class ClaudeCodeKernel
               '${response['error'] ?? response['reason'] ?? 'turned down'}',
             );
           }
+          if (_turnRuntimes.containsKey(itemId)) {
+            for (final id in _turnRuntimes.keys.toList().reversed) {
+              _turnRuntimes.remove(id);
+              if (id == itemId) break;
+            }
+            _lastRuntime =
+                _turnRuntimes.values.nonNulls.lastOrNull ?? _headRuntime;
+          }
           emit(Rewound(nextSeq, itemId: itemId, index: index));
           // Its last request held what is rewound too.
           _usage?.clearContext();
@@ -1474,7 +1552,11 @@ class ClaudeCodeKernel
   /// Copied where the session is kept, as Claude Code wrote it so far: a
   /// turn running goes on here alone.
   @override
-  Future<SessionRecord?> fork({String? before, required String title}) async {
+  Future<SessionRecord?> fork({
+    String? before,
+    String? after,
+    required String title,
+  }) async {
     final (forkSession, id) = (_forkSession, _sessionId);
     if (forkSession == null || id == null) return null;
     final into = _newSessionId();
@@ -1484,6 +1566,7 @@ class ClaudeCodeKernel
         id,
         into,
         before: before,
+        after: after,
         title: title,
       );
       return SessionRecord(
@@ -1497,7 +1580,7 @@ class ClaudeCodeKernel
       emit(
         ItemUpserted(
           nextSeq,
-          'fork:${before ?? id}',
+          'fork:${after ?? before ?? id}',
           NoticeItem(NoticeKind.error, 'Could not fork: $error'),
         ),
       );
@@ -2092,7 +2175,14 @@ class ClaudeCodeKernel
           if (sent >= 0) {
             _sentTitles.removeRange(0, sent + 1);
           } else if (_pendingTitle == null) {
-            emit(SessionRenamed(nextSeq, title));
+            emit(
+              SessionRenamed(
+                nextSeq,
+                title,
+                automatic:
+                    message['automatic'] == true || _launched?.agy == true,
+              ),
+            );
           }
         }
       case 'system' when message['subtype'] == 'commands_changed':
@@ -2100,7 +2190,22 @@ class ClaudeCodeKernel
           commands: _commandsFrom(message['commands']),
         );
         emitInfoChanged();
+      case 'system' when message['subtype'] == 'context_usage':
+        final target = _launchTarget;
+        final usage = message['usage'];
+        if (_onAgy &&
+            _launched?.agy == true &&
+            target.provider == _launchedProvider &&
+            target.model == _appliedAgyModel &&
+            target.model == message['model'] &&
+            usage is Map<String, Object?>) {
+          if (usage['totalTokens'] case final int used when used >= 0) {
+            _agyContextRevision++;
+            _applyContextUsage(usage, replacesContext: true);
+          }
+        }
       case 'assistant':
+        _recordLiveRuntime(message);
         final told = _toldContext;
         if (_countRequest(message)) _reportStats();
         if (_usage case final usage?) {
@@ -2336,17 +2441,19 @@ class ClaudeCodeKernel
       _accountsLimited();
       if (error.isNotEmpty) {
         final host = _remoteHost;
+        final detail = switch ((_launched?.agy == true, host)) {
+          (true, _) when message['agy_error'] == 'sign_in_required' =>
+            _agyLoginHint(host),
+          (false, final host?)
+              when _launchedProvider.isEmpty && _notLoggedIn(error) =>
+            '$error\n\n${remoteLoginHint(host)}',
+          _ => error,
+        };
         emit(
           ItemUpserted(
             nextSeq,
             'error:${message['uuid'] ?? _turn}',
-            NoticeItem(
-              NoticeKind.error,
-              // On a host over SSH: what may be why, and what to do.
-              host != null && _notLoggedIn(error)
-                  ? '$error\n\n${remoteLoginHint(host)}'
-                  : error,
-            ),
+            NoticeItem(NoticeKind.error, detail),
           ),
         );
       }
@@ -2504,7 +2611,8 @@ class ClaudeCodeKernel
 
   /// Whether [model] is held to a limit known here: the plan's, or its
   /// ChatGPT accounts' quota; not another provider's.
-  bool _hasLimit(String? model) => switch (_providers.resolve(model)) {
+  bool _hasLimit(String? model) => switch (_resolveCustom(model)) {
+    null when _isRemoteAgyRef(model) => false,
     (final provider, _) => provider.protocol.usesAccounts,
     null => true,
   };
@@ -2624,8 +2732,42 @@ class ClaudeCodeKernel
     }
   }
 
+  bool get _localAgy => _onAgy && _remoteHost == null;
+  StreamSubscription<void>? _agyQuotaSubscription;
+  LimitsState _agyLimitsState = LimitsState.idle;
+
   @override
-  List<RateLimitWindow> get accountLimits => _onAgy ? const [] : _limits;
+  List<RateLimitWindow> get accountLimits {
+    if (!_onAgy) return _limits;
+    final quota = _localAgy ? AgyRuntime.local.cachedQuota : null;
+    if (quota == null) return const [];
+    return [
+      for (final group in quota.groups)
+        for (final bucket in group.buckets)
+          RateLimitWindow(
+            '${group.name} · ${bucket.window}',
+            1 - bucket.remainingFraction,
+            resetsAt: bucket.resetTime?.toLocal(),
+          ),
+    ];
+  }
+
+  Future<void> _refreshAgyQuota() async {
+    final runtime = AgyRuntime.local;
+    _agyQuotaSubscription ??= runtime.quotaChanges.listen((_) {
+      _agyLimitsState = LimitsState.idle;
+      if (_localAgy && !_disposed) _reportStats();
+    });
+    _agyLimitsState = LimitsState.checking;
+    _reportStats();
+    try {
+      await runtime.quota();
+      _agyLimitsState = LimitsState.idle;
+    } on Exception {
+      _agyLimitsState = LimitsState.unavailable;
+    }
+    if (_localAgy && !_disposed) _reportStats();
+  }
 
   // The account's usage, asked for (as `/usage` does): no more than once in
   // [_usageFresh], and one request at a time for all sessions.
@@ -2653,7 +2795,7 @@ class ClaudeCodeKernel
 
   @override
   Future<void> refreshUsage() {
-    // Antigravity ACP has no official quota API.
+    if (_localAgy) return _refreshAgyQuota();
     if (_onAgy) {
       _reportStats();
       return Future.value();
@@ -2768,8 +2910,12 @@ class ClaudeCodeKernel
       nextSeq,
       UsageStats(
         costUsd: _cost,
-        limits: _onAgy ? const [] : _limits,
-        limitsState: _onAgy ? LimitsState.idle : _limitsState,
+        limits: accountLimits,
+        limitsState: _localAgy
+            ? _agyLimitsState
+            : _onAgy
+            ? LimitsState.idle
+            : _limitsState,
         limitsOffBy: _onAgy ? null : _limitsOffBy,
         cache: switch (_requests[_lastRequest]) {
           final last? when _cachingModels.contains(_lastModel) => PromptCache(
@@ -2830,67 +2976,107 @@ class ClaudeCodeKernel
   /// The conversation was compacted, maybe mid-turn: the context shown
   /// drops to what is left at once, then to what the CLI counts.
   void _compacted(Map<String, Object?> message) {
+    if (_onAgy) _agyContextRevision++;
     _toldContext = null;
     // None of the results before it are left: known from here on.
     _results.clear();
     _resultsKnown = true;
     _resultsReading++;
-    final meta = message['compact_metadata'];
-    if (meta is Map && meta['post_tokens'] is int) {
-      emit(
-        UsageReported(
-          nextSeq,
-          ContextUsage(
-            window: _contextWindow,
-            used: meta['post_tokens'] as int,
-          ),
-        ),
-      );
-    }
+    if (_keepCompactedContext(message)) _reportContext();
     unawaited(_refreshContext());
   }
 
-  Future<void> _refreshContext({bool completed = false}) async {
+  bool _keepCompactedContext(Map<String, Object?> message) {
+    final live = message['compact_metadata'];
+    final saved = message['compactMetadata'];
+    final used =
+        (live is Map ? claudeInt(live['post_tokens']) : null) ??
+        (saved is Map ? claudeInt(saved['postTokens']) : null);
+    if (used != null && used >= 0) {
+      _counted = (total: used, segments: const []);
+      _contextDetail = null;
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _refreshContext({
+    bool completed = false,
+    bool afterBuiltinModelChange = false,
+  }) async {
     final control = _control;
     if (control == null) return;
     final contextRequest = _usage?.mainContextRequest;
+    final target = _launchTarget;
+    final changes = _changes;
+    final agyRevision = _agyContextRevision;
     try {
       // In full: each part's things too (the system prompt's sections,
       // the built-in tools, the messages by tool), counted where it runs.
       final usage = await control.request('get_context_usage', {
         'detail': 'full',
       }, const Duration(seconds: 20));
-      final max = usage['maxTokens'] as int? ?? _contextWindow;
-      _contextWindow = max;
-      _contextReported = true;
-      emitInfoChanged();
-      _contextDetail = ContextDetail.parse(usage);
-      _counted = (
-        total: usage['totalTokens'] as int? ?? 0,
-        segments: [
-          for (final raw in usage['categories'] as List? ?? const [])
-            if (raw is Map && raw['tokens'] is int)
-              ContextSegment(
-                '${raw['name']}',
-                raw['tokens'] as int,
-                kind: switch (raw['kind']) {
-                  'free' => ContextKind.free,
-                  'buffer' => ContextKind.buffer,
-                  'deferred' => ContextKind.deferred,
-                  _ => ContextKind.used,
-                },
-              ),
-        ],
-      );
-      // Only the same request's fresh count supersedes its final total.
-      if (completed && identical(_usage?.mainContextRequest, contextRequest)) {
-        _usage?.clearContext();
-        _toldContext = null;
+      if (!identical(control, _control) ||
+          target != _launchTarget ||
+          target.provider != _launchedProvider ||
+          !identical(changes, _changes) ||
+          (_onAgy &&
+              (target.model != _appliedAgyModel ||
+                  agyRevision != _agyContextRevision)) ||
+          (target.window != _launchedWindow && !afterBuiltinModelChange)) {
+        return;
       }
-      _reportContext();
+      _applyContextUsage(
+        usage,
+        builtinChange: afterBuiltinModelChange
+            ? (model: target.model, window: target.window)
+            : null,
+        // Claude Code totals still belong to the request that produced them.
+        replacesContext:
+            _onAgy ||
+            (completed &&
+                identical(_usage?.mainContextRequest, contextRequest)),
+      );
     } on Object {
       // Context usage is a nicety: an older CLI may not answer.
     }
+  }
+
+  void _applyContextUsage(
+    Map<String, Object?> usage, {
+    ({String? model, int? window})? builtinChange,
+    required bool replacesContext,
+  }) {
+    if (_onAgy) _contextReported = false;
+    if (usage['maxTokens'] case final int max when max > 0) {
+      _contextWindow = max;
+      _contextReported = true;
+      _contextAfterModelChange = builtinChange;
+    }
+    emitInfoChanged();
+    _contextDetail = ContextDetail.parse(usage);
+    _counted = (
+      total: usage['totalTokens'] as int? ?? 0,
+      segments: [
+        for (final raw in usage['categories'] as List? ?? const [])
+          if (raw is Map && raw['tokens'] is int)
+            ContextSegment(
+              '${raw['name']}',
+              raw['tokens'] as int,
+              kind: switch (raw['kind']) {
+                'free' => ContextKind.free,
+                'buffer' => ContextKind.buffer,
+                'deferred' => ContextKind.deferred,
+                _ => ContextKind.used,
+              },
+            ),
+      ],
+    );
+    if (replacesContext) {
+      _usage?.clearContext();
+      _toldContext = null;
+    }
+    _reportContext();
   }
 
   /// What fills the context: as much as the model last told
@@ -2901,36 +3087,41 @@ class ClaudeCodeKernel
     if (counted == null) return;
     final used = _toldContext ?? counted.total;
     final scale = counted.total > 0 ? used / counted.total : 1.0;
+    final window = contextWindow;
     final kept = counted.segments
         .where((s) => s.kind == ContextKind.buffer)
         .fold(0, (sum, s) => sum + s.tokens);
-    emit(
-      UsageReported(
-        nextSeq,
-        ContextUsage(
-          window: _contextWindow,
-          used: used,
-          segments: scale == 1
-              ? counted.segments
-              : [
-                  for (final s in counted.segments)
-                    switch (s.kind) {
-                      ContextKind.used => ContextSegment(
-                        s.label,
-                        (s.tokens * scale).round(),
-                      ),
-                      ContextKind.free => ContextSegment(
-                        s.label,
-                        math.max(0, _contextWindow - used - kept),
-                        kind: ContextKind.free,
-                      ),
-                      _ => s,
-                    },
-                ],
-          detail: _shownDetail,
-        ),
-      ),
+    final context = ContextUsage(
+      window: window,
+      used: used,
+      segments: scale == 1 && window == _contextWindow
+          ? counted.segments
+          : [
+              for (final s in counted.segments)
+                switch (s.kind) {
+                  ContextKind.used when scale != 1 => ContextSegment(
+                    s.label,
+                    (s.tokens * scale).round(),
+                  ),
+                  ContextKind.free => ContextSegment(
+                    s.label,
+                    math.max(0, window - used - kept),
+                    kind: ContextKind.free,
+                  ),
+                  _ => s,
+                },
+            ],
+      detail: _shownDetail,
     );
+    _lastReportedWindow = window;
+    emit(UsageReported(nextSeq, context));
+  }
+
+  void _syncContextWindow() {
+    if (_lastReportedWindow case final previous?
+        when previous != contextWindow) {
+      _reportContext();
+    }
   }
 
   /// Counts [_results] from the whole of [session], for a resumed one
@@ -2957,8 +3148,10 @@ class ClaudeCodeKernel
 
   void _exited(int code, String stderr, {String? executable}) {
     final wasReady = _health.status == KernelHealthStatus.ready;
+    final agy = _launched?.agy == true;
     _teardown();
-    if (!wasReady &&
+    if (!agy &&
+        !wasReady &&
         _starting != null &&
         _rejectTooOld != null &&
         executable != null &&
@@ -2973,9 +3166,11 @@ class ClaudeCodeKernel
         ItemUpserted(
           nextSeq,
           'exit:${_turn!}',
-          const NoticeItem(
+          NoticeItem(
             NoticeKind.error,
-            'Claude Code stopped unexpectedly',
+            agy
+                ? 'Antigravity stopped unexpectedly'
+                : 'Claude Code stopped unexpectedly',
           ),
         ),
       );
@@ -2996,6 +3191,7 @@ class ClaudeCodeKernel
   }
 
   void _failExit(String stderr, String? executable) {
+    final agy = _launched?.agy == true;
     final lines = stderr.trim().split('\n');
     final printed = lines
         .skip(lines.length > 12 ? lines.length - 12 : 0)
@@ -3003,10 +3199,15 @@ class ClaudeCodeKernel
     _setHealth(
       KernelHealth(
         KernelHealthStatus.failed,
-        message: _failureMessage(stderr, remote: _remoteHost),
+        message: _failureMessage(
+          stderr,
+          remote: _remoteHost,
+          agy: agy,
+          builtinLogin: _launchedProvider.isEmpty,
+        ),
         // Which one, when it is too old: another, newer, may be the
         // terminal's.
-        detail: _tooOld(stderr) && executable != null
+        detail: !agy && _tooOld(stderr) && executable != null
             ? '$printed\n\nThe one run: $executable'
             : printed,
       ),
@@ -3055,13 +3256,27 @@ class ClaudeCodeKernel
       'or run `claude setup-token` there and set the token it gives as '
       '`CLAUDE_CODE_OAUTH_TOKEN`. Otherwise, run `claude` there and log in.';
 
-  static String _failureMessage(String stderr, {String? remote}) {
+  static String _agyLoginHint(String? remote) => remote == null
+      ? 'Sign in to Antigravity in Settings → Models → Antigravity.'
+      : 'Sign in to Antigravity on ${RemoteLocation.hostName(remote)}, then retry.';
+
+  static String _failureMessage(
+    String stderr, {
+    required String? remote,
+    required bool agy,
+    required bool builtinLogin,
+  }) {
+    if (agy) {
+      return isAgySignInRequired(stderr)
+          ? _agyLoginHint(remote)
+          : 'Antigravity stopped';
+    }
     if (_tooOld(stderr)) {
       return 'Claude Code is older than BaoCode needs. Update it '
           '(`claude update`) and try again.';
     }
     final lower = stderr.toLowerCase();
-    if (_notLoggedIn(stderr)) {
+    if (builtinLogin && _notLoggedIn(stderr)) {
       if (remote != null) return remoteLoginHint(remote);
       return 'Claude Code is not logged in. Run `claude` in a terminal and '
           'log in.';
@@ -3073,6 +3288,60 @@ class ClaudeCodeKernel
   }
 
   // --- History ------------------------------------------------------------------------
+
+  // Keep prompts without replies too, so a rewind to one drops later evidence.
+  final _turnRuntimes = <String, ChatRuntime?>{};
+  ChatRuntime? _headRuntime;
+  ChatRuntime? _lastRuntime;
+
+  void _reportRuntimeChange(String id, ChatRuntime? from, ChatRuntime to) {
+    if (from != null && from != to) {
+      emit(PromptKernelSwitched(nextSeq, id, (from: from, to: to)));
+    }
+  }
+
+  void _recordLiveRuntime(Map<String, Object?> reply) {
+    final id = _turn;
+    if (id == null || _turnUnprompted || _turnRuntimes[id] != null) return;
+    if (ClaudeTranslator.replyingRuntime(reply) case final runtime?) {
+      _turnRuntimes[id] = runtime;
+      _reportRuntimeChange(id, _lastRuntime, runtime);
+      _lastRuntime = runtime;
+    }
+  }
+
+  void _prependRuntimeEvidence(
+    ClaudeTranslator translator, {
+    required String? tailPrompt,
+    required bool continuesHead,
+  }) {
+    final older = translator.replayedRuntimes;
+    final newerHead = _headRuntime;
+    // If the next page began within this page's final prompt, its first
+    // reply can establish that prompt's runtime.
+    if (tailPrompt != null) older[tailPrompt] ??= newerHead;
+    _headRuntime =
+        translator.replayHeadRuntime ?? (continuesHead ? newerHead : null);
+    var previous = _headRuntime;
+    for (final MapEntry(key: id, value: runtime) in older.entries) {
+      if (runtime == null || _turnRuntimes.containsKey(id)) continue;
+      _reportRuntimeChange(id, previous, runtime);
+      previous = runtime;
+    }
+    if (newerHead == null) {
+      for (final MapEntry(key: id, value: runtime) in _turnRuntimes.entries) {
+        if (runtime == null) continue;
+        _reportRuntimeChange(id, previous, runtime);
+        break;
+      }
+    }
+    final newer = Map.of(_turnRuntimes);
+    _turnRuntimes
+      ..clear()
+      ..addAll(older)
+      ..addAll(newer);
+    _lastRuntime ??= previous;
+  }
 
   Future<void> _replay(ClaudeHistoryPager read, SessionRecord session) async {
     // Read in the constructor, before anyone listens: seen when asked.
@@ -3088,23 +3357,44 @@ class ClaudeCodeKernel
         ..keptTurns = kept;
       var counted = false;
       var whole = page.earlier == null;
-      for (final line in page.entries) {
-        if (line['type'] == 'assistant') counted |= _countRequest(line);
-        _results.add(line);
-        // What the model told before it is no longer what it holds.
-        if (line case {'type': 'system', 'subtype': 'compact_boundary'}) {
-          _toldContext = null;
-          whole = true;
-        }
-        _translator.translate(line);
-      }
+      if (_disposed) return;
+      _restoredSwarm = page.swarm;
+      if (page.swarm case final swarm?) _translator.recordSwarmHistory(swarm);
+      _firstHistoryTimestamp = _translator.replayPage(
+        page.entries,
+        swarm: _restoredSwarm,
+        cursor: page.earlier,
+        onEntry: (line) {
+          if (line['type'] == 'assistant') counted |= _countRequest(line);
+          _results.add(line);
+          // What the model told before it is no longer what it holds.
+          if (line case {'type': 'system', 'subtype': 'compact_boundary'}) {
+            _toldContext = null;
+            _counted = null;
+            _keepCompactedContext(line);
+            whole = true;
+          }
+        },
+      );
       if (whole) {
         _resultsKnown = true;
       } else {
         unawaited(_readResults(session));
       }
       _readHead = _translator.head;
+      _translator.restoreSubagentHistory(page.subagents);
+      _prependRuntimeEvidence(
+        _translator,
+        tailPrompt: _translator.replayTailPrompt,
+        continuesHead: _translator.replayContinuesHead,
+      );
+      _translator.replayedRuntimes.clear();
       _translator.endReplay();
+      // History supplies the initial overview, never replacing a live update.
+      if (_restoredSwarm case final swarm?
+          when _translator.liveSwarm == null && swarm.swarmId.isNotEmpty) {
+        emit(SwarmReported(nextSeq, swarm));
+      }
       if (counted) _reportStats();
       _reportContext();
     } on Object catch (error) {
@@ -3122,6 +3412,36 @@ class ClaudeCodeKernel
       _loadingHistory = false;
       if (!_disposed) emitInfoChanged();
     }
+  }
+
+  final ClaudeHistorySearch? _searchHistory;
+
+  @override
+  bool get canSearchEarlier =>
+      !_disposed &&
+      !_loadingHistory &&
+      _earlier != null &&
+      _searchHistory != null;
+
+  @override
+  Future<List<({String promptUuid, int occurrences})>> searchEarlier(
+    RegExp pattern,
+  ) async {
+    final session = _context.resume;
+    final before = _earlier;
+    final search = _searchHistory;
+    if (!canSearchEarlier ||
+        session == null ||
+        before == null ||
+        search == null) {
+      return const [];
+    }
+    final hits = await search(session, pattern, before: before);
+    if (_disposed || before != _earlier) return const [];
+    return [
+      for (final hit in hits)
+        (promptUuid: hit.promptUuid, occurrences: hit.occurrences),
+    ];
   }
 
   @override
@@ -3143,7 +3463,9 @@ class ClaudeCodeKernel
         before: _earlier,
       );
       final kept = await keptTurns;
-      if (_disposed) return;
+      if (_disposed || (page.earlier != null && page.earlier == _earlier)) {
+        return;
+      }
       // Told apart from the live one: it only gathers the items, and its
       // events never reach the stream.
       var seq = 0;
@@ -3157,17 +3479,34 @@ class ClaudeCodeKernel
             ..replaying = true
             ..keptTurns = kept;
       var counted = false;
-      for (final line in page.entries) {
-        if (line['type'] == 'assistant') {
-          counted |= _countRequest(line, earlier: true);
-        }
-        translator.translate(line);
-      }
+      final start = translator.replayPage(
+        page.entries,
+        swarm: _restoredSwarm,
+        latestSwarm: _translator.liveSwarm,
+        before: _firstHistoryTimestamp,
+        firstPage: false,
+        cursor: page.earlier,
+        onEntry: (line) {
+          if (line['type'] == 'assistant') {
+            counted |= _countRequest(line, earlier: true);
+          }
+        },
+      );
+      _firstHistoryTimestamp = start ?? _firstHistoryTimestamp;
+      _translator.adoptEarlierSwarm(translator);
+      translator.restoreSubagentHistory(page.subagents);
+      final tailPrompt = translator.replayTailPrompt;
+      final continuesHead = translator.replayContinuesHead;
       translator.endPage(after: _readHead);
       if (counted) _reportStats();
       _earlier = page.earlier;
       _readHead = translator.head;
       emit(HistoryPrepended(nextSeq, [...items.liveItems]));
+      _prependRuntimeEvidence(
+        translator,
+        tailPrompt: tailPrompt,
+        continuesHead: continuesHead,
+      );
     } on Object catch (error) {
       if (_disposed) return;
       emit(
@@ -3193,16 +3532,20 @@ class ClaudeCodeKernel
       for (final raw in response['models'] as List? ?? const [])
         if (raw is Map) raw.cast<Object?, Object?>(),
     ];
-    if (own) _keepModels(listed);
-    _catalog = _lastCatalog = _catalog.copyWith(
+    final local = _remoteHost == null;
+    if (own && local) _keepModels(listed);
+    _catalog = _catalog.copyWith(
       commands: _commandsFrom(response['commands']),
       models: own
           ? [
               for (final raw in listed)
                 _ModelInfo.from(raw.cast<String, Object?>()),
             ]
-          : _lastCatalog.models,
+          : local
+          ? _lastCatalog.models
+          : _catalog.models,
     );
+    if (local) _lastCatalog = _catalog;
     // Its mode is the one it was started in: what it changes later comes
     // in `init` and `status` messages.
     emitInfoChanged();
@@ -3232,9 +3575,24 @@ class ClaudeCodeKernel
   /// that, the window it is to start with (200K when none is picked), so
   /// the context reads the same before the first message as after it.
   @override
-  int get contextWindow => _contextReported && _launchedWindow == _autocompact
-      ? _contextWindow
-      : _autocompact ?? 200000;
+  int get contextWindow {
+    if (_usesAgyWindow(_model)) {
+      return _onAgy &&
+              _launchedProvider == _providerKey &&
+              _appliedAgyModel == _launchTarget.model &&
+              _contextReported
+          ? _contextWindow
+          : 0;
+    }
+    return _contextReported &&
+            _launchedProvider == _providerKey &&
+            (_launchedWindow == _autocompact ||
+                (_launchedProvider.isEmpty &&
+                    _contextAfterModelChange ==
+                        (model: _model, window: _window)))
+        ? _contextWindow
+        : _autocompact ?? 200000;
+  }
 
   _ModelInfo? get _currentModel {
     final models = _catalog.models;
@@ -3306,15 +3664,30 @@ class ClaudeCodeKernel
   /// The CLI answers requests as they come, so a question sent right
   /// after a change could be answered from before it.
   void _change(List<_Request> requests) {
+    final target = _launchTarget;
+    if (requests.any((request) => request.$1 == 'set_model')) {
+      if (_onAgy) {
+        _appliedAgyModel = null;
+        _contextReported = false;
+      }
+      _contextAfterModelChange = null;
+    }
     emitInfoChanged();
+    _syncContextWindow();
     if (!_running) return;
     final control = _control!;
     _changes = _changes.then((_) async {
+      var switchedBuiltinModel = false;
       for (final (subtype, fields) in requests) {
         try {
           await control.request(subtype, fields);
           if (subtype == 'set_model' && identical(control, _control)) {
             _modelRefused = false;
+            if (_launched?.agy == true && target == _launchTarget) {
+              _appliedAgyModel = fields['model'] as String?;
+            }
+            switchedBuiltinModel =
+                target.provider.isEmpty && fields['model'] == target.model;
           }
         } on Object {
           // Refused: what is in effect, asked for next, says so. A model
@@ -3328,7 +3701,10 @@ class ClaudeCodeKernel
       }
       if (!identical(control, _control)) return;
       _refreshApplied();
-      await _refreshContext();
+      await _refreshContext(
+        afterBuiltinModelChange:
+            switchedBuiltinModel && target == _launchTarget,
+      );
     });
   }
 
@@ -3372,11 +3748,69 @@ class ClaudeCodeKernel
   }
 
   /// Whether Claude Code as set up where this session runs is in the picker.
-  bool get _builtinOffered => _builtinAvailable && !_providers.builtinHidden;
+  bool get _builtinOffered =>
+      _builtinAvailable && (_remoteHost != null || !_providers.builtinHidden);
 
-  /// The provider and model [ref] picks if offered in this session
-  /// (Antigravity ACP models are local-only: see [_agyOffered]).
+  static const _sshAgyId = 'ssh-antigravity';
+  static const _checkRemoteAgyHint =
+      'Check Antigravity on this host in SSH settings, or select another model.';
+  SshHost? _agyHost;
+  List<AgyModel> _agyCatalog = const [];
+  ModelProvider? _discoveredAgy;
+
+  ModelProvider? get _remoteAgy =>
+      _agyHost?.client != null && _agyAllowed ? _discoveredAgy : null;
+
+  bool _isRemoteAgyRef(String? ref) =>
+      _agyHost != null && parseModelRef(ref)?.provider == _sshAgyId;
+
+  bool get _remoteAgyUnavailable =>
+      _isRemoteAgyRef(_pickedModel) && _resolveCustom(_pickedModel) == null;
+
+  // Once a turn or launch uses the host's only available model, retain it
+  // even if the catalog goes away before the write can reach the transport.
+  void _pinRemoteAgyModel() {
+    final model = _model;
+    if (_isRemoteAgyRef(model)) _pickedModel = model;
+  }
+
+  bool _updateAgyCatalog() {
+    final models = _agyHost?.agyModels ?? const <AgyModel>[];
+    if (identical(models, _agyCatalog)) return false;
+    _agyCatalog = models;
+    _discoveredAgy = models.isEmpty
+        ? null
+        : ModelProvider(
+            id: _sshAgyId,
+            name: 'Antigravity',
+            protocol: ProviderProtocol.agy,
+            models: [
+              for (final model in models)
+                ProviderModel(
+                  id: model.id,
+                  label: model.label,
+                  efforts: model.efforts,
+                ),
+            ],
+          );
+    return true;
+  }
+
+  void _agyCatalogChanged() {
+    if (!_updateAgyCatalog()) return;
+    if (!_remoteAgyUnavailable && _health.message == _checkRemoteAgyHint) {
+      _setHealth(KernelHealth.idle);
+    }
+    _providersChanged();
+  }
+
+  /// The provider and model [ref] picks from this session's available models.
   (ModelProvider, ProviderModel)? _resolveCustom(String? ref) {
+    if (_isRemoteAgyRef(ref)) {
+      final provider = _remoteAgy;
+      final info = provider?.model(parseModelRef(ref)!.model);
+      return provider != null && info != null ? (provider, info) : null;
+    }
     final resolved = _providers.resolve(ref);
     if (resolved == null) return null;
     final (provider, info) = resolved;
@@ -3389,6 +3823,7 @@ class ClaudeCodeKernel
   /// The first upstream model offered in this session; null without one.
   String? get _firstModel {
     for (final provider in _providers.enabled) {
+      if (_agyHost != null && provider.id == _sshAgyId) continue;
       if (provider.protocol == ProviderProtocol.agy && !_agyOffered) continue;
       for (final info in provider.enabledModels) {
         if (provider.protocolOf(info) == ProviderProtocol.agy && !_agyOffered) {
@@ -3397,7 +3832,8 @@ class ClaudeCodeKernel
         return modelRef(provider.id, info.id);
       }
     }
-    return null;
+    final remote = _remoteAgy?.enabledModels.firstOrNull;
+    return remote == null ? null : modelRef(_sshAgyId, remote.id);
   }
 
   /// The provider and model of the user's [_model] picks, if it is one.
@@ -3410,17 +3846,23 @@ class ClaudeCodeKernel
     null => false,
   };
 
-  /// Whether Antigravity's models are offered here: on this machine's
-  /// projects, not over SSH; not to a bot, which works unwatched.
-  bool get _agyOffered =>
-      !RemoteLocation.isRemote(_cwd) &&
-      _workspace?.tools == null &&
-      !(_workspace?.approvesAll ?? false);
+  bool _usesAgyWindow(String? model) => switch (_resolveCustom(model)) {
+    (final provider, final info) =>
+      provider.protocolOf(info) == ProviderProtocol.agy,
+    null => _isRemoteAgyRef(model),
+  };
+
+  bool get _agyAllowed =>
+      _workspace?.tools == null && !(_workspace?.approvesAll ?? false);
+
+  bool get _agyOffered => !RemoteLocation.isRemote(_cwd) && _agyAllowed;
 
   /// What a session on [model] is started on: '' for Claude Code as the
   /// user set it up, else the provider and its setup.
   String _providerKeyOf(String? model) => switch (_resolveCustom(model)) {
-    (final provider, _) => '${provider.id}|${provider.launchFingerprint}',
+    (final provider, final info) =>
+      '${provider.id}|${provider.launchFingerprint}'
+          '${provider.protocolOf(info) == ProviderProtocol.agy ? '|agy' : ''}',
     null => '',
   };
 
@@ -3432,7 +3874,7 @@ class ClaudeCodeKernel
   String _ownModel(String model) {
     if (parseModelRef(model) != null) return model;
     final id = _onProvider.split('|').first;
-    return switch (_providers.provider(id)) {
+    return switch (id == _sshAgyId ? _discoveredAgy : _providers.provider(id)) {
       final provider? when provider.model(model) != null => modelRef(
         provider.id,
         model,
@@ -3456,6 +3898,7 @@ class ClaudeCodeKernel
   void _providersChanged() {
     if (_disposed) return;
     emitInfoChanged();
+    _syncContextWindow();
     // Failed for want of a model, it starts on the first one added.
     if (_health.noModel && _model != null) restart();
     // Started on a model removed since: let go (once idle), for the next
@@ -3505,7 +3948,9 @@ class ClaudeCodeKernel
     final target = _resolveCustom(id);
     final sameProvider = _providerKeyOf(id) == _onProvider;
     // Its own effort and context, if it had them: not the one before's.
-    if (_pickedWindows[id] case final window?) _window = window;
+    if (!_usesAgyWindow(id)) {
+      if (_pickedWindows[id] case final window?) _window = window;
+    }
     final recalled = _pickedEfforts[id];
     if (recalled != null) _effort = recalled;
     final variant = target != null
@@ -3513,7 +3958,8 @@ class ClaudeCodeKernel
         : _pickedWindows[id] == null
         ? _variantOf(id)
         : _variantFor(id, long: _window! > _windows['200k']!);
-    if (sameProvider && target == null) {
+    if (sameProvider && target == null && !_isRemoteAgyRef(id)) {
+      final fromRemoteAgy = _isRemoteAgyRef(_pickedModel);
       final effort =
           recalled != null &&
               recalled != _appliedEffort &&
@@ -3521,8 +3967,18 @@ class ClaudeCodeKernel
           ? recalled
           : null;
       if (effort != null) _appliedEffort = effort;
+      final change = _modelChange(
+        variant?.value,
+        again: again || fromRemoteAgy,
+      );
+      if (fromRemoteAgy) {
+        _model = variant?.value ?? id;
+        if (_health.message == _checkRemoteAgyHint) {
+          _setHealth(KernelHealth.idle);
+        }
+      }
       _change([
-        ?_modelChange(variant?.value, again: again),
+        ?change,
         if (effort != null)
           (
             'apply_flag_settings',
@@ -3533,8 +3989,8 @@ class ClaudeCodeKernel
       ]);
       return;
     }
-    if (sameProvider) {
-      final (provider, info) = target!;
+    if (sameProvider && target != null) {
+      final (provider, info) = target;
       final effort = _effortFor(info);
       _model = id;
       _change([
@@ -3554,6 +4010,10 @@ class ClaudeCodeKernel
       return;
     }
     _model = variant?.value ?? id;
+    if (_health.message == _checkRemoteAgyHint && !_remoteAgyUnavailable) {
+      _setHealth(KernelHealth.idle);
+    }
+    _syncContextWindow();
     if (_running && !_busy && !_conversationStarted) {
       restart();
       return;
@@ -3615,9 +4075,9 @@ class ClaudeCodeKernel
     _ => info.initialContext,
   };
 
-  /// The context the session compacts at: a provider's model's, else as
-  /// picked (null for the CLI's own).
+  /// The compaction threshold for the selected model. ACP manages its own.
   int? get _autocompact => switch (_custom) {
+    _ when _usesAgyWindow(_model) => null,
     (_, final info) => _windowFor(info),
     null => _window,
   };
@@ -3637,20 +4097,30 @@ class ClaudeCodeKernel
         );
 
   List<String> _effortLevelsOf(String model) {
-    if (_providers.resolve(model) case (_, final info)) {
+    if (_resolveCustom(model) case (_, final info)) {
       return info.effortLevels;
     }
     if (parseModelRef(model) != null) return const [];
     return _variantOf(model)?.effortLevels ?? const [];
   }
 
+  // A remembered native model remains visible before this host's CLI has
+  // returned its catalog. Never use a catalog from a different host.
+  String get _uncataloguedModel => switch (_model) {
+    final model? when _remoteHost != null && parseModelRef(model) == null =>
+      _baseOf(model),
+    _ => 'default',
+  };
+
   @override
   late final KernelChoiceSource model = _Choice(
     options: () {
       final providers = [
         for (final provider in _providers.enabled)
-          if (provider.protocol != ProviderProtocol.agy || _agyOffered)
+          if ((provider.protocol != ProviderProtocol.agy || _agyOffered) &&
+              !(_agyHost != null && provider.id == _sshAgyId))
             provider,
+        ?_remoteAgy,
       ];
       return [
         // Shown unless turned off in Settings → Models; never on BaoCode's
@@ -3660,12 +4130,12 @@ class ClaudeCodeKernel
             // Its models not known (it is not logged in, or no session has
             // started on it yet): picking this starts one, which lists them.
             KernelOption(
-              'default',
-              'Default',
+              _uncataloguedModel,
+              _uncataloguedModel == 'default' ? 'Default' : _uncataloguedModel,
               Icons.bolt_rounded,
               '',
               group: _builtinGroup,
-              iconBuilder: _modelIcon(builtinProviderId, 'default'),
+              iconBuilder: _modelIcon(builtinProviderId, _uncataloguedModel),
             )
           else
             for (final MapEntry(key: id, value: variants) in _models.entries)
@@ -3684,31 +4154,45 @@ class ClaudeCodeKernel
               ),
         for (final provider in providers)
           for (final info in provider.enabledModels)
-            KernelOption(
-              modelRef(provider.id, info.id),
-              provider.labelOf(info),
-              Icons.hub_outlined,
-              [
-                info.id,
-                if (info.contextWindow case final tokens?) formatTokens(tokens),
-              ].join(' · '),
-              group: KernelOptionGroup(
-                provider.id,
-                provider.name,
-                warning: _providers.error(provider.id),
-                iconBuilder: _providerIcon(provider.id),
+            if (provider.id == _sshAgyId ||
+                provider.protocolOf(info) != ProviderProtocol.agy ||
+                _agyOffered)
+              KernelOption(
+                modelRef(provider.id, info.id),
+                provider.labelOf(info),
+                Icons.hub_outlined,
+                [
+                  info.id,
+                  if (info.contextWindow case final tokens?
+                      when provider.protocolOf(info) != ProviderProtocol.agy)
+                    formatTokens(tokens),
+                ].join(' · '),
+                group: KernelOptionGroup(
+                  provider.id,
+                  provider.name,
+                  warning: _providers.error(provider.id),
+                  iconBuilder: _providerIcon(provider.id),
+                ),
+                iconBuilder: _modelIcon(provider.id, info.id),
               ),
-              iconBuilder: _modelIcon(provider.id, info.id),
-            ),
+        if (_remoteAgyUnavailable)
+          KernelOption(
+            _pickedModel!,
+            '${parseModelRef(_pickedModel)!.model} (unavailable)',
+            Icons.warning_amber_rounded,
+            _checkRemoteAgyHint,
+            caution: true,
+            group: const KernelOptionGroup(_sshAgyId, 'Antigravity'),
+          ),
       ];
     },
     selected: () {
-      if (_custom != null) return _model;
+      if (_custom != null || _remoteAgyUnavailable) return _model;
       // BaoCode's own core with no upstream: none to run on.
       if (!_builtinAvailable) return null;
       return switch (_currentModel?.value) {
         final value? => _baseOf(value),
-        null => _models.isEmpty ? 'default' : null,
+        null => _models.isEmpty ? _uncataloguedModel : null,
       };
     },
     select: _selectModel,
@@ -3724,8 +4208,9 @@ class ClaudeCodeKernel
   @override
   late final ModelSetting contextSize = _ModelSetting(
     optionsFor: (model) {
+      if (_usesAgyWindow(model)) return const [];
       // A provider's model: what it offers, by the number of tokens.
-      if (_providers.resolve(model) case (_, final info)) {
+      if (_resolveCustom(model) case (_, final info)) {
         return [
           for (final tokens in info.contextOptions)
             KernelOption(
@@ -3745,6 +4230,7 @@ class ClaudeCodeKernel
       ];
     },
     selected: () {
+      if (_usesAgyWindow(_model)) return null;
       if (_custom case (_, final info)) return '${_windowFor(info)}';
       // Shown as picked until the process restarts with it, as the next
       // message is sent.
@@ -3759,8 +4245,9 @@ class ClaudeCodeKernel
           ?.key;
     },
     selectedFor: (model) {
+      if (_usesAgyWindow(model)) return null;
       if (model == this.model.selected) return contextSize.selected;
-      if (_providers.resolve(model) case (_, final info)) {
+      if (_resolveCustom(model) case (_, final info)) {
         final picked = _pickedWindows[model];
         return '${info.contextOptions.contains(picked) ? picked : info.initialContext}';
       }
@@ -3771,9 +4258,10 @@ class ClaudeCodeKernel
           ?.key;
     },
     select: (model, id) {
+      if (_usesAgyWindow(model)) return;
       final switching = model != this.model.selected;
       if (switching) _keepModelSettings();
-      if (_providers.resolve(model) != null) {
+      if (_resolveCustom(model) != null) {
         final tokens = parseTokens(id);
         if (tokens == null || tokens <= 0) return;
         _window = _pickedWindows[model] = tokens;
@@ -3782,6 +4270,7 @@ class ClaudeCodeKernel
           _selectModel(model, keep: false);
         } else {
           emitInfoChanged();
+          _syncContextWindow();
         }
         return;
       }
@@ -3888,7 +4377,7 @@ class ClaudeCodeKernel
 
   /// The CLI's permission mode for what is picked: the approvals, but in
   /// Plan.
-  String get _mode => _work == 'plan' && !_onAgy ? 'plan' : _cliApproval;
+  String get _mode => _work == 'plan' ? 'plan' : _cliApproval;
 
   /// The CLI's mode for the approvals picked. Full access is not the
   /// CLI's bypassPermissions, which it refuses as root and cannot switch
@@ -3967,11 +4456,7 @@ class ClaudeCodeKernel
 
   @override
   late final KernelChoiceSource mode = _Choice(
-    // No Plan on Antigravity's models yet.
-    options: () => [
-      for (final option in _works)
-        if (option.id != 'plan' || !_onAgy) option,
-    ],
+    options: () => _works,
     selected: () => _work,
     select: (id) {
       _work = id;
@@ -4020,15 +4505,18 @@ class ClaudeCodeKernel
     selectedFor: (model) {
       if (model == this.model.selected) return effort.selected;
       final level = _pickedEfforts[model] ?? _effort;
-      if (_providers.resolve(model) case (_, final info)) {
+      if (_resolveCustom(model) case (_, final info)) {
         return info.effortLevels.contains(level) ? level : info.initialEffort;
       }
       return _effortLevelsOf(model).contains(level) ? level : null;
     },
     select: (model, id) {
+      if (_isRemoteAgyRef(model) && !_effortLevelsOf(model).contains(id)) {
+        return;
+      }
       if (model != this.model.selected) _keepModelSettings();
       _pickedEfforts[model] = id;
-      if (_providers.resolve(model) case (final provider, final info)) {
+      if (_resolveCustom(model) case (final provider, final info)) {
         _effort = _appliedEffort = id;
         if (model != _model || _providerKeyOf(model) != _launchedProvider) {
           _selectModel(model, keep: false);
@@ -4047,6 +4535,13 @@ class ClaudeCodeKernel
                   effort: id,
                   fast: _pickedFast[model] ?? false,
                 ),
+              },
+            )
+          else if (_isRemoteAgyRef(model))
+            (
+              'apply_flag_settings',
+              {
+                'settings': {'effortLevel': id},
               },
             )
           else
@@ -4079,7 +4574,7 @@ class ClaudeCodeKernel
   @override
   late final ModelSetting fast = _ModelSetting(
     toggle: true,
-    optionsFor: (model) => switch (_providers.resolve(model)) {
+    optionsFor: (model) => switch (_resolveCustom(model)) {
       (final provider, final info)
           when provider.protocolOf(info) == ProviderProtocol.openaiResponses ||
               provider.protocolOf(info) == ProviderProtocol.codex =>
@@ -4092,7 +4587,7 @@ class ClaudeCodeKernel
       if (id != 'fast' || fast.optionsFor(model).isEmpty) return;
       if (model != this.model.selected) _keepModelSettings();
       _pickedFast[model] = _pickedFast[model] != true;
-      if (_providers.resolve(model) case (final provider, final info)) {
+      if (_resolveCustom(model) case (final provider, final info)) {
         if (model != _model || _providerKeyOf(model) != _launchedProvider) {
           _selectModel(model, keep: false);
         } else {

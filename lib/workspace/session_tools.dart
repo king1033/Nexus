@@ -404,6 +404,9 @@ abstract final class SessionTools {
                 case final permission?) {
               _select(session.permissions, permission);
             }
+            if (caller != null && !workspace.isAppFolder(caller.project.path)) {
+              workspace.attachChild(thread, caller);
+            }
           }
           if (input['title'] case final String title
               when title.trim().isNotEmpty) {
@@ -508,7 +511,7 @@ abstract final class SessionTools {
               caller?.session.models?.options ?? const <KernelOption>[];
           if (options.isEmpty) return 'No models known yet.';
           final mine = caller?.session.selected(KernelChoiceKind.model);
-          final fresh = workspace.newAgentModel;
+          final fresh = workspace.newAgentModelFor(call.cwd);
           final lines = <String>[];
           String? group;
           for (final option in options) {

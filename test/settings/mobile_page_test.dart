@@ -1,31 +1,121 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
+
 import 'package:bao_link/bao_link.dart';
 import 'package:baocode/ide/ide_hover.dart';
+import 'package:baocode/l10n/app_localizations.dart';
 import 'package:baocode/link/link_host.dart';
-import 'package:baocode/link/phone_downloads.dart';
 import 'package:baocode/link/qr_view.dart';
+import 'package:baocode/link/screen_viewing_authorization.dart';
 import 'package:baocode/settings/pages/mobile_page.dart';
 import 'package:baocode/workspace/workspace.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../link/fake_link_platform.dart';
 
-/// The code to pair with: not the phone app's downloads beside it.
-final _pairCode = find.byWidgetPredicate(
-  (widget) => widget is QrView && !widget.data.startsWith(phoneDownloadSite),
-);
+final _pairCode = find.byType(QrView);
 
 void main() {
-  testWidgets('the phone app to get first: the codes of the site\'s own '
-      'downloads', (tester) async {
-    tester.view.physicalSize = const Size(900, 1600);
+  testWidgets(
+    'virtual display request requires local opt-in and reports the result',
+    (tester) async {
+      tester.view.physicalSize = const Size(780, 980);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final host = LinkHost(
+        workspace: Workspace.mock(),
+        platform: FakeLinkPlatform(),
+        screenDisplays: const AlwaysStoppedAnimation(<ScreenViewingDisplay>[]),
+        startScreenCapture: (_, _) async =>
+            throw StateError('Unexpected capture'),
+      );
+      addTearDown(host.dispose);
+      await host.load();
+      await host.setEnabled(true);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      const channel = MethodChannel('nexus/screen-displays');
+      final delivered = Completer<bool>();
+      var requests = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'activateVirtualDisplay');
+        expect(call.arguments, isNull);
+        return ++requests == 1 ? false : delivered.future;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final shot = Platform.environment['NEXUS_VIRTUAL_DISPLAY_SHOT'];
+      if (shot != null) {
+        await tester.runAsync(() async {
+          final font = FontLoader('Snapshot')
+            ..addFont(
+              File(r'C:\Windows\Fonts\msyh.ttc')
+                  .readAsBytes()
+                  .then(ByteData.sublistView),
+            );
+          await font.load();
+          await (FontLoader(
+            'codicon',
+          )..addFont(rootBundle.load('assets/codicons/codicon.ttf'))).load();
+        });
+      }
+      const frame = ValueKey('virtual-display-preview');
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: shot == null ? null : ThemeData(fontFamily: 'Snapshot'),
+          home: RepaintBoundary(
+            key: frame,
+            child: Scaffold(body: MobileSettingsPage(host: host)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final request = find.text('请求启用');
+      await tester.ensureVisible(request);
+      await tester.pumpAndSettle();
+      await tester.tap(request);
+      expect(requests, 0);
+
+      host.setScreenViewingEnabled(true);
+      await tester.pumpAndSettle();
+      await tester.tap(request);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('未能发送请求'), findsOneWidget);
+      await tester.tap(request);
+      await tester.pumpAndSettle();
+      await tester.tap(request);
+      expect(requests, 2);
+      delivered.complete(true);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('已发送启用请求'), findsOneWidget);
+      expect(host.screenViewingAuthorization.current, isNull);
+      expect(tester.takeException(), isNull);
+      if (shot != null) {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(frame),
+        );
+        await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final bytes = await image.toByteData(format: ImageByteFormat.png);
+          File(shot).writeAsBytesSync(bytes!.buffer.asUint8List());
+          image.dispose();
+        });
+      }
+    },
+  );
+
+  testWidgets('port mapping saves without a restart while off', (tester) async {
+    tester.view.physicalSize = const Size(900, 1200);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final host = LinkHost(
-      workspace: Workspace.mock(),
-      platform: FakeLinkPlatform(),
-    );
+    final platform = FakeLinkPlatform();
+    final host = LinkHost(workspace: Workspace.mock(), platform: platform);
     addTearDown(host.dispose);
     await host.load();
     await tester.pumpWidget(
@@ -33,25 +123,146 @@ void main() {
         home: Scaffold(body: MobileSettingsPage(host: host)),
       ),
     );
-    await tester.pump();
-    expect(find.text('Get the Phone App'), findsOneWidget);
-    final codes = tester
-        .widgetList<QrView>(find.byType(QrView))
-        .map((code) => code.data);
-    // The download page's links (site/download.html), which lead to the
-    // release current when scanned.
-    expect(codes, [
-      'https://baocode.dev/dl/android',
-      'https://baocode.dev/dl/ios',
-    ]);
-    expect(find.text('Android'), findsOneWidget);
-    expect(find.text('iPhone and iPad'), findsOneWidget);
-    // Shown before the switch to let phones in: the app comes first.
-    expect(
-      tester.getTopLeft(find.byType(QrView).first).dy,
-      lessThan(tester.getTopLeft(find.text('Allow Phones to Connect')).dy),
-    );
+    await tester.tap(find.text('Automatic Port Mapping'));
+    await tester.pumpAndSettle();
+    expect(find.text('Change automatic port mapping?'), findsNothing);
+    expect(host.portmap, isFalse);
+    expect(platform.kept['portmap'], isFalse);
+    expect(platform.binds, 0);
   });
+
+  testWidgets('port mapping confirms once and ignores taps while rebinding', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final platform = FakeLinkPlatform();
+    final host = LinkHost(workspace: Workspace.mock(), platform: platform);
+    addTearDown(host.dispose);
+    await host.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: MobileSettingsPage(host: host)),
+      ),
+    );
+    await tester.tap(find.text('Allow Phones to Connect'));
+    await tester.pumpAndSettle();
+    expect(host.status, LinkHostStatus.listening);
+    final row = find.text('Automatic Port Mapping');
+    final confirm = find.text('Change automatic port mapping?');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(confirm, findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(host.portmap, isTrue);
+    expect(platform.binds, 1);
+
+    final gate = Completer<void>();
+    platform.bindGate = gate.future;
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(confirm, findsOneWidget);
+    await tester.tap(find.text('Apply and Reconnect'));
+    await tester.pumpAndSettle();
+    expect(confirm, findsNothing);
+    expect(host.portmap, isFalse);
+    // StreamSubscription.cancel can complete on the root zone's microtask
+    // queue, which pumping the fake clock alone does not drain.
+    for (var i = 0; i < 5 && platform.binds < 2; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+    expect(platform.binds, 2);
+    expect(host.status, LinkHostStatus.starting);
+    expect(platform.boundPortmap, isFalse);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(confirm, findsNothing);
+    expect(platform.binds, 2);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(host.status, LinkHostStatus.listening);
+    expect(platform.kept['portmap'], isFalse);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(confirm, findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+  });
+
+  for (final language in ['en', 'zh']) {
+    testWidgets(
+      'Nexus-first notice, third-party link and pairing in $language',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final host = LinkHost(
+          workspace: Workspace.mock(),
+          platform: FakeLinkPlatform(),
+        );
+        addTearDown(host.dispose);
+        await host.load();
+        final opened = <String>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: Locale(language),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: MobileSettingsPage(
+                host: host,
+                openDownload: (url) async {
+                  opened.add(url);
+                  return true;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final zh = language == 'zh';
+        expect(
+          find.text(zh ? 'Nexus 手机版' : 'Nexus for phones'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(zh ? 'Nexus 暂不支持' : 'Nexus does not support'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining(zh ? '敬请期待。' : 'Coming soon.'),
+          findsOneWidget,
+        );
+        // The page is about this computer's Nexus agents, not an app.
+        expect(
+          find.textContaining(zh ? 'Nexus 智能体' : 'Nexus agents'),
+          findsOneWidget,
+        );
+        final baoCode = find.text(
+          zh ? '前往 BaoCode 官网（第三方）' : 'Open the BaoCode website (third party)',
+        );
+        expect(baoCode, findsOneWidget);
+        await tester.ensureVisible(baoCode);
+        await tester.tap(baoCode);
+        await tester.pump();
+        // One third-party link, to BaoCode's own site: no phone downloads here.
+        expect(opened, ['https://baocode.dev/']);
+        expect(host.enabled, isFalse);
+        expect(_pairCode, findsNothing);
+        final pairing = find.text(zh ? '显示配对二维码' : 'Show Pairing QR Code');
+        await tester.scrollUntilVisible(
+          pairing,
+          180,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(pairing, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('shows a code to pair with, then the safety code to compare', (
     tester,
@@ -71,13 +282,13 @@ void main() {
     await tester.pump();
     expect(find.text('Off'), findsOneWidget);
 
-    await tester.tap(find.text('Show QR Code'));
+    await tester.tap(find.text('Show Pairing QR Code'));
     await tester.pump();
     await tester.pump();
     expect(host.enabled, isTrue);
     expect(_pairCode, findsOneWidget);
     expect(
-      find.text('On, reachable through relay-us1.baocode.dev'),
+      find.text('On, reachable through relay-hk1.baocode.dev'),
       findsOneWidget,
     );
 
@@ -148,7 +359,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text('Find on the Local Network'), findsOneWidget);
-    await tester.tap(find.text('Show QR Code'));
+    await tester.tap(find.text('Show Pairing QR Code'));
     await tester.pump();
     await tester.pump();
 
@@ -227,25 +438,28 @@ void main() {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final platform = FakeLinkPlatform();
+    const hk1 = 'relay-hk1.baocode.dev';
+    const hkRelay = 'https://$hk1';
+    const existing = 'https://relay.other.example';
+    final platform = FakeLinkPlatform()
+      ..kept = {
+        'enabled': true,
+        'relayMode': 'pinned',
+        'pinnedRelays': [existing],
+      };
     final host = LinkHost(workspace: Workspace.mock(), platform: platform);
     addTearDown(host.dispose);
     await host.load();
-    await host.setEnabled(true);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: MobileSettingsPage(host: host)),
       ),
     );
     await tester.pump();
-    final us1 = Uri.parse(defaultLinkRelays.first).host;
-    final hk1 = Uri.parse(defaultLinkRelays[1]).host;
-    // Folded: only how they are chosen.
-    expect(find.text('Automatic'), findsOneWidget);
+    expect(find.text('Your List · relay.other.example'), findsOneWidget);
+    expect(find.text('Add Relay'), findsNothing);
     await tester.tap(find.text('Relays'));
     await tester.pump();
-    // Automatic: nothing more to choose.
-    expect(find.text('Add Relay'), findsNothing);
 
     Future<void> pick(String now, String label) async {
       await tester.tap(find.text(now));
@@ -274,15 +488,12 @@ void main() {
       await tester.pump();
     }
 
-    // Listed: the one in use at first, shown in use; another added after
-    // it; no address to type.
-    await pick('Automatic', 'Your List');
-    expect(host.relays, [defaultLinkRelays.first]);
-    expect(find.text('1. $us1'), findsOneWidget);
-    expect(find.text('In use'), findsOneWidget);
+    // Start with an existing custom list and add the built-in relay.
+    expect(find.text('1. relay.other.example'), findsOneWidget);
+    expect(find.text('Custom · In use'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     await pick('Choose…', hk1);
-    expect(host.relays, [defaultLinkRelays.first, defaultLinkRelays[1]]);
+    expect(host.relays, [existing, hkRelay]);
     expect(find.text('2. $hk1'), findsOneWidget);
 
     // Custom, last: its address typed, added once it is one.
@@ -300,16 +511,14 @@ void main() {
     // Moved up to the first: bound to it alone.
     await press('Move Up', 2);
     await press('Move Up', 1);
-    expect(host.relays, [
-      'https://relay.example.com:8443',
-      defaultLinkRelays.first,
-      defaultLinkRelays[1],
-    ]);
+    expect(host.relays, ['https://relay.example.com:8443', existing, hkRelay]);
     expect(host.activeRelay, 'https://relay.example.com:8443');
     await tester.tap(find.text('Relays'));
     await tester.pump();
     expect(
-      find.text('Your List · relay.example.com:8443 → $us1 → $hk1'),
+      find.text(
+        'Your List · relay.example.com:8443 → relay.other.example → $hk1',
+      ),
       findsOneWidget,
     );
     await tester.tap(find.text('Relays'));
@@ -318,9 +527,9 @@ void main() {
     // Removed down to one: that one cannot be.
     await press('Remove', 0);
     await press('Remove', 0);
-    expect(host.relays, [defaultLinkRelays[1]]);
+    expect(host.relays, [hkRelay]);
     await press('Remove', 0);
-    expect(host.relays, [defaultLinkRelays[1]]);
+    expect(host.relays, [hkRelay]);
   });
 
   testWidgets('direct only: no relay kept, its port typed and kept alone', (
@@ -357,6 +566,11 @@ void main() {
       await tester.pump();
     }
 
+    expect(find.text('Add Relay'), findsNothing);
+    expect(
+      find.textContaining('There is no second built-in relay'),
+      findsOneWidget,
+    );
     await pick('Automatic', 'Direct Only');
     expect(host.relayMode, LinkRelayMode.direct);
     expect(host.relays, isEmpty);

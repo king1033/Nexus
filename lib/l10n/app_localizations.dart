@@ -2060,6 +2060,12 @@ abstract class AppLocalizations {
   /// **'Change End of Line Sequence'**
   String get cmdChangeEol;
 
+  /// No description provided for @cmdChangeEncoding.
+  ///
+  /// In en, this message translates to:
+  /// **'Change File Encoding'**
+  String get cmdChangeEncoding;
+
   /// No description provided for @cmdFind.
   ///
   /// In en, this message translates to:
@@ -3548,6 +3554,60 @@ abstract class AppLocalizations {
   /// **'Expand All'**
   String get sidebarExpandAll;
 
+  /// Tooltip and header for the sidebar megaphone popover showing conversations needing attention or recently completed.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent attention'**
+  String get sidebarAttentionTitle;
+
+  /// No description provided for @sidebarAttentionNeedsYou.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs attention'**
+  String get sidebarAttentionNeedsYou;
+
+  /// No description provided for @sidebarAttentionRecentCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Recently completed'**
+  String get sidebarAttentionRecentCompleted;
+
+  /// No description provided for @sidebarAttentionMarkAllRead.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark all read'**
+  String get sidebarAttentionMarkAllRead;
+
+  /// No description provided for @sidebarAttentionEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No conversations need attention'**
+  String get sidebarAttentionEmpty;
+
+  /// No description provided for @sidebarAttentionApproval.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs approval'**
+  String get sidebarAttentionApproval;
+
+  /// No description provided for @sidebarAttentionQuestion.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs answer'**
+  String get sidebarAttentionQuestion;
+
+  /// No description provided for @sidebarAttentionPlan.
+  ///
+  /// In en, this message translates to:
+  /// **'Plan ready'**
+  String get sidebarAttentionPlan;
+
+  /// No description provided for @sidebarAttentionNewReply.
+  ///
+  /// In en, this message translates to:
+  /// **'New reply'**
+  String get sidebarAttentionNewReply;
+
   /// No description provided for @sidebarNoMatchingAgents.
   ///
   /// In en, this message translates to:
@@ -3734,16 +3794,16 @@ abstract class AppLocalizations {
   /// **'This conversation can\'t be forked: it needs a message first, and its agent has to support forking.'**
   String get forkUnavailable;
 
-  /// The arrow on a sidebar row with conversations asked beside it (/btw) listed under it: no longer lists them.
+  /// The arrow on a sidebar row with sub-conversations listed under it: no longer lists them.
   ///
   /// In en, this message translates to:
-  /// **'Hide /btw Conversations'**
+  /// **'Hide Sub-conversations'**
   String get sidebarFoldAsides;
 
-  /// The arrow, or the tag, on a sidebar row whose conversations asked beside it (/btw) are hidden: lists them under it again.
+  /// The arrow, or the tag, on a sidebar row whose sub-conversations are hidden: lists them under it again.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{Show its /btw conversation} other{Show its {count} /btw conversations}}'**
+  /// **'{count, plural, =1{Show its sub-conversation} other{Show its {count} sub-conversations}}'**
   String sidebarUnfoldAsides(int count);
 
   /// No description provided for @sidebarShowMore.
@@ -4940,6 +5000,12 @@ abstract class AppLocalizations {
   /// **'Compacting conversation'**
   String get activityCompacting;
 
+  /// No description provided for @noticeKernelSwitched.
+  ///
+  /// In en, this message translates to:
+  /// **'Kernel switched: {from} → {to}'**
+  String noticeKernelSwitched(String from, String to);
+
   /// No description provided for @noticeCompacted.
   ///
   /// In en, this message translates to:
@@ -5197,6 +5263,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 file changed} other{{count} files changed}}'**
   String stripFilesChanged(int count);
+
+  /// No description provided for @swarmOverview.
+  ///
+  /// In en, this message translates to:
+  /// **'Swarm overview'**
+  String get swarmOverview;
+
+  /// No description provided for @swarmMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'Members'**
+  String get swarmMembers;
+
+  /// No description provided for @swarmBoard.
+  ///
+  /// In en, this message translates to:
+  /// **'Board'**
+  String get swarmBoard;
+
+  /// No description provided for @swarmNoMembers.
+  ///
+  /// In en, this message translates to:
+  /// **'No members yet'**
+  String get swarmNoMembers;
+
+  /// No description provided for @swarmNoPosts.
+  ///
+  /// In en, this message translates to:
+  /// **'No posts yet'**
+  String get swarmNoPosts;
+
+  /// No description provided for @swarmWorking.
+  ///
+  /// In en, this message translates to:
+  /// **'Working'**
+  String get swarmWorking;
+
+  /// No description provided for @swarmWaiting.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting'**
+  String get swarmWaiting;
+
+  /// No description provided for @swarmStopped.
+  ///
+  /// In en, this message translates to:
+  /// **'Stopped'**
+  String get swarmStopped;
+
+  /// No description provided for @swarmTerminated.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminated'**
+  String get swarmTerminated;
+
+  /// No description provided for @swarmHistoryDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Load earlier messages to view this worker’s details'**
+  String get swarmHistoryDetail;
 
   /// No description provided for @stripAgentsRunning.
   ///
@@ -6685,6 +6811,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unable to open \'{name}\' in its default app.'**
   String openInDefaultAppFailed(String name);
+
+  /// No description provided for @revealInFileManagerFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to show \'{name}\' in {manager}.'**
+  String revealInFileManagerFailed(String name, String manager);
 
   /// No description provided for @placeholderTryAgain.
   ///
@@ -8769,6 +8901,84 @@ abstract class AppLocalizations {
   /// **'Encoding'**
   String get wbEncoding;
 
+  /// No description provided for @wbSelectEncoding.
+  ///
+  /// In en, this message translates to:
+  /// **'Select Encoding'**
+  String get wbSelectEncoding;
+
+  /// No description provided for @encodingSelectAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Select Action'**
+  String get encodingSelectAction;
+
+  /// No description provided for @encodingReopenWith.
+  ///
+  /// In en, this message translates to:
+  /// **'Reopen with Encoding'**
+  String get encodingReopenWith;
+
+  /// No description provided for @encodingReopenWithDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Reopen active file with a specific encoding'**
+  String get encodingReopenWithDescription;
+
+  /// No description provided for @encodingSaveWith.
+  ///
+  /// In en, this message translates to:
+  /// **'Save with Encoding'**
+  String get encodingSaveWith;
+
+  /// No description provided for @encodingSaveWithDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Save active file with a specific encoding'**
+  String get encodingSaveWithDescription;
+
+  /// No description provided for @encodingSelectToReopen.
+  ///
+  /// In en, this message translates to:
+  /// **'Select file encoding to reopen the file'**
+  String get encodingSelectToReopen;
+
+  /// No description provided for @encodingSelectToSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Select file encoding to save the file'**
+  String get encodingSelectToSave;
+
+  /// No description provided for @encodingAutoDetect.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto Detect'**
+  String get encodingAutoDetect;
+
+  /// No description provided for @encodingGuessed.
+  ///
+  /// In en, this message translates to:
+  /// **'Guessed from content'**
+  String get encodingGuessed;
+
+  /// No description provided for @encodingDirtyReopenTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reopen with Encoding'**
+  String get encodingDirtyReopenTitle;
+
+  /// No description provided for @encodingDirtyReopenMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'This file has unsaved changes. Reopening with a different encoding will discard those changes.'**
+  String get encodingDirtyReopenMessage;
+
+  /// No description provided for @encodingDiscardAndReopen.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard & Reopen'**
+  String get encodingDiscardAndReopen;
+
   /// No description provided for @wbEolMixed.
   ///
   /// In en, this message translates to:
@@ -9890,6 +10100,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fast IDE'**
   String get generalSettingsIde;
+
+  /// No description provided for @generalSettingsFileEncoding.
+  ///
+  /// In en, this message translates to:
+  /// **'Default File Encoding'**
+  String get generalSettingsFileEncoding;
+
+  /// No description provided for @generalSettingsFileEncodingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Default character set encoding used when reading and writing files (files.encoding).'**
+  String get generalSettingsFileEncodingDescription;
+
+  /// No description provided for @generalSettingsFileEncodingLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Default File Encoding: {encoding}'**
+  String generalSettingsFileEncodingLabel(String encoding);
+
+  /// No description provided for @generalSettingsAutoGuessEncoding.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto Guess Encoding'**
+  String get generalSettingsAutoGuessEncoding;
+
+  /// No description provided for @generalSettingsAutoGuessEncodingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatically guess the character set encoding when opening non-UTF-8 files (GBK, Shift JIS, Big5, etc.).'**
+  String get generalSettingsAutoGuessEncodingDescription;
 
   /// No description provided for @explorerExcludeSetting.
   ///
@@ -11394,6 +11634,12 @@ abstract class AppLocalizations {
   /// **'Anthropic-compatible'**
   String get modelsProtocolAnthropic;
 
+  /// No description provided for @modelsProtocolGemini.
+  ///
+  /// In en, this message translates to:
+  /// **'Gemini-compatible'**
+  String get modelsProtocolGemini;
+
   /// No description provided for @modelsConnection.
   ///
   /// In en, this message translates to:
@@ -11433,7 +11679,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelsProtocolDescription.
   ///
   /// In en, this message translates to:
-  /// **'OpenAI\'s APIs go through the local proxy, which translates Claude Code\'s requests and the answers.'**
+  /// **'OpenAI and Gemini APIs go through the local proxy, which translates Claude Code\'s requests and the answers.'**
   String get modelsProtocolDescription;
 
   /// No description provided for @modelsBaseUrl.
@@ -11453,6 +11699,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'As the upstream documents it; without a version in its path (…/v1), /v1 is added.'**
   String get modelsBaseUrlOpenAIHint;
+
+  /// No description provided for @modelsBaseUrlGeminiHint.
+  ///
+  /// In en, this message translates to:
+  /// **'As the upstream documents it (usually ending in /v1beta); a bare host gets /v1beta.'**
+  String get modelsBaseUrlGeminiHint;
 
   /// No description provided for @modelsCustomUrls.
   ///
@@ -12255,7 +12507,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelsEndpointDescription.
   ///
   /// In en, this message translates to:
-  /// **'Which API this model\'s requests go to, at the upstream\'s base URL and with its key: on a relay that serves several, its Claude models at the Anthropic one and its GPT at Responses, say.'**
+  /// **'Which API this model\'s requests go to, at the upstream\'s base URL and with its key: on a relay that serves several, its Claude models at the Anthropic one, its GPT at Responses and its Gemini at Gemini-compatible, say.'**
   String get modelsEndpointDescription;
 
   /// No description provided for @modelsModelEndpointUrlDescription.
@@ -12365,6 +12617,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Current Version'**
   String get updateCurrentVersion;
+
+  /// No description provided for @updateManualInstallTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Nexus manually'**
+  String get updateManualInstallTitle;
+
+  /// No description provided for @updateManualInstallDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to GitHub with an account that has repository access. Download the Windows x64 installer and check its SHA-256 hash and signature status against the release notes. If both match, close Nexus and run the installer over your current installation.'**
+  String get updateManualInstallDescription;
+
+  /// No description provided for @updateOpenNexusReleases.
+  ///
+  /// In en, this message translates to:
+  /// **'View Nexus Releases'**
+  String get updateOpenNexusReleases;
 
   /// No description provided for @updateLastChecked.
   ///
@@ -12695,6 +12965,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Appearance'**
   String get settingsSectionAppearance;
+
+  /// No description provided for @settingsGeneralKeywords.
+  ///
+  /// In en, this message translates to:
+  /// **'git commit message prompt rules attribution window ide claude'**
+  String get settingsGeneralKeywords;
 
   /// No description provided for @settingsAppearanceKeywords.
   ///
@@ -13043,6 +13319,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Each agent in the sidebar ends with when it last did something. Off: only its hover tells it.'**
   String get appearanceSettingsSidebarTimesDescription;
+
+  /// No description provided for @appearanceSettingsMessageTimes.
+  ///
+  /// In en, this message translates to:
+  /// **'Message Times'**
+  String get appearanceSettingsMessageTimes;
+
+  /// No description provided for @appearanceSettingsMessageTimesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Show when each message and reply was sent, and date dividers across days. Hover or click a time for the full date and time.'**
+  String get appearanceSettingsMessageTimesDescription;
+
+  /// A full date with year for a chat date divider: month is 1 to 12.
+  ///
+  /// In en, this message translates to:
+  /// **'{month, select, 1{Jan {day}, {year}} 2{Feb {day}, {year}} 3{Mar {day}, {year}} 4{Apr {day}, {year}} 5{May {day}, {year}} 6{Jun {day}, {year}} 7{Jul {day}, {year}} 8{Aug {day}, {year}} 9{Sep {day}, {year}} 10{Oct {day}, {year}} 11{Nov {day}, {year}} 12{Dec {day}, {year}} other{{year}-{month}-{day}}}'**
+  String chatDateYearMonthDay(int year, String month, int day);
 
   /// No description provided for @appearanceSettingsMinimapGlass.
   ///
@@ -13707,7 +14001,7 @@ abstract class AppLocalizations {
   /// No description provided for @cmdStarOnGitHub.
   ///
   /// In en, this message translates to:
-  /// **'Star upstream BaoCode on GitHub'**
+  /// **'Star Nexus on GitHub'**
   String get cmdStarOnGitHub;
 
   /// No description provided for @starPromptMessage.
@@ -13719,7 +14013,7 @@ abstract class AppLocalizations {
   /// No description provided for @starPromptDetail.
   ///
   /// In en, this message translates to:
-  /// **'Nexus is based on the open-source project BaoCode. If you find it useful, consider starring BaoCode on GitHub.'**
+  /// **'If you find Nexus useful, consider starring it on GitHub.'**
   String get starPromptDetail;
 
   /// No description provided for @starPromptStar.
@@ -14823,7 +15117,7 @@ abstract class AppLocalizations {
   /// No description provided for @mobileSettingsDescription.
   ///
   /// In en, this message translates to:
-  /// **'Follow and drive this computer\'s agents from BaoCode on your phone: directly on the same network, across the internet through a hole punched in the routers between them, or through BaoCode\'s relay when neither works. What goes between them is end-to-end encrypted; a relay cannot read it.'**
+  /// **'Once a phone is paired, follow and drive this computer\'s Nexus agents from it: directly on the same network, across the internet through a hole punched in the routers between them, or through a relay when neither works. What goes between them is end-to-end encrypted; a relay cannot read it.'**
   String get mobileSettingsDescription;
 
   /// No description provided for @mobileAllow.
@@ -14889,7 +15183,7 @@ abstract class AppLocalizations {
   /// No description provided for @mobilePairShow.
   ///
   /// In en, this message translates to:
-  /// **'Show QR Code'**
+  /// **'Show Pairing QR Code'**
   String get mobilePairShow;
 
   /// No description provided for @mobilePairCancel.
@@ -14919,38 +15213,20 @@ abstract class AppLocalizations {
   /// No description provided for @mobileGetApp.
   ///
   /// In en, this message translates to:
-  /// **'Get the Phone App'**
+  /// **'Nexus for phones'**
   String get mobileGetApp;
 
   /// No description provided for @mobileGetAppDescription.
   ///
   /// In en, this message translates to:
-  /// **'Scan with the phone\'s camera: the same downloads as on baocode.dev.'**
+  /// **'Nexus does not support a separate phone app yet. Coming soon.'**
   String get mobileGetAppDescription;
 
-  /// No description provided for @mobileGetAndroidDetail.
+  /// No description provided for @baocodeWebsiteLink.
   ///
   /// In en, this message translates to:
-  /// **'The APK; it keeps itself up to date'**
-  String get mobileGetAndroidDetail;
-
-  /// No description provided for @mobileGetIos.
-  ///
-  /// In en, this message translates to:
-  /// **'iPhone and iPad'**
-  String get mobileGetIos;
-
-  /// No description provided for @mobileGetIosDetail.
-  ///
-  /// In en, this message translates to:
-  /// **'The beta, on TestFlight'**
-  String get mobileGetIosDetail;
-
-  /// No description provided for @mobileGetOpen.
-  ///
-  /// In en, this message translates to:
-  /// **'Click to open {url}'**
-  String mobileGetOpen(String url);
+  /// **'Open the BaoCode website (third party)'**
+  String get baocodeWebsiteLink;
 
   /// No description provided for @mobilePairCopied.
   ///
@@ -15035,6 +15311,204 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The phone shows it too: the same key on both means no one is in between.'**
   String get mobileThisComputerKeyDescription;
+
+  /// No description provided for @mobilePortmap.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic Port Mapping'**
+  String get mobilePortmap;
+
+  /// No description provided for @mobilePortmapDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Let Nexus request a UDP port mapping from your router through UPnP, NAT-PMP, or PCP.'**
+  String get mobilePortmapDescription;
+
+  /// No description provided for @mobilePortmapConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Change automatic port mapping?'**
+  String get mobilePortmapConfirm;
+
+  /// No description provided for @mobilePortmapConfirmDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone connections will briefly drop. Any pairing in progress will need to start again. Already paired phones stay paired.'**
+  String get mobilePortmapConfirmDetail;
+
+  /// No description provided for @mobilePortmapApply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply and Reconnect'**
+  String get mobilePortmapApply;
+
+  /// No description provided for @screenViewingRequestTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen viewing request'**
+  String get screenViewingRequestTitle;
+
+  /// No description provided for @screenViewingStartingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen viewing approved · starting'**
+  String get screenViewingStartingTitle;
+
+  /// No description provided for @screenViewingActiveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen viewing is active'**
+  String get screenViewingActiveTitle;
+
+  /// No description provided for @screenViewingDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Device: {name}'**
+  String screenViewingDevice(String name);
+
+  /// No description provided for @screenViewingDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Display: {name}'**
+  String screenViewingDisplay(String name);
+
+  /// No description provided for @screenViewingReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Viewing only. The device cannot control this computer.'**
+  String get screenViewingReadOnly;
+
+  /// No description provided for @screenViewingDeny.
+  ///
+  /// In en, this message translates to:
+  /// **'Deny'**
+  String get screenViewingDeny;
+
+  /// No description provided for @screenViewingAllowOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow this time'**
+  String get screenViewingAllowOnce;
+
+  /// No description provided for @screenViewingStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop viewing'**
+  String get screenViewingStop;
+
+  /// No description provided for @mobileScreenViewing.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Screen Viewing Requests'**
+  String get mobileScreenViewing;
+
+  /// No description provided for @mobileScreenViewingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired phones can ask to view one display. Approve each request here. Turns off when Nexus restarts.'**
+  String get mobileScreenViewingDescription;
+
+  /// No description provided for @mobileScreenControl.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow Remote Control Requests'**
+  String get mobileScreenControl;
+
+  /// No description provided for @mobileScreenControlDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Paired phones can ask to use the keyboard and mouse. Approve each request separately on this computer. Turns off when Nexus restarts.'**
+  String get mobileScreenControlDescription;
+
+  /// No description provided for @mobileVirtualDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual Display'**
+  String get mobileVirtualDisplay;
+
+  /// No description provided for @mobileVirtualDisplayDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Run the Nexus virtual display tool in an administrator console under your Windows account. Use its arm command, then request activation here within 60 seconds.'**
+  String get mobileVirtualDisplayDescription;
+
+  /// No description provided for @mobileVirtualDisplayActivate.
+  ///
+  /// In en, this message translates to:
+  /// **'Request Activation'**
+  String get mobileVirtualDisplayActivate;
+
+  /// No description provided for @mobileVirtualDisplayRequested.
+  ///
+  /// In en, this message translates to:
+  /// **'Activation requested. Confirm it in the administrator tool’s prompt.'**
+  String get mobileVirtualDisplayRequested;
+
+  /// No description provided for @mobileVirtualDisplayUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No request was delivered. Check that the tool is waiting in this Windows session.'**
+  String get mobileVirtualDisplayUnavailable;
+
+  /// No description provided for @screenControlRequestTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote Control Request'**
+  String get screenControlRequestTitle;
+
+  /// No description provided for @screenControlStartingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Starting approved remote control'**
+  String get screenControlStartingTitle;
+
+  /// No description provided for @screenControlActiveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharing Screen and Input Control'**
+  String get screenControlActiveTitle;
+
+  /// No description provided for @screenControlDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'This device can use this computer\'s keyboard and mouse. Local input takes priority.'**
+  String get screenControlDescription;
+
+  /// No description provided for @screenControlAllowOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow remote control this time'**
+  String get screenControlAllowOnce;
+
+  /// No description provided for @screenControlStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop remote control'**
+  String get screenControlStop;
+
+  /// No description provided for @screenClipboardReadPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow this device to read the current clipboard text?'**
+  String get screenClipboardReadPrompt;
+
+  /// No description provided for @screenClipboardWritePrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow this device to replace the current clipboard text?'**
+  String get screenClipboardWritePrompt;
+
+  /// No description provided for @screenClipboardAllowOnce.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow this operation'**
+  String get screenClipboardAllowOnce;
+
+  /// No description provided for @screenClipboardLocalInput.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the mouse or press a key on this computer to enable approval.'**
+  String get screenClipboardLocalInput;
 
   /// No description provided for @mobileDiscoverable.
   ///
@@ -15165,7 +15639,7 @@ abstract class AppLocalizations {
   /// No description provided for @mobileRelayModeAutoDescription.
   ///
   /// In en, this message translates to:
-  /// **'BaoCode\'s relays, the nearest that answers.'**
+  /// **'Uses the built-in BaoCode relay. There is no second built-in relay to fall back to.'**
   String get mobileRelayModeAutoDescription;
 
   /// No description provided for @mobileRelayModePinned.
@@ -15750,6 +16224,12 @@ abstract class AppLocalizations {
   /// **'Polishing…'**
   String get stashPolishing;
 
+  /// No description provided for @stashCancelPolish.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop polishing'**
+  String get stashCancelPolish;
+
   /// No description provided for @stashPolishHint.
   ///
   /// In en, this message translates to:
@@ -15768,6 +16248,12 @@ abstract class AppLocalizations {
   /// **'Enhancing…'**
   String get composerPolishing;
 
+  /// No description provided for @composerCancelPolish.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop enhancing'**
+  String get composerCancelPolish;
+
   /// No description provided for @composerPolishHint.
   ///
   /// In en, this message translates to:
@@ -15779,6 +16265,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not enhance the prompt: {error}'**
   String composerPolishFailed(String error);
+
+  /// No description provided for @generalSettingsComposerSendShortcut.
+  ///
+  /// In en, this message translates to:
+  /// **'Send message'**
+  String get generalSettingsComposerSendShortcut;
+
+  /// No description provided for @generalSettingsComposerSendShortcutDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose which key sends a message in the chat input.'**
+  String get generalSettingsComposerSendShortcutDescription;
+
+  /// No description provided for @generalSettingsComposerSendEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter'**
+  String get generalSettingsComposerSendEnter;
+
+  /// No description provided for @gitCommitMessagePromptSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Git commit message rules'**
+  String get gitCommitMessagePromptSetting;
+
+  /// No description provided for @gitCommitMessagePromptSettingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom rules for Generate Commit Message. Leave empty to use the built-in rules. (git.commitMessagePrompt)'**
+  String get gitCommitMessagePromptSettingDescription;
+
+  /// No description provided for @gitCommitMessagePromptPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'e.g. Write in Chinese using Conventional Commits with an emoji prefix (✨ feat:, 🐛 fix:), under 100 characters.'**
+  String get gitCommitMessagePromptPlaceholder;
+
+  /// No description provided for @gitCommitMessagePromptReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get gitCommitMessagePromptReset;
+
+  /// No description provided for @generalSettingsComposerSendCmdEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Cmd+Enter'**
+  String get generalSettingsComposerSendCmdEnter;
+
+  /// No description provided for @generalSettingsAutoKeepChanges.
+  ///
+  /// In en, this message translates to:
+  /// **'Always Accept File Changes'**
+  String get generalSettingsAutoKeepChanges;
+
+  /// No description provided for @generalSettingsAutoKeepChangesDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept pending and future agent edits across chats without keeping them for review. Editing an earlier message can still rewind files.'**
+  String get generalSettingsAutoKeepChangesDescription;
+
+  /// No description provided for @generalSettingsComposerSendCtrlEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Ctrl+Enter'**
+  String get generalSettingsComposerSendCtrlEnter;
 
   /// No description provided for @generalSettingsComposerPolish.
   ///
@@ -17770,6 +18322,216 @@ abstract class AppLocalizations {
   /// **'Connect'**
   String get sshSettingsConnect;
 
+  /// No description provided for @sshSettingsRefreshClaude.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh CLI'**
+  String get sshSettingsRefreshClaude;
+
+  /// No description provided for @sshSettingsClaudeFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code found at {path}'**
+  String sshSettingsClaudeFound(String path);
+
+  /// No description provided for @sshSettingsClaudeNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code is not installed on this host.'**
+  String get sshSettingsClaudeNotFound;
+
+  /// No description provided for @sshSettingsClaudeRefreshUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the remote server to refresh CLI discovery.'**
+  String get sshSettingsClaudeRefreshUnsupported;
+
+  /// No description provided for @sshSettingsClaudeRefreshFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not refresh CLI discovery on this host.'**
+  String get sshSettingsClaudeRefreshFailed;
+
+  /// No description provided for @sshSettingsAgyCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Check ACP'**
+  String get sshSettingsAgyCheck;
+
+  /// No description provided for @sshSettingsAgyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity model check'**
+  String get sshSettingsAgyTitle;
+
+  /// No description provided for @sshSettingsAgyModelsFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{1 model available on this host:} other{{count} models available on this host:}}'**
+  String sshSettingsAgyModelsFound(int count);
+
+  /// No description provided for @sshSettingsAgyMoreModels.
+  ///
+  /// In en, this message translates to:
+  /// **'… and {count} more'**
+  String sshSettingsAgyMoreModels(int count);
+
+  /// No description provided for @sshSettingsAgyNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity CLI was not found on this host.'**
+  String get sshSettingsAgyNotFound;
+
+  /// No description provided for @sshSettingsAgySignInRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to Antigravity on this host, then check again.'**
+  String get sshSettingsAgySignInRequired;
+
+  /// No description provided for @sshSettingsAgyCheckUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Nexus SSH server to check Antigravity models.'**
+  String get sshSettingsAgyCheckUnsupported;
+
+  /// No description provided for @sshSettingsAgyCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read Antigravity models on this host.'**
+  String get sshSettingsAgyCheckFailed;
+
+  /// No description provided for @sshSettingsAgyCancelSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel ACP sign-in'**
+  String get sshSettingsAgyCancelSignIn;
+
+  /// No description provided for @sshSettingsAgySignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to ACP'**
+  String get sshSettingsAgySignIn;
+
+  /// No description provided for @sshSettingsAgySignInFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not complete Antigravity sign-in on this host.'**
+  String get sshSettingsAgySignInFailed;
+
+  /// No description provided for @sshSettingsAgySignInUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Nexus SSH server to sign in to Antigravity.'**
+  String get sshSettingsAgySignInUnsupported;
+
+  /// No description provided for @sshSettingsAgyAuthorizeDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue to Google in your browser to authorize Antigravity on this SSH host.'**
+  String get sshSettingsAgyAuthorizeDetail;
+
+  /// No description provided for @sshSettingsAgyOpenBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Open browser'**
+  String get sshSettingsAgyOpenBrowser;
+
+  /// No description provided for @sshSettingsAgyCodeDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste the authorization code shown in your browser.'**
+  String get sshSettingsAgyCodeDetail;
+
+  /// No description provided for @sshSettingsAgyCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Authorization code'**
+  String get sshSettingsAgyCode;
+
+  /// No description provided for @sshSettingsAgySubmitCode.
+  ///
+  /// In en, this message translates to:
+  /// **'Submit code'**
+  String get sshSettingsAgySubmitCode;
+
+  /// No description provided for @sshSettingsAgyWaitingBrowser.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete authorization in your browser, then return to Nexus.'**
+  String get sshSettingsAgyWaitingBrowser;
+
+  /// No description provided for @sshSettingsAgyCallbackUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the local callback port. Retry after it becomes available.'**
+  String get sshSettingsAgyCallbackUnavailable;
+
+  /// No description provided for @sshSettingsAgyBrowserFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open the system browser.'**
+  String get sshSettingsAgyBrowserFailed;
+
+  /// No description provided for @sshSettingsAgyQuota.
+  ///
+  /// In en, this message translates to:
+  /// **'ACP Quota'**
+  String get sshSettingsAgyQuota;
+
+  /// No description provided for @sshSettingsAgyQuotaLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Reading quota…'**
+  String get sshSettingsAgyQuotaLoading;
+
+  /// No description provided for @sshSettingsAgyQuotaTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity quota'**
+  String get sshSettingsAgyQuotaTitle;
+
+  /// No description provided for @sshSettingsAgyQuotaUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Nexus SSH server to view Antigravity quota.'**
+  String get sshSettingsAgyQuotaUnsupported;
+
+  /// No description provided for @sshSettingsAgyQuotaFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read Antigravity quota on this host.'**
+  String get sshSettingsAgyQuotaFailed;
+
+  /// No description provided for @sshSettingsAgyQuotaEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'This host returned no Antigravity quota.'**
+  String get sshSettingsAgyQuotaEmpty;
+
+  /// No description provided for @sshSettingsAgyQuotaDaily.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily'**
+  String get sshSettingsAgyQuotaDaily;
+
+  /// No description provided for @sshSettingsAgyQuotaWeekly.
+  ///
+  /// In en, this message translates to:
+  /// **'Weekly'**
+  String get sshSettingsAgyQuotaWeekly;
+
+  /// No description provided for @sshSettingsAgyQuotaRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'{window} · {percent} remaining'**
+  String sshSettingsAgyQuotaRemaining(String window, String percent);
+
+  /// No description provided for @sshSettingsAgyQuotaReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Resets {date} at {time} (local time)'**
+  String sshSettingsAgyQuotaReset(String date, String time);
+
   /// No description provided for @sshSettingsDisconnect.
   ///
   /// In en, this message translates to:
@@ -17815,7 +18577,7 @@ abstract class AppLocalizations {
   /// No description provided for @sshSettingsConfigHostsDescription.
   ///
   /// In en, this message translates to:
-  /// **'Changed in that file; their core is Automatic.'**
+  /// **'Edit the connection in that file and pick each host’s core here.'**
   String get sshSettingsConfigHostsDescription;
 
   /// No description provided for @sshSettingsOpenConfig.
@@ -17986,6 +18748,36 @@ abstract class AppLocalizations {
   /// **'None: connect directly'**
   String get sshServerNoJump;
 
+  /// No description provided for @sshServerJumpPin.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump host Ed25519 fingerprint (optional)'**
+  String get sshServerJumpPin;
+
+  /// No description provided for @sshServerJumpPinHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter the fingerprint verified through a trusted channel to reuse the jump-host sign-in for this session. Leave blank for the usual OpenSSH connection.'**
+  String get sshServerJumpPinHint;
+
+  /// No description provided for @sshServerJumpPinInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid Ed25519 SHA256 fingerprint from OpenSSH.'**
+  String get sshServerJumpPinInvalid;
+
+  /// No description provided for @sshServerJumpPinRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'The jump host Ed25519 fingerprint could not be verified. Compare the saved fingerprint with a trusted value before reconnecting.'**
+  String get sshServerJumpPinRejected;
+
+  /// No description provided for @sshServerJumpPinUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Reuse requires a saved, direct jump host with an explicit user and Password selected (keyboard-interactive). Clear the fingerprint to use OpenSSH as before.'**
+  String get sshServerJumpPinUnsupported;
+
   /// No description provided for @sshServerSaveConnect.
   ///
   /// In en, this message translates to:
@@ -18069,6 +18861,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Signing in was cancelled.'**
   String get remoteFailCancelled;
+
+  /// No description provided for @remoteFailSignInRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in is required to reconnect (such as a verification code or password). Click Retry when ready.'**
+  String get remoteFailSignInRequired;
 
   /// No description provided for @remoteFailHostKey.
   ///
@@ -18448,6 +19246,12 @@ abstract class AppLocalizations {
   /// **'Open-source Agent control plane, not just an interface.'**
   String get aboutTagline;
 
+  /// No description provided for @aboutUpstreamCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Nexus is based on the open-source project BaoCode.'**
+  String get aboutUpstreamCredit;
+
   /// No description provided for @aboutVersion.
   ///
   /// In en, this message translates to:
@@ -18460,35 +19264,11 @@ abstract class AppLocalizations {
   /// **'{repository} · free and open source, under the GPL-3.0'**
   String aboutRepository(String repository);
 
-  /// No description provided for @aboutWebsite.
-  ///
-  /// In en, this message translates to:
-  /// **'BaoCode website'**
-  String get aboutWebsite;
-
-  /// No description provided for @aboutChangelog.
-  ///
-  /// In en, this message translates to:
-  /// **'BaoCode changelog'**
-  String get aboutChangelog;
-
-  /// No description provided for @aboutChangelogDetail.
-  ///
-  /// In en, this message translates to:
-  /// **'What each version changed'**
-  String get aboutChangelogDetail;
-
   /// No description provided for @aboutFeedback.
   ///
   /// In en, this message translates to:
-  /// **'BaoCode feedback'**
+  /// **'Nexus feedback'**
   String get aboutFeedback;
-
-  /// No description provided for @aboutFeedbackDetail.
-  ///
-  /// In en, this message translates to:
-  /// **'Open an issue on GitHub, or see those others opened'**
-  String get aboutFeedbackDetail;
 
   /// No description provided for @aboutOpen.
   ///
@@ -21646,6 +22426,12 @@ abstract class AppLocalizations {
   /// **'{read} read · {written} written'**
   String ustatCacheDetail(String read, String written);
 
+  /// No description provided for @ustatCacheUnreported.
+  ///
+  /// In en, this message translates to:
+  /// **'Not reported'**
+  String get ustatCacheUnreported;
+
   /// No description provided for @ustatFirstToken.
   ///
   /// In en, this message translates to:
@@ -23745,6 +24531,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read-only while tailing (tail -f). Stop tailing to edit.'**
   String get tailReadOnlyHint;
+
+  /// No description provided for @remoteHostDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Remote Project'**
+  String get remoteHostDialogTitle;
+
+  /// No description provided for @remoteHostDialogSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a saved server or add a new SSH connection'**
+  String get remoteHostDialogSubtitle;
+
+  /// No description provided for @remoteFileHostDialogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Remote File'**
+  String get remoteFileHostDialogTitle;
+
+  /// No description provided for @remoteFileHostDialogSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a host to browse its files'**
+  String get remoteFileHostDialogSubtitle;
+
+  /// No description provided for @remoteHostSearchPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter hosts or enter user@host[:port]'**
+  String get remoteHostSearchPlaceholder;
+
+  /// No description provided for @remoteNoMatchingHosts.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching hosts'**
+  String get remoteNoMatchingHosts;
+
+  /// No description provided for @remoteDirectConnectSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect directly via SSH'**
+  String get remoteDirectConnectSubtitle;
+
+  /// No description provided for @remoteClearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get remoteClearSearch;
+
+  /// No description provided for @explorerCompactFoldersSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact folders'**
+  String get explorerCompactFoldersSetting;
+
+  /// No description provided for @explorerCompactFoldersSettingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Render folders in a compact form, combining single child folders into one row (e.g. java/com/example). (explorer.compactFolders)'**
+  String get explorerCompactFoldersSettingDescription;
+
+  /// No description provided for @gitLogBranchCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} branches'**
+  String gitLogBranchCount(int count);
+
+  /// No description provided for @gitBranchAddToLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to Log Filter'**
+  String get gitBranchAddToLog;
+
+  /// No description provided for @gitBranchRemoveFromLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove from Log Filter'**
+  String get gitBranchRemoveFromLog;
+
+  /// Settings label for terminal.integrated.copyOnSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Terminal: Copy on Selection'**
+  String get terminalCopyOnSelectionSetting;
+
+  /// Settings description for terminal.integrated.copyOnSelection.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy text selected in the terminal to the clipboard automatically.'**
+  String get terminalCopyOnSelectionSettingDescription;
+
+  /// Terminal context menu toggle for copying selected text automatically.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy on Selection'**
+  String get termCopyOnSelection;
 }
 
 class _AppLocalizationsDelegate

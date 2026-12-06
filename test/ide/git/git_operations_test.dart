@@ -171,6 +171,7 @@ void main() {
 
       await service.fetch();
       expect(git.callsTo('fetch').last, ['fetch', '--all', '--tags']);
+      expect(git.environments, isEmpty);
     });
 
     test('the repository fetches, pulls and pushes its upstream', () async {

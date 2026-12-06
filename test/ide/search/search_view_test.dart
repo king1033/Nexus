@@ -4,7 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:baocode/ide/file_service.dart' show IdeFileNotFoundException;
+import 'package:baocode/ide/file_service.dart';
 import 'package:baocode/ide/ide_explorer.dart';
 import 'package:baocode/ide/ide_input.dart';
 import 'package:baocode/ide/ide_list.dart';
@@ -13,7 +13,74 @@ import 'package:baocode/ide/search/ide_search_view.dart';
 import 'package:baocode/ide/search/text_search.dart';
 import 'package:path/path.dart' as p;
 
+import '../../encoding_shots.dart';
 import '../workbench/fake_files.dart';
+
+class _LegacyFiles extends TreeFiles implements IdeEncodedFiles {
+  _LegacyFiles(this.path, String input)
+    : encodedBytes = TextEncodings.encode(input, 'gbk'),
+      super({path: input});
+
+  final String path;
+  List<int> encodedBytes;
+  int writes = 0;
+
+  @override
+  Future<String> read(String path, {bool force = false}) async =>
+      throw IdeBinaryFileException(path);
+
+  @override
+  Future<DecodedFileText> readEncoded(
+    String path, {
+    bool force = false,
+    String? encoding,
+    String defaultEncoding = TextEncodings.utf8Id,
+    bool autoGuess = true,
+    bool remember = true,
+  }) async {
+    if (path != this.path) throw IdeFileNotFoundException(path);
+    return DecodedFileText(
+      TextEncodings.decode(encodedBytes, 'gbk'),
+      encoding: 'gbk',
+    );
+  }
+
+  @override
+  Future<void> writeEncoded(
+    String path,
+    String text, {
+    String? expectedText,
+    String? encoding,
+  }) async {
+    expect(path, this.path);
+    expect(encoding, 'gbk');
+    expect(expectedText, TextEncodings.decode(encodedBytes, 'gbk'));
+    encodedBytes = TextEncodings.encode(text, encoding!);
+    contents[path] = text;
+    writes++;
+  }
+}
+
+class _RemoteFiles extends TreeFiles implements IdeHostFiles {
+  _RemoteFiles(super.contents, this.search);
+
+  final IdeTextSearch search;
+
+  @override
+  Stream<Object> searchText(String root, IdeTextQuery query) =>
+      search(root, query);
+
+  @override
+  Stream<void> watchDirectory(String directory) => const Stream.empty();
+
+  @override
+  Future<IdeFileListing> listProject(String root, {int limit = 50000}) async =>
+      IdeFileListing(const [], truncated: false);
+
+  @override
+  Future<Uint8List> readBytes(String path) async =>
+      Uint8List.fromList(bytes[path]!);
+}
 
 /// The Search view against an engine over the in-memory files.
 void main() {
@@ -45,12 +112,14 @@ void main() {
   Future<void> pumpSearch(
     WidgetTester tester, {
     List<String> open = const [],
+    IdeFileService? fileService,
   }) async {
     workspace = await pumpWorkbench(
       tester,
       files,
       open: open,
       textSearch: engine,
+      fileService: fileService,
     );
     await tester.pumpAndSettle();
     await chord(tester, LogicalKeyboardKey.keyF, control: true, shift: true);
@@ -195,6 +264,59 @@ void main() {
       find.text("Replaced 3 occurrences across 2 files with 'bar'."),
       findsOneWidget,
     );
+  });
+
+  testWidgets('remote Replace All leaves a same-path local tab alone', (
+    tester,
+  ) async {
+    final path = inRoot('shared.txt');
+    final remote = _RemoteFiles({path: 'needle remote'}, engine);
+    final local = TreeFiles({path: 'needle local'});
+    workspace = await pumpWorkbench(
+      tester,
+      const {},
+      fileService: remote,
+      localFiles: local,
+    );
+    await workspace.open(path, local: true);
+    await tester.pumpAndSettle();
+    await chord(tester, LogicalKeyboardKey.keyF, control: true, shift: true);
+    await tester.pumpAndSettle();
+    await search(tester, 'needle');
+    await tester.tap(find.byTooltip('Toggle Replace'));
+    await tester.pumpAndSettle();
+    await tester.enterText(input('Replace'), 'updated');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Replace All (Ctrl+Alt+Enter)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace').last);
+    await tester.pumpAndSettle();
+    expect(remote.contents[path], 'updated remote');
+    expect(local.contents[path], 'needle local');
+    expect(workspace.active!.text, 'needle local');
+  });
+
+  testWidgets('Replace All in a closed GBK file uses encoding-aware writes', (
+    tester,
+  ) async {
+    await loadEncodingShotFonts(tester);
+    final service = _LegacyFiles(inRoot('legacy.txt'), '远程服务端 needle\r\n');
+    await pumpSearch(tester, fileService: service);
+    await search(tester, 'needle');
+    await tester.tap(find.byTooltip('Toggle Replace'));
+    await tester.pumpAndSettle();
+    await tester.enterText(input('Replace'), 'replacement');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Replace All (Ctrl+Alt+Enter)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace').last);
+    await tester.pumpAndSettle();
+    expect(service.writes, 1);
+    expect(
+      service.encodedBytes,
+      TextEncodings.encode('远程服务端 replacement\r\n', 'gbk'),
+    );
+    await encodingShot(tester, 'encoded-search-replace');
   });
 
   testWidgets('text pasted with its lines keeps them, and matches across '
@@ -369,5 +491,73 @@ void main() {
     expect(find.text('files to include'), findsOneWidget);
     expect(queries.last.includes, './lib');
     expect(find.text('3 results in 2 files'), findsOneWidget);
+  });
+
+  testWidgets('toggles between list and tree view, collapses and dismisses '
+      'folders, and keeps the view mode', (tester) async {
+    await loadEncodingShotFonts(tester);
+    await pumpSearch(tester);
+    await search(tester, 'foo');
+
+    // Starts in list view: files show their folder description, no folder row.
+    expect(tester.widget<IdeResourceLabel>(label('a.dart')).description, 'lib');
+    expect(find.byTooltip('View as Tree'), findsOneWidget);
+
+    // Switch to tree view.
+    await tester.tap(find.byTooltip('View as Tree'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('View as List'), findsOneWidget);
+    // Folder row `lib` appears; files no longer repeat the folder description.
+    expect(
+      find.descendant(
+        of: find.byType(IdeSearchView),
+        matching: find.text('lib'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.widget<IdeResourceLabel>(label('a.dart')).description,
+      isNull,
+    );
+    await encodingShot(tester, '3c-ide-search-tree');
+
+    // Tapping the folder row collapses its files.
+    final folderRow = find.ancestor(
+      of: find.descendant(
+        of: find.byType(IdeSearchView),
+        matching: find.text('lib'),
+      ),
+      matching: find.byType(IdeListRow),
+    );
+    await tester.tap(folderRow);
+    await tester.pumpAndSettle();
+    expect(label('a.dart'), findsNothing);
+    expect(label('b.dart'), findsNothing);
+    // All folders collapsed -> title button switches to Expand All.
+    expect(find.byTooltip('Expand All'), findsOneWidget);
+
+    // Expand All restores the folder and files.
+    await tester.tap(find.byTooltip('Expand All'));
+    await tester.pumpAndSettle();
+    expect(label('a.dart'), findsOneWidget);
+    expect(label('b.dart'), findsOneWidget);
+
+    // Hovering the folder row shows Dismiss, which removes every file inside.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: tester.getCenter(folderRow));
+    addTearDown(mouse.removePointer);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Dismiss (Delete)'));
+    await tester.pumpAndSettle();
+    expect(label('a.dart'), findsNothing);
+    expect(label('b.dart'), findsNothing);
+
+    // Persistence of viewAsTree in kept/restore.
+    final session = IdeSearchSession()..viewAsTree = true;
+    addTearDown(session.dispose);
+    expect(session.kept, {'viewAsTree': true});
+    final restored = IdeSearchSession()..restore(session.kept);
+    addTearDown(restored.dispose);
+    expect(restored.viewAsTree, isTrue);
   });
 }

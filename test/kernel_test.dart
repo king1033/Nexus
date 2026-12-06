@@ -8,6 +8,8 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart' show ChangeNotifier, Icons;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:bao_agent/bao_agent.dart'
+    show AgentEngine, EngineOptions, MissingCredentials;
 import 'package:path/path.dart' as p;
 import 'package:bao_remote/claude.dart'
     show ClaudeHistoryPage, ClaudeNotInstalled;
@@ -20,6 +22,11 @@ import 'package:baocode/models/model_providers.dart' show ModelProviders;
 import 'package:baocode/chat/widgets/tool_call_row.dart';
 import 'package:baocode/chat/chat_session.dart';
 import 'package:baocode/kernel/agent_kernel.dart';
+import 'package:baocode/kernel/antigravity/agy_runtime.dart';
+import 'package:bao_remote/acp.dart' show AgyQuotaGroup, AgyQuotaBucket;
+
+import 'kernel/agy_transport_test.dart' show FakeRuntime, FakeAgent;
+
 import 'package:baocode/kernel/claude_code/claude_code_kernel.dart';
 import 'package:baocode/kernel/claude_code/claude_code_transport.dart';
 import 'package:baocode/kernel/claude_code/claude_code_translator.dart';
@@ -97,6 +104,26 @@ class _DelayedContextCli extends FakeCli {
 class _SilentCli extends FakeCli {
   @override
   void write(Map<String, Object?> message) => written.add(message);
+}
+
+class _AgyQuotaFixture extends FakeRuntime {
+  _AgyQuotaFixture() : super(() => FakeAgent((_, _, _) async => {}));
+
+  int reads = 0;
+  AgyQuota? _quota;
+
+  @override
+  AgyQuota? get cachedQuota => _quota;
+
+  @override
+  Future<AgyQuota> quota({bool refresh = false}) async {
+    reads++;
+    return _quota = const AgyQuota([
+      AgyQuotaGroup('Fixture', [
+        AgyQuotaBucket(id: 'weekly', window: 'weekly', remainingFraction: 0.75),
+      ]),
+    ]);
+  }
 }
 
 class FakeCli implements ClaudeCodeTransport {
@@ -1556,19 +1583,191 @@ void main() {
         '<agent-message from="amup9hacc">\nB is done.\n</agent-message>',
       );
       say('m2', '<agent-message from="zz9">\nHi\n</agent-message>');
+      say(
+        'm3',
+        '<teammate-message teammate_id="amup9hacc">'
+            'C is done.</teammate-message>',
+      );
       final messages = [
         for (var i = 0; i < transcript.length; i++)
           if (transcript.itemAt(i) case final UserMessageItem message) message,
       ];
       expect(
         [for (final m in messages) (m.fromAgent, m.text)],
-        [('Count entries', 'B is done.'), ('zz9', 'Hi')],
+        [
+          ('Count entries', 'B is done.'),
+          ('zz9', 'Hi'),
+          ('Count entries', 'C is done.'),
+        ],
       );
       // As the phone gets it.
       final decoded =
           ChatCodec.decode(ChatCodec.encode(messages.first)) as UserMessageItem;
       expect(decoded.fromAgent, 'Count entries');
     });
+
+    for (final replaying in [false, true]) {
+      test(
+        'native teammate deliveries show only prose (history: $replaying)',
+        () {
+          final transcript = Transcript();
+          var seq = 0;
+          final translator = ClaudeTranslator(
+            emit: transcript.apply,
+            nextSeq: () => ++seq,
+          )..replaying = replaying;
+          final timestamp = DateTime.utc(2026, 11, 29, 10);
+          const delivery = '''
+<teammate-message teammate_id="researcher" color="blue">
+{"type":"idle_notification","from":"researcher"}
+</teammate-message>
+<teammate-message color="blue" teammate_id="researcher" summary="Done">
+Found two issues.
+See the report.
+</teammate-message>
+<teammate-message teammate_id="  ">   </teammate-message>
+<teammate-message>
+{plain text, not JSON}
+</teammate-message>''';
+          Map<String, Object?> user(
+            String? id,
+            Object content, [
+            Map<String, Object?> flags = const {},
+          ]) => {
+            'type': 'user',
+            'uuid': id,
+            'timestamp': timestamp.toIso8601String(),
+            'message': {'role': 'user', 'content': content},
+            ...flags,
+          };
+          final batch = user(
+            'batch',
+            [
+              {'type': 'text', 'text': 'Delivery header'},
+              {'type': 'text', 'text': delivery},
+            ],
+            {
+              'origin': {'kind': 'teammate-message'},
+            },
+          );
+          translator
+            ..translate(user('meta', delivery, {'isMeta': true}))
+            ..translate(user('synthetic', delivery, {'isSynthetic': true}))
+            ..translate(user(null, delivery))
+            ..translate(user('malformed', '<teammate-message>unfinished'))
+            ..translate(
+              user(
+                'control',
+                '<teammate-message>'
+                    '{"type":"shutdown_approved"}</teammate-message>',
+              ),
+            )
+            ..translate(batch)
+            ..translate(batch);
+          if (replaying) translator.endReplay();
+
+          expect(transcript.length, 2);
+          final first = transcript.itemAt(0) as UserMessageItem;
+          final second = transcript.itemAt(1) as UserMessageItem;
+          expect(transcript.indexOf('batch'), 0);
+          expect(transcript.indexOf('batch:1'), 1);
+          expect(
+            (first.fromAgent, first.text),
+            ('researcher', 'Found two issues.\nSee the report.'),
+          );
+          expect(
+            (second.fromAgent, second.text),
+            ('teammate', '{plain text, not JSON}'),
+          );
+          expect(first.sentAt, timestamp.toLocal());
+          expect(second.sentAt, first.sentAt);
+        },
+      );
+    }
+
+    test(
+      'built-in teammate delivery emits a replay without command lifecycle',
+      () async {
+        final directory = await Directory.systemTemp.createTemp(
+          'nexus-delivery-',
+        );
+        addTearDown(() => directory.delete(recursive: true));
+        final events = <Map<String, Object?>>[];
+        final idle = Completer<void>();
+        final engine = AgentEngine(
+          EngineOptions(
+            cwd: directory.path,
+            configDir: directory.path,
+            persist: false,
+          ),
+          clientFactory: (_) => throw const MissingCredentials(),
+          send: (message) {
+            events.add(message);
+            if (message['subtype'] == 'session_state_changed' &&
+                message['state'] == 'idle' &&
+                !idle.isCompleted) {
+              idle.complete();
+            }
+          },
+        );
+        addTearDown(engine.close);
+        engine.session.deliverToMain('researcher', 'Found two issues.');
+        await idle.future.timeout(const Duration(seconds: 10));
+
+        final replay = events.singleWhere(
+          (message) => message['isReplay'] == true,
+        );
+        expect(replay['type'], 'user');
+        expect(replay['parent_tool_use_id'], isNull);
+        expect(
+          events.map((message) => message['type']),
+          isNot(contains('command_lifecycle')),
+        );
+        expect(
+          events.indexOf(replay),
+          lessThan(events.indexWhere((message) => message['type'] == 'result')),
+        );
+        final transcript = Transcript();
+        var seq = 0;
+        ClaudeTranslator(
+          emit: transcript.apply,
+          nextSeq: () => ++seq,
+        ).translate(replay);
+        final item = transcript.itemAt(
+          transcript.indexOf(replay['uuid'] as String)!,
+        ) as UserMessageItem;
+        expect(
+          (item.fromAgent, item.text),
+          ('researcher', 'Found two issues.'),
+        );
+      },
+    );
+
+    test(
+      'task_started honors a non-stoppable task and defaults to stoppable',
+      () {
+        final transcript = Transcript();
+        var seq = 0;
+        final translator = ClaudeTranslator(
+          emit: transcript.apply,
+          nextSeq: () => ++seq,
+        );
+        for (final (id, stoppable) in [('remote', false), ('legacy', null)]) {
+          translator.translate({
+            'type': 'system',
+            'subtype': 'task_started',
+            'task_id': id,
+            'task_type': 'local_bash',
+            'is_backgrounded': true,
+            'stoppable': ?stoppable,
+          });
+        }
+        expect(
+          {for (final task in transcript.tasks) task.id: task.stoppable},
+          {'remote': false, 'legacy': true},
+        );
+      },
+    );
 
     test("a Windows path's file shows by its name", () {
       final transcript = Transcript();
@@ -1986,6 +2185,82 @@ void main() {
       );
     });
 
+    test('replays prompted and hidden follow-up stats independently', () {
+      final transcript = Transcript();
+      var seq = 0;
+      const usage = TurnUsage(outputTokens: 27);
+      final translator =
+          ClaudeTranslator(emit: transcript.apply, nextSeq: () => ++seq)
+            ..replaying = true
+            ..keptTurns = const {
+              'a2': (worked: Duration(seconds: 4), usage: usage),
+            };
+      Map<String, Object?> line(
+        String type,
+        String id,
+        int? second,
+        Object content, {
+        String? origin,
+      }) => {
+        'type': type,
+        'uuid': id,
+        if (second != null)
+          'timestamp': DateTime.utc(
+            2026,
+            12,
+            2,
+            10,
+            0,
+            second,
+          ).toIso8601String(),
+        if (origin != null) 'origin': {'kind': origin},
+        if (origin != null) 'isMeta': true,
+        'message': {'role': type, 'id': 'm-$id', 'content': content},
+      };
+      Map<String, Object?> said(String id, int? second) =>
+          line('assistant', id, second, [
+            {'type': 'text', 'text': 'Said $id'},
+          ]);
+      for (final message in [
+        line('user', 'p1', 0, 'Run the task'),
+        said('a1', 2),
+        line('user', 'n1', 10, '<task-notification>'),
+        said('a2', 16),
+        line('user', 'n2', 20, 'Hidden delivery', origin: 'teammate-message'),
+        said('a3', 25),
+        line(
+          'user',
+          'n3',
+          null,
+          'Another delivery',
+          origin: 'task-notification',
+        ),
+        said('a4', null),
+        line('user', 'n4', 30, '<task-notification>'),
+      ]) {
+        translator.translate(message);
+      }
+      translator.endReplay();
+      expect(transcript.length, 5);
+      expect(
+        (transcript.itemAt(0) as UserMessageItem).worked,
+        const Duration(seconds: 2),
+      );
+      final answers = [
+        for (var i = 1; i < 5; i++) transcript.itemAt(i) as AssistantTextItem,
+      ];
+      expect(answers.map((item) => item.finalReply), everyElement(isTrue));
+      expect(answers.map((item) => item.unprompted), [false, true, true, true]);
+      expect(answers.map((item) => item.worked), [
+        null,
+        const Duration(seconds: 4),
+        const Duration(seconds: 5),
+        null,
+      ]);
+      expect(answers[1].usage, usage);
+      expect(answers[3].at, isNull);
+    });
+
     test('translating a message twice changes nothing', () {
       final once = Transcript();
       final twice = Transcript();
@@ -2170,6 +2445,130 @@ void main() {
         event({'type': 'message_stop'});
         expect(transcript.length, 1);
         expect((transcript.itemAt(0) as AssistantTextItem).text, '\nHi there');
+      });
+
+      test('repeated message ids across replies do not overwrite earlier '
+          'items', () {
+        event({
+          'type': 'message_start',
+          'message': {'id': 'resp_0'},
+        });
+        streamText('resp_0', 0, 'Checking file');
+        event({
+          'type': 'content_block_start',
+          'index': 1,
+          'content_block': {'type': 'tool_use', 'id': 'call-1', 'name': 'Read'},
+        });
+        event({'type': 'content_block_stop', 'index': 1});
+        translator.translate(
+          whole('u-1', 'resp_0', [
+            {'type': 'text', 'text': 'Checking file'},
+            {
+              'type': 'tool_use',
+              'id': 'call-1',
+              'name': 'Read',
+              'input': {'file_path': 'a.dart'},
+            },
+          ]),
+        );
+        event({'type': 'message_stop'});
+        translator.translate({
+          'type': 'user',
+          'uuid': 'u-r1',
+          'parent_tool_use_id': null,
+          'message': {
+            'role': 'user',
+            'content': [
+              {'type': 'tool_result', 'tool_use_id': 'call-1', 'content': 'ok'},
+            ],
+          },
+        });
+        // Second reply reuses the same upstream id `resp_0`.
+        event({
+          'type': 'message_start',
+          'message': {'id': 'resp_0'},
+        });
+        streamText('resp_0', 0, 'Done.');
+        expect(shown(transcript), [
+          'text: Checking file',
+          'tool: read a.dart',
+          'text: Done.',
+        ]);
+        translator.translate(
+          whole('u-2', 'resp_0', [
+            {'type': 'text', 'text': 'Done.'},
+          ]),
+        );
+        event({'type': 'message_stop'});
+        expect(shown(transcript), [
+          'text: Checking file',
+          'tool: read a.dart',
+          'text: Done.',
+        ]);
+      });
+
+      test('stale unclaimed blocks from an earlier reply with the same id '
+          'are not claimed by the next reply', () {
+        event({
+          'type': 'message_start',
+          'message': {'id': 'resp_0'},
+        });
+        streamText('resp_0', 0, 'First');
+        event({'type': 'message_stop'});
+        // No whole `assistant` event arrived for the first reply.
+        event({
+          'type': 'message_start',
+          'message': {'id': 'resp_0'},
+        });
+        streamText('resp_0', 0, 'Second');
+        translator.translate(
+          whole('u-2', 'resp_0', [
+            {'type': 'text', 'text': 'Second'},
+          ]),
+        );
+        event({'type': 'message_stop'});
+        expect(shown(transcript), ['text: First', 'text: Second']);
+      });
+
+      test('empty message ids across replies do not overwrite each other', () {
+        event({
+          'type': 'message_start',
+          'message': {'id': ''},
+        });
+        streamText('', 0, 'First');
+        translator.translate(
+          whole('u-1', '', [
+            {'type': 'text', 'text': 'First'},
+          ]),
+        );
+        event({'type': 'message_stop'});
+
+        event({
+          'type': 'message_start',
+          'message': {'id': ''},
+        });
+        streamText('', 0, 'Second');
+        translator.translate(
+          whole('u-2', '', [
+            {'type': 'text', 'text': 'Second'},
+          ]),
+        );
+        event({'type': 'message_stop'});
+        expect(shown(transcript), ['text: First', 'text: Second']);
+      });
+
+      test('replays old assistant snapshots with a reused upstream id', () {
+        translator.replaying = true;
+        final first = whole('old-a', 'resp_0', [
+          {'type': 'text', 'text': 'First'},
+        ]);
+        final second = whole('old-b', 'resp_0', [
+          {'type': 'text', 'text': 'Second'},
+        ]);
+        translator.translate(first);
+        translator.translate(second);
+        translator.translate(second);
+        expect(shown(transcript), ['text: First', 'text: Second']);
       });
     });
   });
@@ -5043,6 +5442,41 @@ void main() {
           if (item is UserMessageItem) item.text,
       ];
 
+      for (final saved in [false, true]) {
+        test(
+          'cold history shows the recorded context after ${saved ? 'saved' : 'live-format'} compaction',
+          () async {
+            final kernel = open(
+              (_, {required turns, before}) async => ClaudeHistoryPage([
+                prompt('before'),
+                answer('before', 90000),
+                {
+                  'type': 'system',
+                  'subtype': 'compact_boundary',
+                  'uuid': 'compact',
+                  (saved ? 'compactMetadata' : 'compact_metadata'): {
+                    'trigger': 'manual',
+                    (saved ? 'preTokens' : 'pre_tokens'): 90001,
+                    (saved ? 'postTokens' : 'post_tokens'): 12500,
+                  },
+                },
+              ]),
+            );
+            addTearDown(kernel.dispose);
+            final transcript = Transcript();
+            kernel.events.listen(transcript.apply);
+            await pumpEventQueue();
+            expect(transcript.usage?.used, 12500);
+            expect(transcript.usage?.window, 200000);
+            final notice = transcript.liveItems
+                .map((row) => row.$2)
+                .whereType<NoticeItem>()
+                .singleWhere((item) => item.compaction != null);
+            expect(notice.compaction?.after, 12500);
+          },
+        );
+      }
+
       test(
         'replays the first page, and the earlier ones go before it',
         () async {
@@ -5631,9 +6065,80 @@ void main() {
         },
       );
 
+      test('ACP live context supersedes older snapshots mid-turn', () async {
+        final providers = ModelProviders.memory(
+          providers: [
+            ModelProvider.fromJson({
+              'id': 'agy',
+              'name': 'Antigravity',
+              'protocol': 'antigravity-cli',
+              'models': [
+                {'id': 'gemini-3-pro'},
+              ],
+            })!,
+          ],
+        );
+        final cli = _DelayedContextCli(
+          answers: {
+            'get_context_usage': {'totalTokens': 9000, 'maxTokens': 90000},
+          },
+        )..delayed = true;
+        final kernel = ClaudeCodeKernel(
+          MockKernels.claudeCode,
+          const KernelContext(
+            cwd: '/p',
+            settings: {'model': '@agy/gemini-3-pro'},
+          ),
+          providers: providers,
+          start: (launch) async {
+            expect(launch.agy, isTrue);
+            return cli;
+          },
+        );
+        addTearDown(kernel.dispose);
+        final transcript = Transcript();
+        kernel.events.listen(transcript.apply);
+        kernel.send(const KernelTurn(id: 'u1', text: 'keep answering'));
+        await pumpEventQueue();
+        expect(cli.users, hasLength(1));
+        expect(cli._pending, isNotEmpty);
+
+        void report(String model, int used, int size) => cli.push({
+          'type': 'system',
+          'subtype': 'context_usage',
+          'model': model,
+          'usage': {
+            'totalTokens': used,
+            'maxTokens': size,
+            'categories': [
+              {'name': 'Messages', 'kind': 'used', 'tokens': used},
+            ],
+          },
+        });
+        report('gemini-3-pro', 14000, 0);
+        await pumpEventQueue();
+        expect(transcript.usage?.used, 14000);
+        expect(transcript.usage?.window, 0);
+        report('gemini-3-pro', 15000, 100000);
+        await pumpEventQueue();
+        expect(transcript.usage?.used, 15000);
+        expect(transcript.usage?.window, 100000);
+        expect(transcript.usage?.segments.single.tokens, 15000);
+
+        report('another-model', 35000, 1000000);
+        cli.answerContexts();
+        await pumpEventQueue();
+        expect(transcript.usage?.used, 15000);
+        expect(transcript.usage?.window, 100000);
+      });
+
       test(
-        'on Antigravity ACP, no quota is fetched and Claude limits are hidden',
+        'local Antigravity ACP quota stays separate from Claude limits',
         () async {
+          final previousRuntime = AgyRuntime.local;
+          final runtime = _AgyQuotaFixture();
+          AgyRuntime.local = runtime;
+          addTearDown(() => AgyRuntime.local = previousRuntime);
           final cli = FakeCli(answers: {'get_usage': usage});
           final claudeSession = claude(cli);
           await claudeSession.kernel.refreshUsage();
@@ -5672,9 +6177,14 @@ void main() {
           await agyKernel.refreshUsage();
           await pumpEventQueue();
           expect(launches, isEmpty);
-          expect(agyKernel.accountLimits, isEmpty);
-          expect(transcript.stats!.limits, isEmpty);
+          expect(runtime.reads, 1);
+          expect(agyKernel.accountLimits.single.utilization, 0.25);
+          expect(transcript.stats!.limits.single.label, 'Fixture · weekly');
           expect(transcript.stats!.limitsState, LimitsState.idle);
+          expect(
+            claudeSession.kernel.accountLimits.first.label,
+            isNot('Fixture · weekly'),
+          );
 
           agyKernel.dispose();
           claudeSession.kernel.dispose();
@@ -5883,7 +6393,7 @@ void main() {
               },
               model('opus', 'claude-opus-4-6', ['low', 'high']),
               model('opus[1m]', 'claude-opus-4-6[1m]', ['low', 'high']),
-              model('fable[1m]', 'claude-fable-5-1', ['low', 'max']),
+              model('fable[1m]', 'claude-fable-5-2', ['low', 'max']),
               model('haiku', 'claude-haiku-4-5'),
             ],
           },
@@ -7254,20 +7764,20 @@ void main() {
       final variant = File('${root.path}/claude-variant')
         ..writeAsStringSync('#!/bin/sh\n');
       final bin = p.join(root.path, 'bin');
-      final installed = File(p.join(bin, Platform.isWindows ? 'claude.exe' : 'claude'))
-        ..createSync(recursive: true);
+      final installed = File(
+        p.join(bin, Platform.isWindows ? 'claude.exe' : 'claude'),
+      )..createSync(recursive: true);
       if (Platform.isWindows) {
-        installed.writeAsBytesSync(Uint8List(68)
-          ..setAll(0, 'MZ'.codeUnits)
-          ..[0x3C] = 0x40
-          ..setAll(0x40, [0x50, 0x45, 0, 0]));
+        installed.writeAsBytesSync(
+          Uint8List(68)
+            ..setAll(0, 'MZ'.codeUnits)
+            ..[0x3C] = 0x40
+            ..setAll(0x40, [0x50, 0x45, 0, 0]),
+        );
       } else {
         installed.writeAsStringSync('#!/bin/sh\n');
       }
-      CliLocator.use({
-        'BAOCODE_CLAUDE_PATH': variant.path,
-        'PATH': bin,
-      });
+      CliLocator.use({'BAOCODE_CLAUDE_PATH': variant.path, 'PATH': bin});
 
       final cli = await CliLocator.locate();
       expect(cli.executable, installed.path);
@@ -7378,8 +7888,19 @@ void main() {
       expect(CliLocator.behindVolta(bin, environment), isNull);
 
       final exe = File(
-        p.joinAll([volta, 'tools', 'image', 'packages', '@anthropic-ai',
-          'claude-code', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe']),
+        p.joinAll([
+          volta,
+          'tools',
+          'image',
+          'packages',
+          '@anthropic-ai',
+          'claude-code',
+          'node_modules',
+          '@anthropic-ai',
+          'claude-code',
+          'bin',
+          'claude.exe',
+        ]),
       )..createSync(recursive: true);
       expect(CliLocator.behindVolta(bin, environment), exe.path);
       expect(CliLocator.behindVolta(bin, {'VOLTA_HOME': volta}), exe.path);
@@ -7812,7 +8333,9 @@ exec /usr/bin/env "\$@"
       File('$config/projects/-p/two.jsonl').deleteSync();
       expect(await titles(), {'one': 'aaaa'});
       final kept = jsonDecode(File(cacheFile).readAsStringSync()) as Map;
-      expect((kept['files'] as Map).keys.cast<String>().map(p.normalize), [p.normalize(first.path)]);
+      expect((kept['files'] as Map).keys.cast<String>().map(p.normalize), [
+        p.normalize(first.path),
+      ]);
 
       write('one', 'grown longer');
       expect(await titles(), {'one': 'grown longer'});
@@ -8006,7 +8529,10 @@ exec /usr/bin/env "\$@"
       ];
 
       final path = await storage.fork(id, into, title: 'Mine (fork)');
-      expect(p.normalize(path), p.join(p.normalize(config), 'projects', '-p', '$into.jsonl'));
+      expect(
+        p.normalize(path),
+        p.join(p.normalize(config), 'projects', '-p', '$into.jsonl'),
+      );
       final all = read(path);
       expect(all.map((e) => e['uuid'] ?? e['customTitle']), [
         'u1',

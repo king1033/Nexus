@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import 'customization_disk.dart';
 import 'customizations.dart';
+import 'plugin_ui_slots.dart';
 
 /// Claude Code's customizations on a [CustomizationDisk] (this machine's,
 /// or a remote host's): the user's under its config folder (`~/.claude`
@@ -617,14 +618,18 @@ class CustomizationStore {
                 ),
   ];
 
-  /// The plugins installed (`plugins/installed_plugins.json`), and whether
-  /// the settings enable each.
-  Future<List<Customization>> _plugins(String config, String? project) async {
+  Future<Map<String, Object?>> _installedPlugins(String config) async {
     final installed = await _json(
       _paths.join(config, 'plugins', 'installed_plugins.json'),
     );
     final plugins = installed?['plugins'];
-    if (plugins is! Map<String, Object?>) return const [];
+    return plugins is Map<String, Object?> ? plugins : const {};
+  }
+
+  Future<Map<String, bool>> _enabledPlugins(
+    String config,
+    String? project,
+  ) async {
     final enabled = <String, bool>{};
     for (final (_, path) in _settingsFiles(config, project)) {
       if ((await _json(path))?['enabledPlugins']
@@ -634,6 +639,72 @@ class CustomizationStore {
         }
       }
     }
+    return enabled;
+  }
+
+  /// Plain-text input-dock labels from enabled plugins on this store's host.
+  Future<List<PluginPromptLabel>> promptLabels({String? project}) async {
+    if (!supported) return const [];
+    final config = await this.config();
+    final plugins = await _installedPlugins(config);
+    if (plugins.isEmpty) return const [];
+    final enabled = await _enabledPlugins(config, project);
+    final labels = <PluginPromptLabel>[];
+    for (final MapEntry(:key, :value) in plugins.entries) {
+      if (enabled[key] != true) continue;
+      final installs = switch (value) {
+        final List<Object?> list => list.whereType<Map<String, Object?>>(),
+        final Map<String, Object?> install => [install],
+        _ => const <Map<String, Object?>>[],
+      };
+      String? root;
+      var priority = 0;
+      for (final install in installs) {
+        if (install['installPath'] case final String path
+            when _paths.isAbsolute(path)) {
+          final belongsToProject =
+              project != null &&
+              install['projectPath'] is String &&
+              _paths.equals(install['projectPath']! as String, project);
+          final rank = switch (install['scope']) {
+            'local' when belongsToProject => 3,
+            'project' when belongsToProject => 2,
+            'user' => 1,
+            null when install['projectPath'] == null => 1,
+            _ => 0,
+          };
+          if (rank > priority) {
+            root = path;
+            priority = rank;
+          }
+        }
+      }
+      if (root == null) continue;
+      try {
+        final manifest = await _json(
+          _paths.join(root, '.claude-plugin', 'plugin.json'),
+        );
+        if (manifest == null) continue;
+        labels.addAll(
+          PluginPromptLabel.parse(
+            key.split('@').first,
+            manifest,
+          ).take(PluginPromptLabel.limit - labels.length),
+        );
+        if (labels.length == PluginPromptLabel.limit) break;
+      } on Exception {
+        // An unavailable install must not hide other plugins' labels.
+      }
+    }
+    return labels;
+  }
+
+  /// The plugins installed (`plugins/installed_plugins.json`), and whether
+  /// the settings enable each.
+  Future<List<Customization>> _plugins(String config, String? project) async {
+    final plugins = await _installedPlugins(config);
+    if (plugins.isEmpty) return const [];
+    final enabled = await _enabledPlugins(config, project);
     return [
       for (final MapEntry(key: id, value: entry) in plugins.entries)
         if (switch (entry) {

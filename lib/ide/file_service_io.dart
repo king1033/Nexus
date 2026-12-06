@@ -12,12 +12,23 @@ import 'host_paths.dart';
 export 'package:bao_remote/local.dart'
     show listProjectFilesSync, readFileBytes, walkProjectFiles, watchDirectory;
 
-class LocalIdeFileService extends LocalFiles implements IdeFileService {
+class LocalIdeFileService extends LocalFiles implements IdeEncodedFiles {
   LocalIdeFileService(super.root);
 }
 
 /// How many bytes the file at [path] takes.
 Future<int> fileByteSize(String path) => File(path).length();
+
+Future<Object?> localFileStamp(String path) async {
+  try {
+    final stat = await FileStat.stat(path);
+    return stat.type == FileSystemEntityType.file
+        ? (stat.modified, stat.size)
+        : null;
+  } on FileSystemException {
+    return null;
+  }
+}
 
 /// The file at [path]'s size, and its bytes read [length] at a time as
 /// they are listened for (it opened only then).

@@ -339,6 +339,7 @@ class UsageCall {
     this.compacted = false,
     this.input = 0,
     this.output = 0,
+    this.cacheReported,
     this.cacheRead = 0,
     this.cacheWrite = 0,
     this.cacheWriteLong = 0,
@@ -425,6 +426,10 @@ class UsageCall {
   /// Input not read from the cache.
   final int input;
   final int output;
+
+  /// Whether this response supplied cache counts, including zero.
+  /// Null identifies older records that did not track field presence.
+  final bool? cacheReported;
   final int cacheRead;
   final int cacheWrite;
 
@@ -474,6 +479,9 @@ class UsageCall {
   final Map<String, double> quota;
 
   /// All of its input: read, written and neither.
+  bool get hasCacheCounts =>
+      cacheReported == true || cacheRead > 0 || cacheWrite > 0;
+
   int get prompt => input + cacheRead + cacheWrite;
   int get total => prompt + output;
   bool get failed => !cancelled && (status >= 400 || error != null);
@@ -531,6 +539,7 @@ class UsageCall {
     if (compacted) 'cp': true,
     if (input > 0) 'i': input,
     if (output > 0) 'o': output,
+    'cacheReported': ?cacheReported,
     if (cacheRead > 0) 'cr': cacheRead,
     if (cacheWrite > 0) 'cw': cacheWrite,
     if (cacheWriteLong > 0) 'cw1': cacheWriteLong,
@@ -620,6 +629,10 @@ class UsageCall {
       compacted: json['cp'] == true,
       input: count('i'),
       output: count('o'),
+      cacheReported: switch (json['cacheReported']) {
+        final bool reported => reported,
+        _ => null,
+      },
       cacheRead: count('cr'),
       cacheWrite: count('cw'),
       cacheWriteLong: count('cw1'),
@@ -676,6 +689,7 @@ class UsageCall {
     compacted: compacted,
     input: input,
     output: output,
+    cacheReported: cacheReported,
     cacheRead: cacheRead,
     cacheWrite: cacheWrite,
     cacheWriteLong: cacheWriteLong,
@@ -718,6 +732,7 @@ class UsageCall {
         compacted: compacted,
         input: input,
         output: output,
+        cacheReported: cacheReported,
         cacheRead: cacheRead,
         cacheWrite: cacheWrite,
         cacheWriteLong: cacheWriteLong,
@@ -766,6 +781,7 @@ class UsageCall {
     compacted: compacted,
     input: input,
     output: output,
+    cacheReported: cacheReported,
     cacheRead: cacheRead,
     cacheWrite: cacheWrite,
     cacheWriteLong: cacheWriteLong,

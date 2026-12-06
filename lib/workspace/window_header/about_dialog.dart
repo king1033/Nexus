@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../chat/panels/interaction_panel.dart';
+import '../../chat/widgets/bao_wordmark.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/workbench_theme.dart' show themeColors;
 import '../../update/version.dart';
-
-/// The app's icon, as the Dock and the taskbar show it.
-const aboutIconAsset = 'assets/branding/app_icon.png';
 
 /// Help → About: what the app is, and which build this is.
 Future<void> showAboutBaoCode(BuildContext context) => showDialog<void>(
@@ -51,22 +49,8 @@ class _AboutBaoCodeDialog extends StatelessWidget {
           children: [
             Row(
               children: [
-                Image.asset(
-                  aboutIconAsset,
-                  width: 28,
-                  height: 28,
-                  filterQuality: FilterQuality.medium,
-                ),
-                SizedBox(width: 10),
-                Text(
-                  'Nexus',
-                  style: TextStyle(
-                    color: AppColors.textPrimary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                SizedBox(width: 10),
+                const NexusWordmark.withIcon(),
+                const SizedBox(width: 10),
                 Text(
                   currentAppVersion.marketing,
                   style: TextStyle(

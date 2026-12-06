@@ -555,8 +555,10 @@ class KernelTask {
     required this.startedAt,
     this.toolUseId,
     this.background = true,
+    this.stoppable = true,
     this.summary,
     this.outputFile,
+    this.outputPreview,
   });
 
   final String id;
@@ -570,18 +572,26 @@ class KernelTask {
   final String? toolUseId;
   final bool background;
 
+  /// Whether the kernel can stop this task directly.
+  final bool stoppable;
+
   /// Its last progress line, or how it ended.
   final String? summary;
 
   /// The command's output on the project's host, reported by the CLI.
   final String? outputFile;
 
+  /// A bounded live text snapshot supplied by the project's host.
+  final String? outputPreview;
+
   KernelTask copyWith({
     CommandStatus? status,
     String? summary,
     bool? background,
+    bool? stoppable,
     String? description,
     String? outputFile,
+    String? outputPreview,
   }) => KernelTask(
     id: id,
     description: description ?? this.description,
@@ -590,8 +600,10 @@ class KernelTask {
     startedAt: startedAt,
     toolUseId: toolUseId,
     background: background ?? this.background,
+    stoppable: stoppable ?? this.stoppable,
     summary: summary ?? this.summary,
     outputFile: outputFile ?? this.outputFile,
+    outputPreview: outputPreview ?? this.outputPreview,
   );
 }
 

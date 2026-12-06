@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../file_encoding.dart' show readConfiguredFile;
 import '../file_service.dart' show IdeHostFiles;
 import '../ide_workspace.dart';
 import '../lsp/lsp_protocol.dart';
@@ -65,7 +66,8 @@ class SearchViewService
     // The results follow their files: an open one's text in the editor,
     // unsaved edits and all, as upstream's; others' on disk.
     read: (path) async =>
-        _openFileDocument(path)?.text ?? workspace.files.read(path),
+        _openFileDocument(path)?.text ??
+        (await readConfiguredFile(workspace.files, path, remember: false)).text,
     watch: (directory) => workspace.watchFolder(directory),
   );
 
@@ -74,7 +76,7 @@ class SearchViewService
   IdeSearchViewState? get view => viewKey.currentState;
 
   IdeDocument? _openFileDocument(String path) => workspace.documents
-      .where((doc) => doc.isFile && doc.path == path)
+      .where((doc) => doc.isFile && !doc.isLocal && doc.path == path)
       .firstOrNull;
 
   /// Whether the view shows in the side bar.
@@ -88,7 +90,7 @@ class SearchViewService
     var limitHit = false;
     final searched = <String>{};
     for (final doc in [...workspace.documents]) {
-      if (!doc.isFile || !searched.add(doc.path)) continue;
+      if (!doc.isFile || doc.isLocal || !searched.add(doc.path)) continue;
       final left = query.maxResults - count;
       final matches = ideMatchLines(
         doc.text,
@@ -114,7 +116,7 @@ class SearchViewService
   void documentsChanged() {
     final open = {
       for (final doc in workspace.documents)
-        if (doc.isFile) doc.path,
+        if (doc.isFile && !doc.isLocal) doc.path,
     };
     session.refresh({...open, ..._searchedOpen});
     _searchedOpen = open;
@@ -168,7 +170,7 @@ class SearchViewService
     layout.showView(IdeSideView.search);
     session.requestFocus();
     if (option<bool>('triggerSearch') ?? false) {
-      session.search(workspace.root);
+      session.search(workspace.root, roots: workspace.roots);
     }
   }
 
@@ -197,11 +199,11 @@ class SearchViewService
   void focusResult({required bool next}) {
     if (!visible) layout.showView(IdeSideView.search);
     final row = session.selectMatch(next: next);
-    final match = row?.$2;
-    if (row == null || match == null) return;
+    if (row == null) return;
+    final match = row.match;
     unawaited(
       editors.open(
-        row.$1.path,
+        row.file.path,
         range: LspRange(
           LspPosition(match.line, match.start),
           LspPosition(match.line, match.end),
@@ -240,6 +242,7 @@ class SearchViewService
         session.includes.text.isNotEmpty || session.excludes.text.isNotEmpty,
       'viewHasSomeCollapsibleResult' =>
         session.results.isNotEmpty && session.anyExpanded,
+      'inTreeView' => session.viewAsTree,
       'inputBoxFocus' ||
       'searchInputBoxFocus' ||
       'replaceInputBoxFocus' ||

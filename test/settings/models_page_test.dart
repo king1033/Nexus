@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:baocode/icons/brand_logos.dart';
 import 'package:baocode/icons/project_icon.dart';
@@ -8,6 +9,7 @@ import 'package:baocode/ide/ide_button.dart';
 import 'package:baocode/ide/ide_back_button.dart';
 import 'package:baocode/ide/ide_spinning.dart';
 import 'package:baocode/models/featured_upstreams.dart';
+import 'package:baocode/theme/app_theme.dart';
 import 'package:baocode/theme/codicons.dart';
 import 'package:baocode/kernel/claude_code/claude_core_setting.dart';
 import 'package:baocode/kernel/claude_code/claude_haiku.dart';
@@ -185,12 +187,20 @@ void main() {
     Future<List<FeaturedUpstream>>? featured,
     MagpieFollow? magpie,
     ClaudeResetsService? claudeResets,
+    GlobalKey? shot,
   }) async {
     tester.view.physicalSize = const Size(1000, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final theme = shot == null ? null : buildAppTheme();
     await tester.pumpWidget(
       MaterialApp(
+        theme: theme?.copyWith(
+          textTheme: theme.textTheme.apply(fontFamily: 'GeminiShot'),
+        ),
+        builder: shot == null
+            ? null
+            : (_, child) => RepaintBoundary(key: shot, child: child),
         home: Scaffold(
           body: ModelsSettingsPage(
             providers: providers,
@@ -619,6 +629,77 @@ void main() {
     expect(find.text('128K'), findsOneWidget);
   });
 
+  testWidgets('ACP hides saved context fields but an API override edits them', (
+    tester,
+  ) async {
+    await providers.save(
+      const ModelProvider(
+        id: 'agy',
+        name: 'Antigravity',
+        protocol: ProviderProtocol.agy,
+        models: [
+          ProviderModel(
+            id: 'native',
+            contextWindow: 400000,
+            contexts: [400000],
+          ),
+        ],
+      ),
+    );
+    final output = Platform.environment['NEXUS_ACP_CONTEXT_SHOT'];
+    final frame = output == null ? null : GlobalKey();
+    if (frame != null) {
+      await tester.runAsync(() async {
+        final fonts = '${Platform.environment['SystemRoot']}/Fonts';
+        final bytes = await File('$fonts/segoeui.ttf').readAsBytes();
+        await (FontLoader(
+          'GeminiShot',
+        )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+      });
+    }
+    await pump(tester, shot: frame);
+    await tester.tap(find.text('Antigravity'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is IdeActionButton && widget.tooltip == 'More Actions',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Default Context'), findsNothing);
+    expect(find.text('Context Lengths'), findsNothing);
+    if (frame != null) {
+      final boundary =
+          frame.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      await tester.runAsync(() async {
+        final image = await (boundary.debugLayer! as OffsetLayer).toImage(
+          Offset.zero & boundary.size,
+        );
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        File(output!).writeAsBytesSync(bytes!.buffer.asUint8List());
+      });
+    }
+    await tester.tap(find.text('As the upstream (Antigravity ACP)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenAI Chat Completions').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Default Context'), findsOneWidget);
+    expect(find.text('Context Lengths'), findsOneWidget);
+    await tester.tap(find.text('OpenAI Chat Completions').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('As the upstream (Antigravity ACP)').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final model = providers.provider('agy')!.models.single;
+    expect(model.contextWindow, isNull);
+    expect(model.contexts, isNull);
+  });
+
   testWidgets('a model is tested from its menu, those listed all at once', (
     tester,
   ) async {
@@ -958,6 +1039,114 @@ void main() {
     expect(find.text('Authentication'), findsNothing);
   });
 
+  testWidgets('Gemini-compatible protocol can be picked on a provider and '
+      'per model, with /v1beta hints and Gemini badge', (tester) async {
+    final out = Platform.environment['GEMINI_SHOTS'];
+    final shot = out == null ? null : GlobalKey();
+    if (shot != null) {
+      await tester.runAsync(() async {
+        final fonts =
+            '${Platform.environment['SystemRoot'] ?? 'C:/Windows'}/Fonts';
+        for (final (family, file) in [
+          ('GeminiShot', 'segoeui.ttf'),
+          (AppFonts.mono, 'consola.ttf'),
+        ]) {
+          final bytes = await File('$fonts/$file').readAsBytes();
+          await (FontLoader(
+            family,
+          )..addFont(Future.value(ByteData.sublistView(bytes)))).load();
+        }
+        await (FontLoader(
+          'MaterialIcons',
+        )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+        await (FontLoader(
+          'codicon',
+        )..addFont(rootBundle.load('assets/codicons/codicon.ttf'))).load();
+      });
+    }
+    Future<void> screenshot(String name) async {
+      if (shot == null) return;
+      final boundary =
+          shot.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+      await tester.runAsync(() async {
+        final image = await (boundary.debugLayer! as OffsetLayer).toImage(
+          Offset.zero & boundary.size,
+        );
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        File('$out/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+      });
+    }
+
+    await providers.save(
+      const ModelProvider(
+        id: 'gw',
+        name: 'Relay',
+        protocol: ProviderProtocol.openaiResponses,
+        baseUrl: 'https://relay.example',
+        models: [ProviderModel(id: 'gemini-4-carbon')],
+      ),
+    );
+    await pump(tester, shot: shot);
+    await tester.tap(find.text('Relay'));
+    await tester.pumpAndSettle();
+
+    // Pick Gemini-compatible on the model in Edit Model dialog.
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is IdeActionButton && widget.tooltip == 'More Actions',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit…'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ModelEditDialog), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ModelEditDialog),
+        matching: find.text('As the upstream (OpenAI Responses)'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gemini-compatible').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'https://relay.example/v1beta/models/gemini-4-carbon:streamGenerateContent?alt=sse',
+      ),
+      findsOneWidget,
+    );
+    await screenshot('gemini-model');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(
+      providers.provider('gw')!.models.single.protocol,
+      ProviderProtocol.gemini,
+    );
+    expect(find.text('Gemini'), findsOneWidget);
+    await screenshot('gemini-override-badge');
+
+    // Switch the provider's own protocol to Gemini-compatible too.
+    await tester.tap(find.text('OpenAI Responses'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gemini-compatible').last);
+    await tester.pumpAndSettle();
+    expect(providers.provider('gw')!.protocol, ProviderProtocol.gemini);
+    expect(find.textContaining('/v1beta'), findsWidgets);
+    // Custom URLs shows Gemini's {model} endpoint preview.
+    await tester.tap(find.text('Custom URLs'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'https://relay.example/v1beta/models/{model}:streamGenerateContent?alt=sse',
+      ),
+      findsOneWidget,
+    );
+    await screenshot('gemini-provider');
+  });
+
   testWidgets('a ChatGPT upstream\'s models have no endpoint of their own', (
     tester,
   ) async {
@@ -1104,19 +1293,20 @@ void main() {
     expect(provider.models.single.protocol, isNull);
   });
 
-  testWidgets('deleting an upstream asks first, and takes its key', (
-    tester,
-  ) async {
+  testWidgets('deleting an upstream is in the header, asks first, '
+      'and takes its key (#429)', (tester) async {
     await providers.save(const ModelProvider(id: 'gw', name: 'Gateway'));
     await providers.setKey('gw', 'sk');
     await pump(tester);
     await tester.tap(find.text('Gateway'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Advanced'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Delete Upstream').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete Upstream').last);
+    // Visible right beside the title without expanding Advanced.
+    expect(find.text('Delete Upstream'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Delete Upstream')).dy,
+      lessThan(tester.getTopLeft(find.text('Connection')).dy),
+    );
+    await tester.tap(find.text('Delete Upstream'));
     await tester.pumpAndSettle();
     expect(find.text('Delete “Gateway”?'), findsOneWidget);
     await tester.tap(find.text('Delete'));
@@ -1126,9 +1316,8 @@ void main() {
     expect(find.text('Add Upstream'), findsWidgets);
   });
 
-  testWidgets('an Antigravity upstream is deleted at its foot, no advanced', (
-    tester,
-  ) async {
+  testWidgets('an Antigravity upstream is deleted in the header, no advanced '
+      'or duplicate', (tester) async {
     await providers.save(
       const ModelProvider(
         id: 'agy',
@@ -1140,17 +1329,21 @@ void main() {
     await tester.tap(find.text('Antigravity'));
     await tester.pumpAndSettle();
     expect(find.text('Advanced'), findsNothing);
-    await tester.ensureVisible(find.text('Delete Upstream').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete Upstream').last);
+    expect(find.text('Duplicate Upstream'), findsNothing);
+    expect(find.text('Delete Upstream'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Delete Upstream')).dy,
+      lessThan(tester.getTopLeft(find.text('Connection')).dy),
+    );
+    await tester.tap(find.text('Delete Upstream'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
     expect(providers.providers, isEmpty);
   });
 
-  testWidgets('an upstream duplicated: its models, settings and key, '
-      'opened in its place (#177)', (tester) async {
+  testWidgets('an upstream duplicated from the header: its models, settings '
+      'and key, opened in its place (#177, #429)', (tester) async {
     await providers.save(
       const ModelProvider(
         id: 'gw',
@@ -1164,11 +1357,17 @@ void main() {
     await pump(tester);
     await tester.tap(find.text('Gateway'));
     await tester.pumpAndSettle();
+    expect(find.text('Duplicate Upstream'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Duplicate Upstream')).dy,
+      lessThan(tester.getTopLeft(find.text('Connection')).dy),
+    );
+    // Not duplicated under Advanced.
     await tester.tap(find.text('Advanced'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Duplicate Upstream').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Duplicate Upstream').last);
+    expect(find.text('Duplicate Upstream'), findsOneWidget);
+    expect(find.text('Delete Upstream'), findsOneWidget);
+    await tester.tap(find.text('Duplicate Upstream'));
     await tester.pumpAndSettle();
     final copy = providers.providers.last;
     expect(copy.id, isNot('gw'));
@@ -1179,6 +1378,22 @@ void main() {
     expect(await providers.key(copy.id), 'sk');
     expect(find.text('Gateway Copy'), findsWidgets);
     expect(providers.provider('gw'), isNotNull);
+  });
+
+  testWidgets('a magpie upstream has Delete in the header, no Duplicate, '
+      'and narrow widths stack cleanly (#429)', (tester) async {
+    await providers.save(Magpie.provider('magpie'));
+    await pump(tester);
+    tester.view.physicalSize = const Size(420, 1200);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('magpie'));
+    await tester.pumpAndSettle();
+    expect(find.text('Duplicate Upstream'), findsNothing);
+    expect(find.text('Delete Upstream'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Delete Upstream')).dy,
+      lessThan(tester.getTopLeft(find.text('Connection')).dy),
+    );
   });
 
   testWidgets('the models gone upstream are removed at once, asked first, '

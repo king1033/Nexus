@@ -83,6 +83,33 @@ void main() {
     expect(await search.search('rotation'), isEmpty);
   });
 
+  test('search follows the active branch after an appended rewind', () async {
+    Map<String, Object?> entry(String id, String? parent, String text) => {
+      ...user(text),
+      'uuid': id,
+      'parentUuid': parent,
+    };
+    session('rewound', [
+      entry('root', null, 'Persistent starting point'),
+      entry('old', 'root', 'Abandoned draft'),
+    ]);
+    final search = ClaudeConversationSearch(configDir: temp.path);
+    expect(
+      (await search.search('abandoned draft')).single.sessionId,
+      'rewound',
+    );
+    final file = File(
+      p.join(temp.path, 'projects', '-tmp-app', 'rewound.jsonl'),
+    );
+    file.writeAsStringSync(
+      '\n${line(entry('new', 'root', 'Current draft'))}\n',
+      mode: FileMode.append,
+    );
+    expect(await search.search('abandoned draft'), isEmpty);
+    expect((await search.search('current draft')).single.sessionId, 'rewound');
+    expect((await search.search('starting point')).single.sessionId, 'rewound');
+  });
+
   test('a snippet is one line around the match, cut where it was', () {
     final text = '${'a' * 50}\nThe Needle\nis here${'b' * 200}';
     final hit = findIn('id', text, 'needle')!;

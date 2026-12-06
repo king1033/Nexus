@@ -19,12 +19,29 @@ void main() {
 
   String sentIn(ModelRequest request) => jsonEncode(request.body['messages']);
 
+  String planPathIn(ModelRequest request) {
+    final message = (request.body['messages'] as List).last as Map;
+    final reminder = (message['content'] as List).last as Map;
+    final match = RegExp(r'write it to (.+\.md) with Write\.')
+        .firstMatch(reminder['text'] as String);
+    expect(match, isNotNull, reason: 'The plan reminder should name its file.');
+    return match![1]!;
+  }
+
+  // Read the fixture from the hook's project working directory.
+  const hookOutputFile = 'hook-output.txt';
+  final hookCommand = Platform.isWindows
+      ? 'type $hookOutputFile'
+      : 'cat $hookOutputFile';
+  final hookEnvironment = {
+    if (Platform.isWindows) Shell.chosenVariable: 'cmd.exe',
+  };
+
   test('a plan approved: the mode is left, the plan given back', () async {
     h = await Harness.start(permissionMode: 'plan');
     h.model.script.add(Reply.text('looking'));
     await h.turn('plan');
-    final plan = RegExp(r'write it to ([^ ]+\.md)')
-        .firstMatch(sentIn(h.model.turns.first))![1]!;
+    final plan = planPathIn(h.model.turns.first);
     h.model.script.addAll([
       Reply.tool('Write', {
         'file_path': plan,
@@ -84,8 +101,7 @@ void main() {
     h = await Harness.start(permissionMode: 'plan');
     h.model.script.add(Reply.text('looking'));
     await h.turn('plan');
-    final plan = RegExp(r'write it to ([^ ]+\.md)')
-        .firstMatch(sentIn(h.model.turns.first))![1]!;
+    final plan = planPathIn(h.model.turns.first);
     expect(File(plan).existsSync(), isFalse);
     h.model.script.addAll([
       Reply.tool('ExitPlanMode', {'plan': '# Plan\n\nStep one.'}),
@@ -227,28 +243,30 @@ void main() {
     });
 
     test('its API fails: the call says so; its hooks run', () async {
-      final bin = Directory.systemTemp
-          .createTempSync('hooks_')
-          .resolveSymbolicLinksSync();
-      addTearDown(() => Directory(bin).deleteSync(recursive: true));
-      final hook = File(p.join(bin, 'start.sh'))
-        ..writeAsStringSync(
-          '#!/bin/sh\necho \'{"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": "Mind the tests."}}\'\n',
-        );
-      Process.runSync('chmod', ['+x', hook.path]);
       h = await Harness.start(
+        files: {
+          hookOutputFile: jsonEncode({
+            'hookSpecificOutput': {
+              'hookEventName': 'SubagentStart',
+              'additionalContext': 'Mind the tests.',
+            },
+          }),
+        },
         settings: {
           'hooks': {
             'SubagentStart': [
               {
                 'hooks': [
-                  {'type': 'command', 'command': hook.path},
+                  {'type': 'command', 'command': hookCommand},
                 ],
               },
             ],
           },
         },
-        environment: {'CLAUDE_CODE_SUBAGENT_MODEL': 'haiku'},
+        environment: {
+          ...hookEnvironment,
+          'CLAUDE_CODE_SUBAGENT_MODEL': 'haiku',
+        },
       );
       final seen = <ModelRequest>[];
       h.model.route = (request) {
@@ -389,22 +407,17 @@ void main() {
     test(
       'a PreCompact hook adds to the instructions; the plan carried over',
       () async {
-        final bin = Directory.systemTemp
-            .createTempSync('hooks_')
-            .resolveSymbolicLinksSync();
-        addTearDown(() => Directory(bin).deleteSync(recursive: true));
-        final hook = File(p.join(bin, 'pre.sh'))
-          ..writeAsStringSync('#!/bin/sh\necho "Keep the API notes."\n');
-        Process.runSync('chmod', ['+x', hook.path]);
         h = await Harness.start(
           permissionMode: 'plan',
+          files: {hookOutputFile: 'Keep the API notes.'},
+          environment: hookEnvironment,
           settings: {
             'hooks': {
               'PreCompact': [
                 {
                   'matcher': 'manual',
                   'hooks': [
-                    {'type': 'command', 'command': hook.path},
+                    {'type': 'command', 'command': hookCommand},
                   ],
                 },
               ],
@@ -413,8 +426,7 @@ void main() {
         );
         h.model.script.add(Reply.text('looking'));
         await h.turn('plan');
-        final plan = RegExp(r'write it to ([^ ]+\.md)')
-            .firstMatch(sentIn(h.model.turns.first))![1]!;
+        final plan = planPathIn(h.model.turns.first);
         h.model.script.addAll([
           Reply.tool('Write', {'file_path': plan, 'content': '# Plan'}),
           Reply.text('ok'),
@@ -431,7 +443,10 @@ void main() {
         final summary = h
             .of('user')
             .lastWhere((m) => m['isCompactSummary'] == true);
-        expect(jsonEncode(summary), contains(plan));
+        expect(
+          (summary['message'] as Map)['content'],
+          contains('The plan of this session is in $plan.'),
+        );
       },
     );
 

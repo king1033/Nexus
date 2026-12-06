@@ -655,16 +655,26 @@ class MarkdownImage extends StatefulWidget {
   /// The images read lately, by where they are read from (a project's
   /// host) and path: the history builds its rows anew as they scroll into
   /// view.
-  static final _read = <(Object?, String), _Read>{};
+  static final _read = <(String?, bool, Object?, String), _Read>{};
 
   /// Past this an image is not read to be shown in a message.
   static const _maxBytes = 20 << 20;
 
-  static _Read _readOf(FileOpenScope files, String path) {
-    final key = (files.readBytes, path);
-    if (_read.remove(key) case final read?) return _read[key] = read;
+  static (String?, bool, Object?, String) _key(
+    FileOpenScope files,
+    String path,
+  ) => (files.host, files.local, files.readBytes, path);
+
+  static _Read _readOf(FileOpenScope files, String path, {_Read? stale}) {
+    final key = _key(files, path);
+    final cached = _read.remove(key);
+    if (cached != null &&
+        cached != stale &&
+        (!cached.done || cached.image != null)) {
+      return _read[key] = cached;
+    }
     if (_read.length >= 24) _read.remove(_read.keys.first);
-    return _read[key] = _Read(files.image(path, maxBytes: _maxBytes));
+    return _read[key] = _Read(files, path, _maxBytes);
   }
 
   @override
@@ -672,15 +682,44 @@ class MarkdownImage extends StatefulWidget {
 }
 
 class _MarkdownImageState extends State<MarkdownImage> {
-  late _Read _image = MarkdownImage._readOf(widget.files, widget.path);
+  late _Read _image;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
 
   @override
   void didUpdateWidget(MarkdownImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.path != oldWidget.path ||
-        widget.files.readBytes != oldWidget.files.readBytes) {
-      _image = MarkdownImage._readOf(widget.files, widget.path);
+    if (MarkdownImage._key(widget.files, widget.path) !=
+        MarkdownImage._key(oldWidget.files, oldWidget.path)) {
+      _load();
     }
+  }
+
+  void _load() {
+    final files = widget.files;
+    final path = widget.path;
+    final current = _image = MarkdownImage._readOf(files, path);
+    if (current.image != null && files.imageStamp != null) {
+      unawaited(_refresh(files, path, current));
+    }
+  }
+
+  Future<void> _refresh(FileOpenScope files, String path, _Read current) async {
+    final stamp = await _Read.stampOf(files, path);
+    if (!mounted ||
+        _image != current ||
+        stamp == null ||
+        stamp == current.stamp) {
+      return;
+    }
+    final fresh = MarkdownImage._readOf(files, path, stale: current);
+    if (await fresh.future == null || !mounted || _image != current) return;
+    // Keep the old picture visible until the replacement has been read.
+    setState(() => _image = fresh);
   }
 
   ChatItemMenu _menu(String path, {bool previewing = false}) {
@@ -737,19 +776,33 @@ class _MarkdownImageState extends State<MarkdownImage> {
 /// An image file being read, or read: [image] once it is (null where it
 /// could not be).
 class _Read {
-  _Read(this.future) {
-    future.then(
-      (image) {
-        this.image = image;
-        done = true;
-      },
-      onError: (Object _) {
-        done = true;
-      },
-    );
+  _Read(FileOpenScope files, String path, int maxBytes) {
+    future = _load(files, path, maxBytes);
   }
 
-  final Future<ImageAttachment?> future;
+  late final Future<ImageAttachment?> future;
   ImageAttachment? image;
+  Object? stamp;
   bool done = false;
+
+  static Future<Object?> stampOf(FileOpenScope files, String path) async {
+    try {
+      return await files.imageStamp?.call(path);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<ImageAttachment?> _load(
+    FileOpenScope files,
+    String path,
+    int maxBytes,
+  ) async {
+    try {
+      if (files.imageStamp != null) stamp = await stampOf(files, path);
+      return image = await files.image(path, maxBytes: maxBytes);
+    } finally {
+      done = true;
+    }
+  }
 }

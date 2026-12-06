@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -52,6 +53,7 @@ void main() {
       ], earlier: earlier);
 
   final asked = <String?>[];
+  late List<String> olderTurns;
 
   late Workspace workspace;
   late FakeCli cli;
@@ -62,6 +64,7 @@ void main() {
 
   setUp(() async {
     asked.clear();
+    olderTurns = ['u1', 'u2', 'u3'];
     updates.clear();
     late final KernelDescriptor descriptor;
     descriptor = KernelDescriptor(
@@ -86,7 +89,7 @@ void main() {
           asked.add(before);
           return switch (before) {
             null => page(['u4', 'u5', 'u6'], earlier: 'u4'),
-            'u4' => page(['u1', 'u2', 'u3']),
+            'u4' => page(olderTurns),
             _ => page(const []),
           };
         },
@@ -113,6 +116,7 @@ void main() {
       ),
       throttle: const Duration(milliseconds: 10),
     )..start();
+    desktop.onRequest = bridge.handle;
     final sub = phone.events
         .where((e) => e.name == LinkEvents.session)
         .listen(
@@ -463,6 +467,254 @@ void main() {
       jsonEncode(fresh.items.sublist(fresh.count - items.length)),
     );
     expect(jsonEncode(fresh.items), contains('Once upon a time'));
+  });
+
+  test(
+    'a paged long session stays in sync through streaming and reopening',
+    () async {
+      olderTurns = [for (var i = 0; i < 128; i++) 'old-$i'];
+      final wire = <Map<String, Object?>>[];
+      final sub = phone.events
+          .where((event) => event.name == LinkEvents.session)
+          .listen((event) => wire.add(event.data! as Map<String, Object?>));
+      addTearDown(sub.cancel);
+
+      final mirror = LinkSessionMirror()..opened((await open(4)).toJson());
+      for (var i = 0; i < 2; i++) {
+        final reply = await bridge.handle(LinkMethods.earlier, {
+          'session': id,
+          'count': 300,
+        }) as Map<String, Object?>;
+        mirror.earlier(id, reply['items']! as List<Object?>);
+      }
+      const historyCount = 262;
+      expect(mirror.have(id), hasLength(historyCount));
+
+      await bridge.handle(LinkMethods.send, {'session': id, 'text': 'next'});
+      await settle();
+      Future<void> stream(Map<String, Object?> event) async {
+        cli.push({'type': 'stream_event', 'event': event});
+        await settle();
+      }
+
+      await stream({
+        'type': 'content_block_start',
+        'index': 0,
+        'content_block': {'type': 'text', 'text': ''},
+      });
+      for (final text in ['first', ' second']) {
+        await stream({
+          'type': 'content_block_delta',
+          'index': 0,
+          'delta': {'type': 'text_delta', 'text': text},
+        });
+      }
+      cli.push({'type': 'result', 'is_error': false});
+      await settle();
+
+      expect(wire, isNotEmpty);
+      for (final update in wire) {
+        expect(update['start'] as int, greaterThanOrEqualTo(historyCount));
+        expect(mirror.apply(update), isNotNull);
+      }
+      expect(wire.any((update) => update['append'] != null), isTrue);
+      expect(wire.last['live'], isFalse);
+      final have = mirror.have(id)!;
+      expect(have, hasLength(historyCount + 2));
+      final reopened = await bridge.handle(LinkMethods.open, {
+        'session': id,
+        'window': 4,
+        'have': have,
+      }) as Map<String, Object?>;
+      expect(reopened['start'], have.length);
+      expect(reopened['items'], isEmpty);
+      final restored = mirror.opened(reopened)!;
+      expect(restored['items'], (await open()).items);
+      expect(jsonEncode(restored['items']), contains('first second'));
+    },
+  );
+
+  group('background history matching', () {
+    Future<List<String>> historyWithTurns(List<String> older) async {
+      olderTurns = older;
+      await open(4);
+      for (var i = 0; i < 2; i++) {
+        await phone.call(LinkMethods.earlier, {
+          'session': id,
+          'count': older.length * 2,
+        });
+      }
+      final full = await open();
+      expect(full.items, hasLength(6 + older.length * 2));
+      return full.items.map(linkDigest).toList();
+    }
+
+    Future<List<String>> historyWithLargeItem() =>
+        historyWithTurns(['large-${'x' * (70 * 1024)}', 'older']);
+
+    Future<Map<String, Object?>> reopen(List<String> have) async =>
+        await phone.call(LinkMethods.open, {
+          'session': id,
+          'window': 6,
+          'have': have,
+        }) as Map<String, Object?>;
+
+    test(
+      'includes changes made before the open reply and reuses history',
+      () async {
+        final have = await historyWithLargeItem();
+        final computed = Completer<void>();
+        final release = Completer<void>();
+        addTearDown(() {
+          if (!release.isCompleted) release.complete();
+        });
+        var jobs = 0;
+        bridge.beforeHistoryReply = () {
+          if (jobs++ == 0) computed.complete();
+          return release.future;
+        };
+        final opening = reopen(have);
+        await computed.future.timeout(const Duration(seconds: 5));
+
+        await expectLater(
+          phone.call(LinkMethods.earlier, {'session': id, 'count': 1}),
+          throwsA(
+            isA<LinkRemoteException>().having(
+              (e) => e.code,
+              'code',
+              LinkErrors.busy,
+            ),
+          ),
+        );
+        await phone.call(LinkMethods.send, {
+          'session': id,
+          'text': 'during open',
+        });
+        await settle();
+        expect(updates, isEmpty);
+        release.complete();
+
+        final opened = LinkSessionUpdate.fromJson(await opening);
+        expect(opened.start, have.length);
+        expect(texts(opened.items), contains('during open'));
+        cli.push({'type': 'result', 'is_error': false});
+        await settle();
+        expect(updates.last.live, isFalse);
+        final reopened = LinkSessionUpdate.fromJson(await reopen(have));
+        expect(reopened.start, have.length);
+        expect(texts(reopened.items), ['during open']);
+        expect(jobs, 1);
+      },
+    );
+
+    test('reopens with the session reloaded while matching', () async {
+      await workspace.refresh();
+      final kept = workspace.threads.firstWhere(
+        (thread) => thread.record?.id == 'k',
+      );
+      id = WorkspaceBridge.idOf(kept);
+      await open(4);
+      await settle();
+      updates.clear();
+      final have = await historyWithLargeItem();
+      final computed = Completer<void>();
+      final release = Completer<void>();
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
+      bridge.beforeHistoryReply = () {
+        computed.complete();
+        return release.future;
+      };
+      final opening = reopen(have);
+      await computed.future.timeout(const Duration(seconds: 5));
+      final previous = kept.session;
+      workspace.reload(kept);
+      expect(kept.session, isNot(same(previous)));
+      await settle();
+      expect(updates, isEmpty);
+      release.complete();
+
+      final opened = LinkSessionUpdate.fromJson(await opening);
+      expect(opened.start, 0);
+      expect(texts(opened.items), ['u4', '-', 'u5', '-', 'u6', '-']);
+      await settle();
+      expect(updates.every((update) => update.count == opened.count), isTrue);
+    });
+
+    for (final bySize in [false, true]) {
+      test('evicts history at the ${bySize ? 'size' : 'item'} limit', () async {
+        final have = await historyWithTurns([
+          for (var i = 0; i < (bySize ? 12 : 280); i++)
+            'old-$i-${'x' * (bySize
+                    ? 100 * 1024
+                    : i < 40
+                    ? 4096
+                    : 0)}',
+        ]);
+        var jobs = 0;
+        bridge.beforeHistoryReply = () async {
+          jobs++;
+        };
+        for (var i = 0; i < 2; i++) {
+          final opened = LinkSessionUpdate.fromJson(await reopen(have));
+          expect(opened.start, have.length);
+          expect(opened.items, isEmpty);
+        }
+        expect(jobs, 2);
+      });
+    }
+
+    for (final replace in [false, true]) {
+      test(
+        replace ? 'a newer open wins' : 'a closed open stays closed',
+        () async {
+          final have = await historyWithLargeItem();
+          final computed = Completer<void>();
+          final release = Completer<void>();
+          addTearDown(() {
+            if (!release.isCompleted) release.complete();
+          });
+          bridge.beforeHistoryReply = () {
+            computed.complete();
+            return release.future;
+          };
+          final opening = reopen(have);
+          final rejected = expectLater(
+            opening,
+            throwsA(
+              isA<LinkRemoteException>().having(
+                (e) => e.code,
+                'code',
+                LinkErrors.notFound,
+              ),
+            ),
+          );
+          await computed.future.timeout(const Duration(seconds: 5));
+          if (replace) {
+            final reply = await phone.call(LinkMethods.open, {
+              'session': id,
+              'window': 2,
+            });
+            expect(reply, containsPair('count', 2));
+          } else {
+            await phone.call(LinkMethods.close, {'session': id});
+          }
+          release.complete();
+          await rejected;
+          expect(updates, isEmpty);
+          final earlier = phone.call(LinkMethods.earlier, {
+            'session': id,
+            'count': 1,
+          });
+          if (replace) {
+            expect(await earlier, containsPair('earlier', true));
+          } else {
+            await expectLater(earlier, throwsA(isA<LinkRemoteException>()));
+          }
+        },
+      );
+    }
   });
 
   test('a task\'s output is watched: what was added, then all again', () async {
@@ -900,6 +1152,38 @@ void main() {
     final second = (await upload('报价单.xlsx'))['path'] as String;
     expect(second, isNot(first));
     expect(File(first).existsSync(), isTrue);
+
+    final large = Uint8List.fromList(List.generate(128 * 1024, (i) => i % 251));
+    final encoded = base64Encode(large);
+    final answer = await withBots.handle(LinkMethods.upload, {
+      'bot': 'assistant',
+      'name': 'large.png',
+      'data': encoded,
+    }) as Map;
+    final path = answer['path'] as String;
+    expect(await File(path).readAsBytes(), large);
+    expect(
+      await withBots.handle(LinkMethods.download, {
+        'bot': 'assistant',
+        'path': path,
+      }),
+      {'data': encoded},
+    );
+    expect(
+      await withBots.handle(LinkMethods.image, {
+        'bot': 'assistant',
+        'path': path,
+      }),
+      {'type': 'image/png', 'data': encoded},
+    );
+    await expectLater(
+      withBots.handle(LinkMethods.upload, {
+        'bot': 'assistant',
+        'name': 'invalid.bin',
+        'data': '!${encoded.substring(1)}',
+      }),
+      throwsA(isA<LinkRemoteException>().having((e) => e.code, 'code', 'bad')),
+    );
     expect(
       await withBots.handle(LinkMethods.upload, {
         'bot': 'assistant',
@@ -1006,6 +1290,271 @@ void main() {
       ],
     });
   });
+
+  test('with acks, a stalled phone never accumulates stale updates and jumps '
+      'straight to the latest state once it acks', () async {
+    // A fresh pair without a mirror so we control acks manually.
+    final (rawPhone, rawDesktop) = await peers();
+    final ackBridge = WorkspaceBridge(
+      workspace: workspace,
+      peer: rawDesktop,
+      device: () => const DeviceInfo(name: 'M', kind: 'mac', system: 'macOS'),
+      throttle: const Duration(milliseconds: 5),
+      acks: true,
+      maxInFlight: 1,
+    )..start();
+    addTearDown(() async {
+      ackBridge.dispose();
+      await rawPhone.close();
+      await rawDesktop.close();
+    });
+    final received = <Map<String, Object?>>[];
+    rawPhone.events
+        .where((e) => e.name == LinkEvents.session)
+        .listen((e) => received.add(e.data! as Map<String, Object?>));
+
+    final id = WorkspaceBridge.idOf(workspace.threads.first);
+    await ackBridge.handle(LinkMethods.open, {'session': id});
+
+    final session = workspace.threads.first.session;
+    session.send(const ComposerMessage(text: 'go'));
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    // First update went out (seq 1); without an ack, further chunks coalesce.
+    expect(received, hasLength(1));
+    expect(received.first['seq'], 1);
+
+    for (final chunk in ['one ', 'two ', 'three ', 'four']) {
+      cli.push({
+        'type': 'stream_event',
+        'event': {
+          'type': 'content_block_delta',
+          'index': 0,
+          'delta': {'type': 'text_delta', 'text': chunk},
+        },
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    cli.push({'type': 'result', 'is_error': false});
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+
+    // Still paused at 1 unacked frame — zero queue buildup!
+    expect(received, hasLength(1));
+
+    // Phone catches up and acks seq 1 -> desktop sends ONE update with the
+    // final finished state (live: false) instead of replaying every chunk.
+    await rawPhone.emit(LinkEvents.ack, {'session': id, 'seq': 1});
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    expect(received, hasLength(2));
+    expect(received.last['seq'], 2);
+    expect(received.last['live'], isFalse);
+  });
+
+  test('streaming thinking items use append patches', () {
+    final slimmer = LinkSessionSlimmer();
+    final t0 = DateTime(2026, 11, 27, 10, 0);
+    final first = ChatCodec.encode(
+      ThinkingItem(text: 'step 1', tokens: 10, startedAt: t0),
+    );
+    final second = ChatCodec.encode(
+      ThinkingItem(text: 'step 1\nstep 2', tokens: 25, startedAt: t0),
+    );
+    final patch = jsonAppendPatch(first, second);
+    expect(patch?.$1, ['text']);
+    expect(patch?.$2, '\nstep 2');
+    final wire = slimmer.encode(
+      LinkSessionUpdate(
+        session: 's',
+        start: 0,
+        count: 1,
+        items: [second],
+        live: true,
+      ),
+      before: first,
+    );
+    expect(wire['append'], {
+      'index': 0,
+      'path': ['text'],
+      'text': '\nstep 2',
+    });
+  });
+
+  test(
+    'reopening with have snaps to the latest window when many items came since',
+    () async {
+      final id = WorkspaceBridge.idOf(workspace.threads.first);
+      final session = workspace.threads.first.session;
+      session.send(const ComposerMessage(text: 'm0'));
+      cli.push({'type': 'result', 'is_error': false});
+      await settle();
+      final first = LinkSessionUpdate.fromJson(
+        (await bridge.handle(LinkMethods.open, {'session': id, 'window': 2}))!
+            as Map<String, Object?>,
+      );
+      final have = [for (final item in first.items) linkDigest(item)];
+
+      // Add more turns than the window (2) so the gap exceeds window.
+      for (var i = 1; i <= 4; i++) {
+        session.send(ComposerMessage(text: 'm$i'));
+        cli.push({'type': 'result', 'is_error': false});
+        await settle();
+      }
+      final again = LinkSessionUpdate.fromJson(
+        (await bridge.handle(LinkMethods.open, {
+              'session': id,
+              'window': 2,
+              'have': have,
+            }))!
+            as Map<String, Object?>,
+      );
+      expect(again.start, 0);
+      expect(again.count, 2);
+      expect(again.items, hasLength(2));
+      expect(again.earlier, isTrue);
+    },
+  );
+
+  test('queued messages sync to the phone and can be moved, cancelled, or sent now', () async {
+    final opened = await open();
+    expect(opened.queued, isEmpty);
+
+    // Start a turn, then send three messages with now: false so they queue
+    // (q1 is handed to the CLI, q2 & q3 are held in the kernel queue).
+    await bridge.handle(LinkMethods.send, {'session': id, 'text': 'turn 1'});
+    final r1 =
+        (await bridge.handle(LinkMethods.send, {
+              'session': id,
+              'text': 'queued 1',
+              'now': false,
+            }))!
+            as Map<String, Object?>;
+    final r2 =
+        (await bridge.handle(LinkMethods.send, {
+              'session': id,
+              'text': 'queued 2',
+              'now': false,
+            }))!
+            as Map<String, Object?>;
+    final r3 =
+        (await bridge.handle(LinkMethods.send, {
+              'session': id,
+              'text': 'queued 3',
+              'now': false,
+            }))!
+            as Map<String, Object?>;
+    final q1 = r1['turn'] as String;
+    final q2 = r2['turn'] as String;
+    final q3 = r3['turn'] as String;
+    await settle();
+
+    List<String> queuedTexts(LinkSessionUpdate u) => [
+      for (final entry in u.queued ?? const <Map<String, Object?>>[])
+        (ChatCodec.decode(entry['item']) as UserMessageItem).text,
+    ];
+    expect(queuedTexts(updates.last), ['queued 1', 'queued 2', 'queued 3']);
+
+    // Reorder q3 ahead of q2.
+    await bridge.handle(LinkMethods.moveQueued, {
+      'session': id,
+      'id': q3,
+      'index': 1,
+    });
+    await settle();
+    expect(queuedTexts(updates.last), ['queued 1', 'queued 3', 'queued 2']);
+
+    // Cancel q2 (held in queue, so it cancels immediately).
+    final cancelled =
+        (await bridge.handle(LinkMethods.cancelQueued, {
+              'session': id,
+              'id': q2,
+            }))!
+            as Map<String, Object?>;
+    expect(cancelled['cancelled'], isTrue);
+    await settle();
+    expect(queuedTexts(updates.last), ['queued 1', 'queued 3']);
+
+    // Send q1 now (interrupts turn 1).
+    await bridge.handle(LinkMethods.sendQueuedNow, {'session': id, 'id': q1});
+    await settle();
+    expect(
+      cli.written.any(
+        (m) =>
+            m['type'] == 'control_request' &&
+            (m['request'] as Map?)?['subtype'] == 'interrupt',
+      ),
+      isTrue,
+    );
+  });
+
+  test(
+    'background tasks propagate stoppable: false and stopTask RPC refuses them',
+    () async {
+      await open();
+      await bridge.handle(LinkMethods.send, {'session': id, 'text': 'run bg'});
+      await settle();
+
+      cli.push({
+        'type': 'system',
+        'subtype': 'task_started',
+        'task_id': 'bg-unstoppable',
+        'task_type': 'local_bash',
+        'description': 'acp server',
+        'is_backgrounded': true,
+        'stoppable': false,
+      });
+      cli.push({
+        'type': 'system',
+        'subtype': 'task_started',
+        'task_id': 'bg-stoppable',
+        'task_type': 'local_bash',
+        'description': 'claude watcher',
+        'is_backgrounded': true,
+      });
+      await settle();
+
+      final tasks = updates.last.tasks;
+      final unstoppable = tasks.firstWhere((t) => t.id == 'bg-unstoppable');
+      final stoppable = tasks.firstWhere((t) => t.id == 'bg-stoppable');
+      expect(unstoppable.stoppable, isFalse);
+      expect(unstoppable.toJson()['stoppable'], isFalse);
+      expect(LinkTask.fromJson(unstoppable.toJson()).stoppable, isFalse);
+
+      expect(stoppable.stoppable, isTrue);
+      expect(stoppable.toJson().containsKey('stoppable'), isFalse);
+      expect(LinkTask.fromJson(stoppable.toJson()).stoppable, isTrue);
+
+      // stopTask RPC must be a no-op for non-stoppable tasks.
+      cli.written.clear();
+      await bridge.handle(LinkMethods.stopTask, {
+        'session': id,
+        'task': 'bg-unstoppable',
+      });
+      await settle();
+      expect(
+        cli.written.where(
+          (m) =>
+              m['type'] == 'control_request' &&
+              (m['request'] as Map?)?['subtype'] == 'stop_task',
+        ),
+        isEmpty,
+      );
+
+      // stopTask RPC still forwards stop_task for stoppable tasks.
+      await bridge.handle(LinkMethods.stopTask, {
+        'session': id,
+        'task': 'bg-stoppable',
+      });
+      await settle();
+      expect(
+        cli.written.any(
+          (m) =>
+              m['type'] == 'control_request' &&
+              (m['request'] as Map?)?['subtype'] == 'stop_task' &&
+              (m['request'] as Map?)?['task_id'] == 'bg-stoppable',
+        ),
+        isTrue,
+      );
+    },
+  );
 }
 
 /// A phone's end and a desktop's, connected.

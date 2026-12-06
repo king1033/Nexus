@@ -162,7 +162,11 @@ class AppSettings {
   );
 
   /// [section]'s page of the settings dialog.
-  Widget buildPage(BuildContext context, SettingsSection section) {
+  Widget buildPage(
+    BuildContext context,
+    SettingsSection section, {
+    String? modelTestLocation,
+  }) {
     switch (section) {
       case SettingsSection.general:
         return GeneralSettingsPage(
@@ -184,6 +188,7 @@ class AppSettings {
         return ModelsSettingsPage(
           providers: ModelProviders.current,
           workspace: workspace,
+          modelTestLocation: modelTestLocation,
         );
       case SettingsSection.builtinCore:
         return BuiltinCoreSettingsPage(settings: files?.settings);
@@ -192,10 +197,7 @@ class AppSettings {
       case SettingsSection.network:
         return NetworkSettingsPage(settings: files?.settings);
       case SettingsSection.ssh:
-        return SshSettingsPage(
-          workspace: workspace,
-          settings: files?.settings,
-        );
+        return SshSettingsPage(workspace: workspace, settings: files?.settings);
       case SettingsSection.mobile:
         return switch (link) {
           final link? => MobileSettingsPage(host: link),

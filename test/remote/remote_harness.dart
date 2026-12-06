@@ -70,7 +70,11 @@ Future<void> until(
 class MemoryLink {
   MemoryLink._(this.server, this.client, this._toServer, this._toClient);
 
-  static Future<MemoryLink> open(String dataDir, {Duration? replyDelay}) async {
+  static Future<MemoryLink> open(
+    String dataDir, {
+    Duration? replyDelay,
+    ServerAgyRuntime? agyRuntime,
+  }) async {
     final toServer = StreamController<String>();
     final toClient = StreamController<String>();
     // A reply that takes a while, as a slow host's does; each timer of the
@@ -87,6 +91,7 @@ class MemoryLink {
       RpcPeer(toServer.stream, reply),
       dataDir: dataDir,
       version: 'test',
+      agyRuntime: agyRuntime,
     );
     final client = RemoteClient(RpcPeer(toClient.stream, toServer.add));
     await client.initialize();
@@ -134,3 +139,7 @@ class MemoryConnector {
     );
   }
 }
+
+// Flutter's test binding normally replaces HTTP with a 400 response. Only the
+// fixture zones that contact an in-process or fixture loopback server opt in.
+class LoopbackHttpOverrides extends HttpOverrides {}

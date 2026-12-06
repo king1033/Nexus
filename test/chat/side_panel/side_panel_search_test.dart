@@ -21,6 +21,8 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../../encoding_shots.dart';
+
 /// Files in memory.
 class _Files implements IdeFileService {
   _Files(this.texts);
@@ -54,6 +56,7 @@ final _project = p.join(p.rootPrefix(p.current), 'code', 'site');
 final _files = _Files({
   p.join(_project, 'index.html'): '<html>\nhello world\n</html>',
   p.join(_project, 'app.js'): 'const greeting = "hello";\n',
+  p.join(_project, 'src', 'util.js'): 'export const hi = "hello";\n',
 });
 
 /// The engine the IDE searches with, over [_files]: what the panel is
@@ -213,9 +216,70 @@ void main() {
     final tab = panel.tabsOf(session).current;
     expect(
       tab?.request.path,
-      anyOf(p.join(_project, 'index.html'), p.join(_project, 'app.js')),
+      anyOf(
+        p.join(_project, 'index.html'),
+        p.join(_project, 'app.js'),
+        p.join(_project, 'src', 'util.js'),
+      ),
     );
     expect(tab?.request.range, isA<FileLineRange>());
+  });
+
+  testWidgets('side panel search toggles between list and tree view and '
+      'persists the choice', (tester) async {
+    await loadEncodingShotFonts(tester);
+    final (:panel, :session) = await _pump(tester);
+    await tester.tap(_headerIcon(Codicons.search));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.descendant(of: _list, matching: find.byType(EditableText)).first,
+      'hello',
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+
+    // Switch to tree view via the header action.
+    expect(_headerIcon(Codicons.listTree), findsOneWidget);
+    await tester.tap(_headerIcon(Codicons.listTree));
+    await tester.pumpAndSettle();
+
+    expect(_headerIcon(Codicons.listFlat), findsOneWidget);
+    expect(
+      find.descendant(of: _list, matching: find.text('src')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: _list, matching: find.text('util.js')),
+      findsOneWidget,
+    );
+    await encodingShot(tester, '3c-chat-search-tree');
+    // Persisted in side panel state.
+    expect(
+      (panel.toJson()['searches'] as Map)[_project],
+      containsPair('viewAsTree', true),
+    );
+
+    // Collapsing `src` hides `util.js` while top-level `index.html` stays.
+    await tester.tap(find.descendant(of: _list, matching: find.text('src')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: _list, matching: find.text('util.js')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: _list, matching: find.text('index.html')),
+      findsOneWidget,
+    );
+
+    // Switch back to list view: `util.js` reappears with its `src` folder label.
+    await tester.tap(_headerIcon(Codicons.listFlat));
+    await tester.pumpAndSettle();
+    expect(_headerIcon(Codicons.listTree), findsOneWidget);
+    expect(
+      find.descendant(of: _list, matching: find.textContaining('util.js')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the search offers no replacing: the side panel only looks', (

@@ -14,6 +14,7 @@
 //
 // Deviations: no custom icons.
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -58,6 +59,7 @@ Future<int?> showIdeDialog(
   BuildContext context, {
   required String message,
   String? detail,
+  bool scrollDetail = false,
   required List<String> buttons,
   String? cancel = ideDialogCancel,
   IdeDialogType type = IdeDialogType.warning,
@@ -65,6 +67,7 @@ Future<int?> showIdeDialog(
   context,
   message: message,
   detail: detail,
+  scrollDetail: scrollDetail,
   buttons: buttons,
   cancel: cancel,
   type: type,
@@ -72,17 +75,20 @@ Future<int?> showIdeDialog(
 
 /// [showIdeDialog] with [inputs] under the message and a [checkbox] (its
 /// label) under them, [checked] at first: the button chosen and what was
-/// given, or null when dismissed.
+/// given, or null when dismissed. When [dismiss] completes while the dialog
+/// is still open, the dialog closes itself with null.
 Future<IdeDialogResult?> showIdeInputDialog(
   BuildContext context, {
   required String message,
   String? detail,
+  bool scrollDetail = false,
   required List<String> buttons,
   List<IdeDialogInput> inputs = const [],
   String? checkbox,
   bool checked = false,
   String? cancel = ideDialogCancel,
   IdeDialogType type = IdeDialogType.warning,
+  Future<void>? dismiss,
 }) => showGeneralDialog<IdeDialogResult>(
   context: context,
   barrierDismissible: true,
@@ -100,6 +106,7 @@ Future<IdeDialogResult?> showIdeInputDialog(
   pageBuilder: (context, _, _) => _IdeDialog(
     message: message,
     detail: detail,
+    scrollDetail: scrollDetail,
     buttons: [
       ...buttons,
       ?(cancel == ideDialogCancel ? context.l10n.commonCancel : cancel),
@@ -109,6 +116,7 @@ Future<IdeDialogResult?> showIdeInputDialog(
     inputs: inputs,
     checkbox: checkbox,
     checked: checked,
+    dismiss: dismiss,
   ),
 );
 
@@ -116,16 +124,19 @@ class _IdeDialog extends StatefulWidget {
   const _IdeDialog({
     required this.message,
     required this.detail,
+    required this.scrollDetail,
     required this.buttons,
     required this.cancels,
     required this.type,
     this.inputs = const [],
     this.checkbox,
     this.checked = false,
+    this.dismiss,
   });
 
   final String message;
   final String? detail;
+  final bool scrollDetail;
   final List<String> buttons;
 
   /// Whether the last button is the Cancel one.
@@ -134,6 +145,7 @@ class _IdeDialog extends StatefulWidget {
   final List<IdeDialogInput> inputs;
   final String? checkbox;
   final bool checked;
+  final Future<void>? dismiss;
 
   @override
   State<_IdeDialog> createState() => _IdeDialogState();
@@ -146,6 +158,19 @@ class _IdeDialogState extends State<_IdeDialog> {
   late bool _checked = widget.checked;
 
   @override
+  void initState() {
+    super.initState();
+    final dismiss = widget.dismiss;
+    if (dismiss != null) {
+      unawaited(
+        dismiss.whenComplete(() {
+          if (mounted && !_closed) _dismissOwnRoute();
+        }),
+      );
+    }
+  }
+
+  @override
   void dispose() {
     for (final input in _inputs) {
       input.dispose();
@@ -154,6 +179,19 @@ class _IdeDialogState extends State<_IdeDialog> {
   }
 
   var _closed = false;
+
+  void _dismissOwnRoute() {
+    if (_closed) return;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    _closed = true;
+    final navigator = Navigator.of(context);
+    if (route.isCurrent) {
+      navigator.pop<IdeDialogResult?>(null);
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
 
   /// Closes with [button] chosen; the Cancel one dismisses. Once: Enter
   /// in an input is both a shortcut here and the input's submission.
@@ -200,6 +238,12 @@ class _IdeDialogState extends State<_IdeDialog> {
       ),
     };
     final foreground = colors['editorWidget.foreground'];
+    final detailText = detail == null
+        ? null
+        : SelectableText(
+            detail,
+            style: TextStyle(fontSize: 13, height: 20 / 13, color: foreground),
+          );
     final border = colors.get('widget.border');
     final shadow = colors.get('widget.shadow');
     final width = math.max(
@@ -209,7 +253,8 @@ class _IdeDialogState extends State<_IdeDialog> {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () => _close(null),
-        const SingleActivator(LogicalKeyboardKey.enter): () => _close(0),
+        if (buttons.isNotEmpty)
+          const SingleActivator(LogicalKeyboardKey.enter): () => _close(0),
       },
       child: Focus(
         autofocus: true,
@@ -269,16 +314,21 @@ class _IdeDialogState extends State<_IdeDialog> {
                                   ),
                                 ),
                               ),
-                              if (detail case final detail?) ...[
+                              if (detailText != null) ...[
                                 const SizedBox(height: 4),
-                                SelectableText(
-                                  detail,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    height: 20 / 13,
-                                    color: foreground,
-                                  ),
-                                ),
+                                if (widget.scrollDetail)
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxHeight:
+                                          MediaQuery.sizeOf(context).height *
+                                          .4,
+                                    ),
+                                    child: SingleChildScrollView(
+                                      child: detailText,
+                                    ),
+                                  )
+                                else
+                                  detailText,
                               ],
                               // `.dialog-message-input`
                               for (final (i, input) in widget.inputs.indexed)

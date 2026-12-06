@@ -1010,6 +1010,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cmdChangeEol => '更改行尾序列';
 
   @override
+  String get cmdChangeEncoding => '更改文件编码';
+
+  @override
   String get cmdFind => '查找';
 
   @override
@@ -1914,6 +1917,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidebarExpandAll => '全部展开';
 
   @override
+  String get sidebarAttentionTitle => '最近关注';
+
+  @override
+  String get sidebarAttentionNeedsYou => '需要关注';
+
+  @override
+  String get sidebarAttentionRecentCompleted => '最近完成';
+
+  @override
+  String get sidebarAttentionMarkAllRead => '全部标为已读';
+
+  @override
+  String get sidebarAttentionEmpty => '暂无需要关注的对话';
+
+  @override
+  String get sidebarAttentionApproval => '待审批';
+
+  @override
+  String get sidebarAttentionQuestion => '待回答';
+
+  @override
+  String get sidebarAttentionPlan => '计划待确认';
+
+  @override
+  String get sidebarAttentionNewReply => '新回复';
+
+  @override
   String get sidebarNoMatchingAgents => '没有匹配的智能体';
 
   @override
@@ -2025,11 +2055,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get forkUnavailable => '此对话暂不能 Fork：要先发过消息，且所用的智能体支持 Fork。';
 
   @override
-  String get sidebarFoldAsides => '收起 /btw 子对话';
+  String get sidebarFoldAsides => '收起子对话';
 
   @override
   String sidebarUnfoldAsides(int count) {
-    return '展开 $count 个 /btw 子对话';
+    return '展开 $count 个子对话';
   }
 
   @override
@@ -2765,6 +2795,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityCompacting => '正在压缩对话';
 
   @override
+  String noticeKernelSwitched(String from, String to) {
+    return '内核已切换：$from → $to';
+  }
+
+  @override
   String get noticeCompacted => '对话已压缩';
 
   @override
@@ -2930,6 +2965,36 @@ class AppLocalizationsZh extends AppLocalizations {
     );
     return '$_temp0';
   }
+
+  @override
+  String get swarmOverview => 'Swarm 总览';
+
+  @override
+  String get swarmMembers => '成员';
+
+  @override
+  String get swarmBoard => '留言板';
+
+  @override
+  String get swarmNoMembers => '暂无成员';
+
+  @override
+  String get swarmNoPosts => '暂无留言';
+
+  @override
+  String get swarmWorking => '工作中';
+
+  @override
+  String get swarmWaiting => '等待中';
+
+  @override
+  String get swarmStopped => '已停止';
+
+  @override
+  String get swarmTerminated => '已终止';
+
+  @override
+  String get swarmHistoryDetail => '加载更早的消息后可查看此工作者的详情';
 
   @override
   String stripAgentsRunning(int count) {
@@ -3826,6 +3891,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String openInDefaultAppFailed(String name) {
     return '无法使用默认应用打开“$name”。';
+  }
+
+  @override
+  String revealInFileManagerFailed(String name, String manager) {
+    return '无法在$manager中显示“$name”。';
   }
 
   @override
@@ -5103,6 +5173,45 @@ class AppLocalizationsZh extends AppLocalizations {
   String get wbEncoding => '编码';
 
   @override
+  String get wbSelectEncoding => '选择编码';
+
+  @override
+  String get encodingSelectAction => '选择操作';
+
+  @override
+  String get encodingReopenWith => '通过编码重新打开';
+
+  @override
+  String get encodingReopenWithDescription => '使用指定编码重新打开当前文件';
+
+  @override
+  String get encodingSaveWith => '通过编码保存';
+
+  @override
+  String get encodingSaveWithDescription => '使用指定编码保存当前文件';
+
+  @override
+  String get encodingSelectToReopen => '选择用于重新打开文件的编码';
+
+  @override
+  String get encodingSelectToSave => '选择用于保存文件的编码';
+
+  @override
+  String get encodingAutoDetect => '自动检测';
+
+  @override
+  String get encodingGuessed => '从内容推测';
+
+  @override
+  String get encodingDirtyReopenTitle => '通过编码重新打开';
+
+  @override
+  String get encodingDirtyReopenMessage => '此文件有未保存的更改。使用其他编码重新打开将放弃这些更改。';
+
+  @override
+  String get encodingDiscardAndReopen => '放弃并重新打开';
+
+  @override
   String get wbEolMixed => '混合';
 
   @override
@@ -5786,6 +5895,25 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get generalSettingsIde => 'Fast IDE';
+
+  @override
+  String get generalSettingsFileEncoding => '默认文件编码';
+
+  @override
+  String get generalSettingsFileEncodingDescription =>
+      '读写文件时使用的默认字符集编码（files.encoding）。';
+
+  @override
+  String generalSettingsFileEncodingLabel(String encoding) {
+    return '默认文件编码：$encoding';
+  }
+
+  @override
+  String get generalSettingsAutoGuessEncoding => '自动推测文件编码';
+
+  @override
+  String get generalSettingsAutoGuessEncodingDescription =>
+      '打开非 UTF-8 文件时自动推测其字符集编码（如 GBK、Shift JIS、Big5 等）。';
 
   @override
   String get explorerExcludeSetting => '隐藏的文件和文件夹';
@@ -6655,6 +6783,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modelsProtocolAnthropic => 'Anthropic 兼容';
 
   @override
+  String get modelsProtocolGemini => 'Gemini 兼容';
+
+  @override
   String get modelsConnection => '连接';
 
   @override
@@ -6675,7 +6806,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get modelsProtocolDescription =>
-      'OpenAI 接口经本地代理转换 Claude Code 的请求和响应。';
+      'OpenAI 与 Gemini 接口经本地代理转换 Claude Code 的请求和响应。';
 
   @override
   String get modelsBaseUrl => 'Base URL';
@@ -6686,6 +6817,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get modelsBaseUrlOpenAIHint => '按上游文档填写；路径里没有版本号（…/v1）时自动加 /v1。';
+
+  @override
+  String get modelsBaseUrlGeminiHint =>
+      '按上游文档填写（通常以 /v1beta 结尾）；只填域名时自动补 /v1beta。';
 
   @override
   String get modelsCustomUrls => '自定义地址';
@@ -7146,7 +7281,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get modelsEndpointDescription =>
-      '这个模型的请求发往哪种接口，Base URL 和 Key 与上游相同。中转站同时提供多种接口时，可以让 Claude 模型走 Anthropic 接口、GPT 模型走 Responses。';
+      '这个模型的请求发往哪种接口，Base URL 和 Key 与上游相同。中转站同时提供多种接口时，可以让 Claude 模型走 Anthropic 接口、GPT 模型走 Responses、Gemini 模型走 Gemini 兼容。';
 
   @override
   String get modelsModelEndpointUrlDescription =>
@@ -7208,6 +7343,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get updateCurrentVersion => '当前版本';
+
+  @override
+  String get updateManualInstallTitle => '手动升级 Nexus';
+
+  @override
+  String get updateManualInstallDescription =>
+      '请用有仓库访问权限的 GitHub 账号登录，下载新版 Windows x64 安装包，对照发行说明核对 SHA-256 和签名状态。两项一致后，退出 Nexus，再运行安装包覆盖安装。';
+
+  @override
+  String get updateOpenNexusReleases => '查看 Nexus 发行版';
 
   @override
   String updateLastChecked(String time) {
@@ -7413,6 +7558,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionAppearance => '外观';
 
   @override
+  String get settingsGeneralKeywords =>
+      'git 提交信息 提示词 规则 署名 窗口 ide claude commit message prompt';
+
+  @override
   String get settingsAppearanceKeywords => '主题 颜色 配色 深色 浅色 theme color';
 
   @override
@@ -7610,6 +7759,18 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get appearanceSettingsSidebarTimesDescription =>
       '在侧边栏每个智能体的右侧显示它最后一次活动的时间。关闭后只在鼠标悬停时显示。';
+
+  @override
+  String get appearanceSettingsMessageTimes => '显示消息时间';
+
+  @override
+  String get appearanceSettingsMessageTimesDescription =>
+      '在对话中的用户消息和助手回复旁显示发送时间，并在跨天对话中插入日期分隔线。悬停或点击时间可查看完整日期时间。';
+
+  @override
+  String chatDateYearMonthDay(int year, String month, int day) {
+    return '$year年$month月$day日';
+  }
 
   @override
   String get appearanceSettingsMinimapGlass => '液态玻璃不透明度';
@@ -8042,14 +8203,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cmdShowSetupGuide => '显示设置向导';
 
   @override
-  String get cmdStarOnGitHub => '在 GitHub 上为上游 BaoCode 点 Star';
+  String get cmdStarOnGitHub => '在 GitHub 上为 Nexus 点 Star';
 
   @override
   String get starPromptMessage => 'Nexus 用得还顺手吗？';
 
   @override
-  String get starPromptDetail =>
-      'Nexus 基于开源项目 BaoCode。如果它对你有帮助，欢迎在 GitHub 上为上游 BaoCode 点 Star。';
+  String get starPromptDetail => '如果 Nexus 对你有帮助，欢迎在 GitHub 上点 Star。';
 
   @override
   String get starPromptStar => '去 GitHub 点 Star';
@@ -8689,7 +8849,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobileSettingsDescription =>
-      '在手机上的 BaoCode 里查看并操作这台电脑的智能体：同一网络里直接连；跨网时自动打洞直连；都不行时经 BaoCode 中继。两端之间的内容端到端加密，中继也看不到。';
+      '配对手机后，可从手机查看并操作这台电脑上的 Nexus 智能体：同一网络直接连接，跨网自动打洞直连，都不行时经中继。两端内容端到端加密，中继也看不到。';
 
   @override
   String get mobileAllow => '允许手机连接';
@@ -8726,7 +8886,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '在手机 BaoCode 上扫码（我的 → 已配对的电脑 → 配对新电脑），或在那里的「附近的电脑」中选择这台电脑。';
 
   @override
-  String get mobilePairShow => '显示二维码';
+  String get mobilePairShow => '显示配对二维码';
 
   @override
   String get mobilePairCancel => '取消';
@@ -8741,24 +8901,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mobilePairQrHint => '点按复制链接，在手机上粘贴';
 
   @override
-  String get mobileGetApp => '下载手机版';
+  String get mobileGetApp => 'Nexus 手机版';
 
   @override
-  String get mobileGetAppDescription => '用手机相机扫码下载，和官网下载页上的一样。';
+  String get mobileGetAppDescription => 'Nexus 暂不支持独立的手机应用，敬请期待。';
 
   @override
-  String get mobileGetAndroidDetail => '安装包，之后在应用内自动更新';
-
-  @override
-  String get mobileGetIos => 'iPhone 和 iPad';
-
-  @override
-  String get mobileGetIosDetail => 'TestFlight 测试版';
-
-  @override
-  String mobileGetOpen(String url) {
-    return '点击在浏览器中打开 $url';
-  }
+  String get baocodeWebsiteLink => '前往 BaoCode 官网（第三方）';
 
   @override
   String get mobilePairCopied => '已复制';
@@ -8809,6 +8958,115 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobileThisComputerKeyDescription => '手机上也会显示它：两边一致，就说明中间没有人截取。';
+
+  @override
+  String get mobilePortmap => '自动端口映射';
+
+  @override
+  String get mobilePortmapDescription =>
+      '允许 Nexus 通过 UPnP、NAT-PMP 或 PCP 向路由器申请 UDP 端口映射。';
+
+  @override
+  String get mobilePortmapConfirm => '更改自动端口映射？';
+
+  @override
+  String get mobilePortmapConfirmDetail =>
+      '手机连接会短暂断开，正在进行的配对需要重来。已配对的手机无需重新配对。';
+
+  @override
+  String get mobilePortmapApply => '应用并重连';
+
+  @override
+  String get screenViewingRequestTitle => '屏幕观看请求';
+
+  @override
+  String get screenViewingStartingTitle => '已允许观看，正在启动';
+
+  @override
+  String get screenViewingActiveTitle => '正在共享屏幕';
+
+  @override
+  String screenViewingDevice(String name) {
+    return '申请设备：$name';
+  }
+
+  @override
+  String screenViewingDisplay(String name) {
+    return '目标显示器：$name';
+  }
+
+  @override
+  String get screenViewingReadOnly => '仅可观看，不能控制这台电脑。';
+
+  @override
+  String get screenViewingDeny => '拒绝';
+
+  @override
+  String get screenViewingAllowOnce => '允许本次观看';
+
+  @override
+  String get screenViewingStop => '停止观看';
+
+  @override
+  String get mobileScreenViewing => '允许请求观看屏幕';
+
+  @override
+  String get mobileScreenViewingDescription =>
+      '已配对手机可请求观看一个显示器，每次都须在本机批准。重启 Nexus 后自动关闭。';
+
+  @override
+  String get mobileScreenControl => '允许请求远程控制';
+
+  @override
+  String get mobileScreenControlDescription =>
+      '已配对手机可请求使用键鼠。每次都须在本机单独批准，重启 Nexus 后自动关闭。';
+
+  @override
+  String get mobileVirtualDisplay => '虚拟显示器';
+
+  @override
+  String get mobileVirtualDisplayDescription =>
+      '使用当前 Windows 账号打开管理员控制台，运行 Nexus 虚拟显示工具的 arm 命令，再在 60 秒内从这里请求启用。';
+
+  @override
+  String get mobileVirtualDisplayActivate => '请求启用';
+
+  @override
+  String get mobileVirtualDisplayRequested => '已发送启用请求，请在管理员工具弹出的窗口中确认。';
+
+  @override
+  String get mobileVirtualDisplayUnavailable =>
+      '未能发送请求，请确认工具正在当前 Windows 会话中等待。';
+
+  @override
+  String get screenControlRequestTitle => '远程控制请求';
+
+  @override
+  String get screenControlStartingTitle => '已允许远程控制，正在启动';
+
+  @override
+  String get screenControlActiveTitle => '正在共享屏幕和键鼠控制';
+
+  @override
+  String get screenControlDescription => '此设备可以操作这台电脑的键盘和鼠标。本机操作优先。';
+
+  @override
+  String get screenControlAllowOnce => '允许本次远程控制';
+
+  @override
+  String get screenControlStop => '停止远程控制';
+
+  @override
+  String get screenClipboardReadPrompt => '允许这台设备读取当前剪贴板文本？';
+
+  @override
+  String get screenClipboardWritePrompt => '允许这台设备替换当前剪贴板文本？';
+
+  @override
+  String get screenClipboardAllowOnce => '允许本次操作';
+
+  @override
+  String get screenClipboardLocalInput => '请移动本机鼠标或按下本机按键，以启用确认按钮。';
 
   @override
   String get mobileDiscoverable => '局域网发现';
@@ -8881,7 +9139,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mobileRelayModeAuto => '自动';
 
   @override
-  String get mobileRelayModeAutoDescription => '使用 BaoCode 的中继，自动选最近的一台。';
+  String get mobileRelayModeAutoDescription => '使用内置的 BaoCode 中继，没有第二个内置中继备用。';
 
   @override
   String get mobileRelayModePinned => '按顺序';
@@ -9186,6 +9444,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get stashPolishing => '润色中…';
 
   @override
+  String get stashCancelPolish => '停止润色';
+
+  @override
   String get stashPolishHint => '让 AI 把选中的文字理顺，保持你的原意，不加结构';
 
   @override
@@ -9195,6 +9456,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get composerPolishing => '增强中…';
 
   @override
+  String get composerCancelPolish => '停止增强';
+
+  @override
   String get composerPolishHint =>
       '提示词增强：用辅助模型把消息改写成更清楚、更具体的提示词，没说清的地方由它补全；图片、文件、代码和链接原样不动，可撤销';
 
@@ -9202,6 +9466,43 @@ class AppLocalizationsZh extends AppLocalizations {
   String composerPolishFailed(String error) {
     return '提示词增强失败：$error';
   }
+
+  @override
+  String get generalSettingsComposerSendShortcut => '发送快捷键';
+
+  @override
+  String get generalSettingsComposerSendShortcutDescription =>
+      '选择聊天输入框的发送快捷键。选择 Ctrl+Enter 时，Enter 用于换行。';
+
+  @override
+  String get generalSettingsComposerSendEnter => 'Enter';
+
+  @override
+  String get gitCommitMessagePromptSetting => 'Git 提交信息生成规则';
+
+  @override
+  String get gitCommitMessagePromptSettingDescription =>
+      '自动生成提交信息时遵循的自定义规则。留空则使用内置规则。（git.commitMessagePrompt）';
+
+  @override
+  String get gitCommitMessagePromptPlaceholder =>
+      '例如：使用中文、Conventional Commits 格式，以图标开头（✨ feat:、🐛 fix:），不超过 100 字。';
+
+  @override
+  String get gitCommitMessagePromptReset => '重置';
+
+  @override
+  String get generalSettingsComposerSendCmdEnter => 'Cmd+Enter';
+
+  @override
+  String get generalSettingsAutoKeepChanges => '自动保留文件改动';
+
+  @override
+  String get generalSettingsAutoKeepChangesDescription =>
+      '自动保留所有会话中待审和之后的智能体文件改动。编辑历史消息时仍可撤回文件改动。';
+
+  @override
+  String get generalSettingsComposerSendCtrlEnter => 'Ctrl+Enter';
 
   @override
   String get generalSettingsComposerPolish => '提示词增强按钮';
@@ -10344,6 +10645,125 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshSettingsConnect => '连接';
 
   @override
+  String get sshSettingsRefreshClaude => '刷新 CLI';
+
+  @override
+  String sshSettingsClaudeFound(String path) {
+    return '已找到 Claude Code：$path';
+  }
+
+  @override
+  String get sshSettingsClaudeNotFound => '此主机尚未安装 Claude Code。';
+
+  @override
+  String get sshSettingsClaudeRefreshUnsupported => '更新远端服务端后即可刷新 CLI。';
+
+  @override
+  String get sshSettingsClaudeRefreshFailed => '无法刷新此主机的 CLI。';
+
+  @override
+  String get sshSettingsAgyCheck => '检查 ACP';
+
+  @override
+  String get sshSettingsAgyTitle => 'Antigravity 模型检查';
+
+  @override
+  String sshSettingsAgyModelsFound(int count) {
+    return '此主机有 $count 个可用模型：';
+  }
+
+  @override
+  String sshSettingsAgyMoreModels(int count) {
+    return '… 另有 $count 个模型';
+  }
+
+  @override
+  String get sshSettingsAgyNotFound => '未在此主机找到 Antigravity CLI。';
+
+  @override
+  String get sshSettingsAgySignInRequired => '请在此主机登录 Antigravity 后再检查。';
+
+  @override
+  String get sshSettingsAgyCheckUnsupported =>
+      '更新 Nexus SSH 服务端后可检查 Antigravity 模型。';
+
+  @override
+  String get sshSettingsAgyCheckFailed => '无法读取此主机的 Antigravity 模型。';
+
+  @override
+  String get sshSettingsAgyCancelSignIn => '取消 ACP 登录';
+
+  @override
+  String get sshSettingsAgySignIn => '登录 ACP';
+
+  @override
+  String get sshSettingsAgySignInFailed => '未能完成此主机上的 Antigravity 登录。';
+
+  @override
+  String get sshSettingsAgySignInUnsupported =>
+      '请更新 Nexus SSH 服务端后再登录 Antigravity。';
+
+  @override
+  String get sshSettingsAgyAuthorizeDetail =>
+      '在浏览器中打开 Google 授权页面，为此 SSH 主机上的 Antigravity 登录。';
+
+  @override
+  String get sshSettingsAgyOpenBrowser => '打开浏览器';
+
+  @override
+  String get sshSettingsAgyCodeDetail => '粘贴浏览器显示的授权码。';
+
+  @override
+  String get sshSettingsAgyCode => '授权码';
+
+  @override
+  String get sshSettingsAgySubmitCode => '提交授权码';
+
+  @override
+  String get sshSettingsAgyWaitingBrowser => '在浏览器中完成授权，然后返回 Nexus。';
+
+  @override
+  String get sshSettingsAgyCallbackUnavailable => '无法打开本机回调端口。请在端口可用后重试。';
+
+  @override
+  String get sshSettingsAgyBrowserFailed => '无法打开系统浏览器。';
+
+  @override
+  String get sshSettingsAgyQuota => 'ACP 配额';
+
+  @override
+  String get sshSettingsAgyQuotaLoading => '正在读取配额…';
+
+  @override
+  String get sshSettingsAgyQuotaTitle => 'Antigravity 配额';
+
+  @override
+  String get sshSettingsAgyQuotaUnsupported =>
+      '更新 Nexus SSH 服务端后可查看 Antigravity 配额。';
+
+  @override
+  String get sshSettingsAgyQuotaFailed => '无法读取此主机的 Antigravity 配额。';
+
+  @override
+  String get sshSettingsAgyQuotaEmpty => '此主机未返回 Antigravity 配额。';
+
+  @override
+  String get sshSettingsAgyQuotaDaily => '每日';
+
+  @override
+  String get sshSettingsAgyQuotaWeekly => '每周';
+
+  @override
+  String sshSettingsAgyQuotaRemaining(String window, String percent) {
+    return '$window · 剩余 $percent';
+  }
+
+  @override
+  String sshSettingsAgyQuotaReset(String date, String time) {
+    return '$date $time 重置（本机时间）';
+  }
+
+  @override
   String get sshSettingsDisconnect => '断开';
 
   @override
@@ -10371,7 +10791,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshSettingsConfigHosts => '~/.ssh/config 里的主机';
 
   @override
-  String get sshSettingsConfigHostsDescription => '在这个文件里修改；内核按“自动”。';
+  String get sshSettingsConfigHostsDescription => '连接配置在文件中修改，内核可在此单独指定。';
 
   @override
   String get sshSettingsOpenConfig => '打开文件';
@@ -10461,6 +10881,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshServerNoJump => '不使用，直接连接';
 
   @override
+  String get sshServerJumpPin => '跳板机 Ed25519 指纹（可选）';
+
+  @override
+  String get sshServerJumpPinHint =>
+      '输入通过可信渠道核实的指纹，即可在本次会话中复用跳板机登录。留空则按原方式使用 OpenSSH 连接。';
+
+  @override
+  String get sshServerJumpPinInvalid => '请输入有效的 OpenSSH Ed25519 SHA256 指纹。';
+
+  @override
+  String get sshServerJumpPinRejected => '无法校验跳板机的 Ed25519 指纹。请通过可信渠道核对后再重连。';
+
+  @override
+  String get sshServerJumpPinUnsupported =>
+      '仅支持已保存、无需再经过其他跳板、已填写用户名且选择「密码」（键盘交互认证）的跳板机。清空指纹可恢复原 OpenSSH 连接方式。';
+
+  @override
   String get sshServerSaveConnect => '保存并连接';
 
   @override
@@ -10504,6 +10941,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get remoteFailCancelled => '已取消登录。';
+
+  @override
+  String get remoteFailSignInRequired => '需要重新验证（如动态验证码或密码）才能继续连接，请点击重试。';
 
   @override
   String get remoteFailHostKey =>
@@ -10710,6 +11150,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aboutTagline => '开源 Agent 控制面，不仅仅是界面';
 
   @override
+  String get aboutUpstreamCredit => 'Nexus 基于开源项目 BaoCode。';
+
+  @override
   String aboutVersion(String version, int build) {
     return '版本 $version（$build）';
   }
@@ -10720,19 +11163,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get aboutWebsite => 'BaoCode 官网';
-
-  @override
-  String get aboutChangelog => 'BaoCode 更新日志';
-
-  @override
-  String get aboutChangelogDetail => '每个版本改了什么';
-
-  @override
-  String get aboutFeedback => 'BaoCode 问题反馈';
-
-  @override
-  String get aboutFeedbackDetail => '在 GitHub 上提 issue，或者看看别人提过的';
+  String get aboutFeedback => 'Nexus 问题反馈';
 
   @override
   String get aboutOpen => '打开';
@@ -12446,7 +12877,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidePanelUsage => '用量';
 
   @override
-  String get ustatKeywords => '用量 统计 调用 令牌 token 缓存 看板 上游 模型';
+  String get ustatKeywords => '用量 统计 调用 token 缓存 看板 上游 模型';
 
   @override
   String get ustatAll => '全部';
@@ -12560,7 +12991,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ustatTokenReasoning => '推理';
 
   @override
-  String get ustatTotalTokens => '总令牌';
+  String get ustatTotalTokens => '总 token';
 
   @override
   String ustatTokensDetail(String input, String output) {
@@ -12590,6 +13021,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String ustatCacheDetail(String read, String written) {
     return '读 $read · 写 $written';
   }
+
+  @override
+  String get ustatCacheUnreported => '未报告';
 
   @override
   String get ustatFirstToken => '首字耗时';
@@ -12624,7 +13058,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ustatOverTime => '趋势';
 
   @override
-  String get ustatMetricTokens => '令牌';
+  String get ustatMetricTokens => 'token';
 
   @override
   String get ustatMetricCalls => '调用';
@@ -12662,7 +13096,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get ustatTools => '工具占用';
 
   @override
-  String get ustatToolsDetail => '工具结果带入上下文的令牌（估算）、调用次数与运行时长';
+  String get ustatToolsDetail => '工具结果带入上下文的 token（估算）、调用次数与运行时长';
 
   @override
   String get ustatToolSortTokens => '上下文';
@@ -12844,7 +13278,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ustatRecordOffDescription =>
-      '开启后会记录每一次模型调用：令牌、缓存、耗时，按对话、子代理、工具细分。';
+      '开启后会记录每一次模型调用：token、缓存、耗时，按对话、子代理、工具细分。';
 
   @override
   String get ustatDetailed => '详细记录';
@@ -13852,4 +14286,55 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get tailReadOnlyHint => '实时追踪(tail -f)中为只读，关闭追踪后可编辑';
+
+  @override
+  String get remoteHostDialogTitle => '打开远程项目';
+
+  @override
+  String get remoteHostDialogSubtitle => '选择已有服务器，或新增 SSH 连接';
+
+  @override
+  String get remoteFileHostDialogTitle => '打开远程文件';
+
+  @override
+  String get remoteFileHostDialogSubtitle => '选择主机以浏览其文件';
+
+  @override
+  String get remoteHostSearchPlaceholder => '筛选主机，或直接输入 user@host[:port]';
+
+  @override
+  String get remoteNoMatchingHosts => '没有匹配的主机';
+
+  @override
+  String get remoteDirectConnectSubtitle => '直接通过 SSH 连接';
+
+  @override
+  String get remoteClearSearch => '清空';
+
+  @override
+  String get explorerCompactFoldersSetting => '折叠单子文件夹';
+
+  @override
+  String get explorerCompactFoldersSettingDescription =>
+      '以紧凑形式显示文件夹，将仅包含单个子文件夹的层级合并为一行（例如 java/com/example）。（explorer.compactFolders）';
+
+  @override
+  String gitLogBranchCount(int count) {
+    return '$count 个分支';
+  }
+
+  @override
+  String get gitBranchAddToLog => '加入日志筛选';
+
+  @override
+  String get gitBranchRemoveFromLog => '从日志筛选中移除';
+
+  @override
+  String get terminalCopyOnSelectionSetting => '终端选中时自动复制';
+
+  @override
+  String get terminalCopyOnSelectionSettingDescription => '在终端中选中文本时自动复制到剪贴板。';
+
+  @override
+  String get termCopyOnSelection => '选中时自动复制';
 }

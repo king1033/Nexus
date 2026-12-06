@@ -30,6 +30,8 @@ abstract final class RemoteProtocol {
   static const fsList = 'fs/list';
   static const fsRead = 'fs/read';
   static const fsWrite = 'fs/write';
+  static const fsReadEncoded = 'fs/readEncoded';
+  static const fsWriteEncoded = 'fs/writeEncoded';
   static const fsCreate = 'fs/create';
   static const fsRename = 'fs/rename';
   static const fsCopy = 'fs/copy';
@@ -77,13 +79,30 @@ abstract final class RemoteProtocol {
   static const processExit = 'process/exit';
 
   // Claude Code.
+  static const agyLocate = 'agy/locate';
+  static const agyModels = 'agy/models';
+  static const agyQuota = 'agy/quota';
+
+  // Optional for protocol 12. A client reports method-not-found as an upgrade
+  // requirement for this action while the rest of the connection keeps working.
+  static const agyTestModel = 'agy/testModel';
+  static const agySignIn = 'agy/signIn';
+  static const agyAuthorization = 'agy/authorization';
+  static const agySignInRespond = 'agy/signInRespond';
+  static const agyStart = 'agy/start';
+  static const agyWrite = 'agy/write';
+  static const agyStop = 'agy/stop';
+
   static const claudeStart = 'claude/start';
   static const claudeLocate = 'claude/locate';
+  static const claudeRefresh = 'claude/refresh';
   static const claudeProjects = 'claude/projects';
   static const claudeRead = 'claude/read';
+  static const claudeSearchEarlier = 'claude/searchEarlier';
   static const claudeGoal = 'claude/goal';
   static const claudeDelete = 'claude/delete';
   static const claudeFork = 'claude/fork';
+  static const claudeForkAfter = 'claude/forkAfter';
   static const claudeUsageOffBy = 'claude/usageOffBy';
   static const claudeInstall = 'claude/install';
   static const claudeUpload = 'claude/upload';

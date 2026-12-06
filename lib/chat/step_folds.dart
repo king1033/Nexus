@@ -53,9 +53,12 @@ class StepFolds {
     this._work,
     this._liveEnd,
     this._turnEnds,
+    this._continuedReplies,
     this._items,
     this._thoughtRuns,
     this._thoughtOf,
+    this._latestTodos,
+    this._supersededTodos,
   );
 
   /// Nothing folded.
@@ -64,9 +67,12 @@ class StepFolds {
     const [],
     null,
     const {},
+    const {},
     const [],
     const {},
     const [],
+    const {},
+    const {},
   );
 
   /// Folds the [count] items given by [itemAt]. While [live], the last turn
@@ -80,8 +86,44 @@ class StepFolds {
     final steps = List<StepFold?>.filled(count, null);
     final work = List<StepFold?>.filled(count, null);
     final turnEnds = <int, int>{};
+    final continuedReplies = <int>{};
     final thoughtRuns = <int, int>{};
     final thoughtOf = List<int?>.filled(count, null);
+    final latestTodos = <int>{};
+    final supersededTodos = <int>{};
+
+    final prompts = [
+      for (var i = 0; i < count; i++)
+        if (items[i]
+            case UserMessageItem(queued: false, :final fromAgent, :final worked)
+            when fromAgent == null || worked != null)
+          i,
+    ];
+
+    // Within each turn (and before the first prompt, if any), only the latest
+    // todo-list call renders as the floating task card; earlier todo snapshots
+    // in the same turn are superseded and hidden so repeated TodoWrite calls
+    // never clutter the conversation.
+    void partitionTodos(int start, int end) {
+      int? latest;
+      for (var i = start; i < end; i++) {
+        if (!hasTodoList(items[i])) continue;
+        if (latest != null) supersededTodos.add(latest);
+        latest = i;
+      }
+      if (latest != null) latestTodos.add(latest);
+    }
+
+    if (prompts.isEmpty) {
+      partitionTodos(0, count);
+    } else {
+      if (prompts.first > 0) partitionTodos(0, prompts.first);
+      for (var t = 0; t < prompts.length; t++) {
+        final start = prompts[t] + 1;
+        final end = t + 1 < prompts.length ? prompts[t + 1] : count;
+        partitionTodos(start, end);
+      }
+    }
 
     for (var start = 0; start < count;) {
       if (items[start] is! ThinkingItem) {
@@ -117,19 +159,58 @@ class StepFolds {
       start = end;
     }
 
-    final prompts = [
-      for (var i = 0; i < count; i++)
-        if (items[i] case UserMessageItem(queued: false)) i,
-    ];
     for (var t = 0; t < prompts.length; t++) {
-      // The turn under way, and any queued after it, are not done.
-      if (live && t == prompts.length - 1) break;
       final prompt = prompts[t];
       final message = items[prompt] as UserMessageItem;
       final worked = message.worked;
       if (worked == null) continue;
       var last = t + 1 < prompts.length ? prompts[t + 1] - 1 : count - 1;
-      while (last > prompt && items[last] is UserMessageItem) {
+      var bounded = false;
+      for (var i = prompt + 1; i <= last; i++) {
+        switch (items[i]) {
+          case AssistantTextItem(unprompted: true):
+            // Legacy prompts may lack a final reply marker. Keep the
+            // following reply's prose out of the prompt-owned footer.
+            last = i - 1;
+            while (last > prompt &&
+                (items[last] is AssistantTextItem ||
+                    items[last] is ThinkingItem)) {
+              last--;
+            }
+            bounded = true;
+          case AssistantTextItem(finalReply: true):
+            last = i;
+            // Consecutive prose separated only by thoughts is still this
+            // reply. A separately marked follow-up has its own footer.
+            var lastFinal = i;
+            for (var j = i + 1; j < count; j++) {
+              final next = items[j];
+              if (next is ThinkingItem) continue;
+              if (next is! AssistantTextItem) break;
+              if (next.unprompted) {
+                // Only the last row of a follow-up may bear its marker.
+                last = lastFinal;
+                break;
+              }
+              if (next.finalReply) lastFinal = j;
+              last = j;
+            }
+            for (var j = i; j < last; j++) {
+              if (items[j] case AssistantTextItem(finalReply: true)) {
+                continuedReplies.add(j);
+              }
+            }
+            bounded = true;
+          default:
+            continue;
+        }
+        break;
+      }
+      // A later unprompted turn may still be live after a finished prompt.
+      if (!bounded && live && t == prompts.length - 1) break;
+      while (last > prompt &&
+          (items[last] is UserMessageItem ||
+              _isCompactionDivider(items[last]))) {
         last--;
       }
       // Ending in thoughts, it ends at the row they show in.
@@ -154,12 +235,13 @@ class StepFolds {
       } else {
         continue;
       }
-      // A plan's card stands out of it: the work folded is what came
-      // after the last (carrying it out, once approved); the planning
-      // before stays as it is.
+      // Keep a plan and unsolicited teammate posts visible. Only fold the
+      // work that followed the last of these boundaries.
       var start = prompt + 1;
       for (var i = answer - 1; i > prompt; i--) {
-        if (items[i] is PlanItem) {
+        if (items[i]
+            case PlanItem() ||
+                UserMessageItem(fromAgent: final String _, worked: null)) {
           start = i + 1;
           break;
         }
@@ -186,9 +268,12 @@ class StepFolds {
       work,
       live ? liveEnd : null,
       turnEnds,
+      continuedReplies,
       items,
       thoughtRuns,
       thoughtOf,
+      latestTodos,
+      supersededTodos,
     );
   }
 
@@ -201,6 +286,21 @@ class StepFolds {
 
   /// For each thought shown in an earlier one's row, where that run starts.
   final List<int?> _thoughtOf;
+
+  /// Indices of the latest todo-list call in each turn: shown as the expanded
+  /// task card while earlier todo snapshots in the same turn are hidden.
+  final Set<int> _latestTodos;
+
+  /// Indices of earlier todo-list calls superseded by a newer one in the same
+  /// turn: hidden from the chat stream so repeated TodoWrite calls do not stack.
+  final Set<int> _supersededTodos;
+
+  /// Whether row [index] is the latest todo-list call of its turn.
+  bool isLatestTodo(int index) => _latestTodos.contains(index);
+
+  /// Whether row [index] is an earlier todo-list call superseded by a newer one
+  /// in the same turn.
+  bool isSupersededTodo(int index) => _supersededTodos.contains(index);
 
   /// The runs of thoughts as one, as asked for.
   final Map<int, ThinkingItem> _merged = {};
@@ -231,6 +331,11 @@ class StepFolds {
 
   /// The prompt of the finished turn item [index] ends, if it ends one.
   int? turnEndingAt(int index) => _turnEnds[index];
+
+  final Set<int> _continuedReplies;
+
+  /// A reply's final marker is followed by more prose in the same answer.
+  bool replyContinuesAt(int index) => _continuedReplies.contains(index);
 
   /// Where the live turn's items end (before its status row); null when
   /// no turn is under way.
@@ -266,15 +371,37 @@ class StepFolds {
   }
 }
 
+/// Whether [item] is a non-failed todo call that carries a full todo list
+/// (`TodoWrite` or `TaskList` with parsed items).
+bool hasTodoList(ChatItem item) {
+  if (item is! ToolCallItem ||
+      item.kind != ToolKind.todo ||
+      item.status == ToolStatus.failed) {
+    return false;
+  }
+  return switch (item.tool) {
+    'TodoWrite' => switch (item.input['todos']) {
+      final List todos => todos.any((e) => e is Map),
+      _ => false,
+    },
+    'TaskList' => _taskLinePattern.hasMatch(item.output ?? ''),
+    _ => false,
+  };
+}
+
+final _taskLinePattern = RegExp(r'^#\S+ \[\w+\] .+', multiLine: true);
+
 /// Whether [item] is a quick step, folded with others like it: a thought,
 /// or a tool call that only looks around or runs something. Not an edit
 /// (shown on its own), a subagent, a message to another agent, a question
 /// to the user (with what they answered), a goal proposed, pictures made,
-/// a refused call, nor a command left running in the background.
+/// a todo list snapshot (shown as a card or milestone), a refused call, nor
+/// a command left running in the background.
 bool isQuickStep(ChatItem item) => switch (item) {
   ThinkingItem() => true,
   ToolCallItem(:final kind, :final status) =>
     status != ToolStatus.denied &&
+        !hasTodoList(item) &&
         switch (kind) {
           ToolKind.edit ||
           ToolKind.agent ||
@@ -288,10 +415,13 @@ bool isQuickStep(ChatItem item) => switch (item) {
   _ => false,
 };
 
-/// Whether [item] shows though its turn's work is folded: pictures an
-/// image model made, which are what the user asked for; questions the user
-/// answered, and what they said.
+bool _isCompactionDivider(ChatItem item) =>
+    item is NoticeItem && item.kind == NoticeKind.compaction;
+
+/// Whether [item] shows though its turn's work is folded: a compaction
+/// divider, pictures an image model made, or questions the user answered.
 bool standsOutOfWork(ChatItem item) => switch (item) {
+  NoticeItem(kind: NoticeKind.compaction) => true,
   ToolCallItem(kind: ToolKind.image, :final status, :final images) =>
     status == ToolStatus.succeeded && images.isNotEmpty,
   ToolCallItem(kind: ToolKind.question, :final status) =>

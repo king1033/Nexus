@@ -18,12 +18,14 @@ class IrohLinkNode implements LinkNode {
 
   /// Binds as [identity], keeping to [relays]. [port], the UDP port wanted
   /// (another if it is taken, unless [strictPort]); [accept], to take
-  /// connections. [direct] false: through relays only (under test).
+  /// connections. [portmap] allows automatic router mappings.
+  /// [direct] false: through relays only (under test).
   static Future<IrohLinkNode> bind({
     required LinkIdentity identity,
     required List<String> relays,
     int port = 0,
     bool strictPort = false,
+    bool portmap = true,
     bool accept = false,
     bool direct = true,
   }) async => IrohLinkNode._(
@@ -33,6 +35,7 @@ class IrohLinkNode implements LinkNode {
       relays: relays,
       port: port,
       strictPort: strictPort,
+      portmap: portmap,
       accept: accept,
       ip: direct,
     ),

@@ -5,6 +5,8 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:bao_agent/encoding.dart';
+
 import '../files/git_ignore.dart';
 import 'text_query.dart';
 
@@ -248,9 +250,9 @@ class _Reader {
 
   var _buffer = Uint8List(1 << 20);
 
-  /// [path]'s text: UTF-8, or UTF-16 by its byte order mark, as ripgrep
-  /// takes them. Null for a binary file (a NUL in its first 64 KB), one too
-  /// large or not read; a NUL later ends the text, as ripgrep stops there.
+  /// [path]'s text, in UTF-8, UTF-16 or a detected legacy encoding. Outside
+  /// UTF-16, a NUL in the first 64 KB marks a binary file; a later NUL ends
+  /// the searchable text. Returns null also for unreadable or large files.
   String? read(String path) {
     final RandomAccessFile file;
     try {
@@ -266,19 +268,34 @@ class _Reader {
       }
       final buffer = _buffer.length < length ? Uint8List(length) : _buffer;
       var end = _readInto(file, buffer, 0, min(length, _headBytes));
-      if (_utf16(buffer, end) case final bigEndian?) {
+      final prefix = Uint8List.sublistView(buffer, 0, end);
+      final bom = detectBomEncoding(prefix);
+      final hasNul = _indexOfNul(buffer, 0, end) >= 0;
+      final markedUtf16 =
+          bom == TextEncodings.utf16LeId || bom == TextEncodings.utf16BeId;
+      final utf16 = markedUtf16
+          ? bom
+          : (bom == null && hasNul && length.isEven
+                ? detectUtf16WithoutBom(prefix)
+                : null);
+      if (utf16 != null) {
         end += _readInto(file, buffer, end, length);
-        return _decodeUtf16(buffer, end, bigEndian: bigEndian);
+        return TextEncodings.decode(
+          Uint8List.sublistView(buffer, 0, end),
+          utf16,
+        );
       }
-      if (_indexOfNul(buffer, 0, end) >= 0) return null;
+      if (hasNul) return null;
       final head = end;
       end += _readInto(file, buffer, end, length);
       final nul = _indexOfNul(buffer, head, end);
       if (nul >= 0) end = nul;
-      return utf8.decode(
-        Uint8List.sublistView(buffer, 0, end),
-        allowMalformed: true,
-      );
+      final view = Uint8List.sublistView(buffer, 0, end);
+      try {
+        return utf8.decode(view);
+      } on FormatException {
+        return decodeTextBytes(view).text;
+      }
     } on FileSystemException {
       return null;
     } finally {
@@ -307,28 +324,5 @@ class _Reader {
       if (bytes[i] == 0) return i;
     }
     return -1;
-  }
-
-  /// Whether the text starts with a UTF-16 byte order mark: big endian
-  /// or not; null for none.
-  static bool? _utf16(Uint8List bytes, int length) {
-    if (length < 2) return null;
-    if (bytes[0] == 0xFF && bytes[1] == 0xFE) return false;
-    if (bytes[0] == 0xFE && bytes[1] == 0xFF) return true;
-    return null;
-  }
-
-  static String _decodeUtf16(
-    Uint8List bytes,
-    int length, {
-    required bool bigEndian,
-  }) {
-    final units = Uint16List((length - 2) >> 1);
-    for (var i = 0; i < units.length; i++) {
-      final a = bytes[2 + 2 * i];
-      final b = bytes[3 + 2 * i];
-      units[i] = bigEndian ? a << 8 | b : b << 8 | a;
-    }
-    return String.fromCharCodes(units);
   }
 }

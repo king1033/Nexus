@@ -6,17 +6,24 @@ import 'package:bao_editor/textmate/textmate_syntax.dart' show TextMateSyntax;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 import '../base/mouse_navigation.dart';
+import '../customize/customization_store.dart';
+import '../ide/ide_button.dart';
+import '../ide/ide_input.dart';
 import '../ide/ide_menu.dart';
+import '../ide/ide_notifications.dart';
 import '../kernel/kernel_types.dart';
 import '../keybindings/chat_keybindings.dart';
 import '../l10n/l10n.dart';
 import '../models/model_welcome.dart';
+import '../platform/native_path.dart';
 import '../bash_exe/bao_bash.dart';
 import '../bash_exe/bao_bash_view.dart' show BaoBashHint;
 import '../remote/remote_location.dart';
 import '../remote/remote_status.dart' show ClaudeInstallBanner, SshHostBanner;
+import '../remote/ssh_host.dart';
 import '../stash/stash_actions.dart';
 import '../stash/stash_store.dart';
 import '../theme/app_theme.dart';
@@ -49,9 +56,11 @@ import 'panels/interaction_panel.dart';
 import 'panels/limit_reset_panel.dart';
 import 'panels/context_usage_panel.dart';
 import 'panels/goal_panel.dart';
+import 'panels/plugin_slot_bar.dart';
 import 'panels/queue_panel.dart';
 import 'panels/reply_suggestion_bar.dart';
 import 'panels/reset_credits_hint.dart';
+import 'panels/swarm_overview_panel.dart';
 import 'side_panel/file_link.dart';
 import 'side_panel/file_open.dart';
 import 'stop_confirmation.dart';
@@ -109,10 +118,13 @@ class ChatScreen extends StatefulWidget {
     this.sessions,
     this.fileMentions,
     this.commandFile,
+    this.pluginStore,
+    this.pluginProject,
+    this.pluginHost,
     this.openEditor,
     this.onSideQuestion,
     this.onFork,
-    this.onForkBefore,
+    this.onForkAt,
     this.asideAt,
     this.back,
   });
@@ -274,6 +286,11 @@ class ChatScreen extends StatefulWidget {
   /// [fileLinks] opens a file (see [CommandDetails]).
   final Future<String?> Function(String command)? commandFile;
 
+  /// The conversation's Claude config and project, on the same host.
+  final CustomizationStore? pluginStore;
+  final String? pluginProject;
+  final SshHost? pluginHost;
+
   /// The file open in the editor beside it, where there is one: the agent
   /// is told of it with the messages sent (see [ChatSession.send]).
   final OpenEditor? Function()? openEditor;
@@ -291,7 +308,7 @@ class ChatScreen extends StatefulWidget {
   /// Given, a finished turn's footer forks the conversation from there:
   /// told the user's message after it (by its id) to copy up to, null for
   /// all of it (see [ChatSession.forkCutAfter]).
-  final ValueChanged<String?>? onForkBefore;
+  final ValueChanged<({String? before, String? after})>? onForkAt;
 
   /// What shows under the conversation's item of the id given: the
   /// conversations asked beside it from there (see [onSideQuestion]).
@@ -1068,7 +1085,14 @@ class _ChatScreenState extends State<ChatScreen>
     final links = widget.fileLinks;
     if (links == null) return;
     var opened = request;
-    if (request.diff && request.change == null) {
+    if (request.plan) {
+      final paths = request.local ? p.context : (links.paths ?? _session.paths);
+      final native = nativePath(request.path, paths);
+      if (native != request.path) {
+        opened = request.copyWith(path: paths.normalize(native));
+      }
+    }
+    if (opened.diff && opened.change == null) {
       for (final change in _session.fileChanges) {
         if (change.path == request.path) {
           opened = request.copyWith(
@@ -1096,7 +1120,10 @@ class _ChatScreenState extends State<ChatScreen>
       null => true,
     };
     final deleted = change.kind == FileChangeKind.deleted;
-    final extension = _session.paths.extension(path).toLowerCase();
+    final paths = _session.paths;
+    final displayPath = normalizeLocalShellPath(path, paths: paths);
+    final notifications = IdeNotificationsScope.maybeOf(context);
+    final extension = paths.extension(displayPath).toLowerCase();
     final editors = [
       for (final editor in Editor.availableEditors)
         if (!editor.builtIn &&
@@ -1104,23 +1131,39 @@ class _ChatScreenState extends State<ChatScreen>
             editor != Editor.terminal)
           editor,
     ];
+    Future<void> openDefault() async {
+      if (await openExternal(displayPath)) return;
+      notifications?.notify(
+        IdeSeverity.error,
+        l10n.openInDefaultAppFailed(paths.basename(displayPath)),
+      );
+    }
+
+    Future<void> reveal() async {
+      if (await WindowControls.revealInFileManager(displayPath)) return;
+      notifications?.notify(
+        IdeSeverity.error,
+        l10n.revealFailed(paths.basename(displayPath)),
+      );
+    }
+
     return [
       [
         if (widget.fileLinks != null && !deleted)
           IdeMenuAction(
             l10n.scmOpenFile,
-            onSelected: () => _openFile(FileOpenRequest(path)),
+            onSelected: () => _openFile(FileOpenRequest(displayPath)),
           ),
         if (local && !deleted && !kIsWeb) ...[
           if (extension == '.html' || extension == '.htm')
             IdeMenuAction(
               l10n.fileLinkOpenInBrowser,
-              onSelected: () => unawaited(openExternal(path)),
+              onSelected: () => unawaited(openDefault()),
             ),
           if (WindowControls.canOpenInDefaultApp)
             IdeMenuAction(
               l10n.openInDefaultApp,
-              onSelected: () => unawaited(openExternal(path)),
+              onSelected: () => unawaited(openDefault()),
             ),
           IdeMenuAction(
             l10n.changeOpenWith,
@@ -1128,7 +1171,8 @@ class _ChatScreenState extends State<ChatScreen>
               for (final editor in editors)
                 IdeMenuAction(
                   editor.localizedPlatformLabel(l10n),
-                  onSelected: () => unawaited(openInEditor(editor, path)),
+                  onSelected: () =>
+                      unawaited(openInEditor(editor, displayPath)),
                 ),
             ],
           ),
@@ -1138,13 +1182,12 @@ class _ChatScreenState extends State<ChatScreen>
         IdeMenuAction(
           l10n.tabCopyPath,
           onSelected: () =>
-              unawaited(Clipboard.setData(ClipboardData(text: path))),
+              unawaited(Clipboard.setData(ClipboardData(text: displayPath))),
         ),
         if (local && !deleted && WindowControls.canRevealInFileManager)
           IdeMenuAction(
             l10n.revealInFileManager,
-            onSelected: () =>
-                unawaited(WindowControls.revealInFileManager(path)),
+            onSelected: () => unawaited(reveal()),
           ),
       ],
     ];
@@ -1207,6 +1250,7 @@ class _ChatScreenState extends State<ChatScreen>
             folders: _folders,
             readBytes: links.readBytes,
             sizeOf: links.sizeOf,
+            imageStamp: links.imageStamp,
             inPanel: links.inPanel,
             onOpenInIde: links.openInIde,
             onOpenFolder: links.openFolder,
@@ -1431,10 +1475,10 @@ class _ChatScreenState extends State<ChatScreen>
                         },
                         null => null,
                       },
-                      forkAfter: switch (widget.onForkBefore) {
-                        final onForkBefore? => (index) => switch (_session
+                      forkAfter: switch (widget.onForkAt) {
+                        final onForkAt? => (index) => switch (_session
                             .forkCutAfter(index)) {
-                          (:final before) => () => onForkBefore(before),
+                          final cut? => () => onForkAt(cut),
                           null => null,
                         },
                         null => null,
@@ -1555,9 +1599,32 @@ class _ChatScreenState extends State<ChatScreen>
                 ),
               // A subagent's conversation takes no messages.
               _BottomSwitcher(
-                child: _agentShown == null
-                    ? _buildDock()
-                    : const SizedBox.shrink(key: ValueKey('none')),
+                child: switch (_agentShown) {
+                  null => _buildDock(),
+                  _AgentLayer(feed: final feed)
+                      when feed.agent?.id?.startsWith('swarm-worker:') ??
+                          false =>
+                    _SwarmReply(
+                      key: ValueKey(feed.agent!.id),
+                      name: feed.agent!.id!.substring('swarm-worker:'.length),
+                      canSend: _session.canSend,
+                      onSend: (name, text) {
+                        final target = '@$name';
+                        final addressed = RegExp(
+                          '^\${RegExp.escape(target)}(?:[^A-Za-z0-9_-]|\$)',
+                          caseSensitive: false,
+                        ).hasMatch(text);
+                        if (!_session.canSend) return;
+                        _session.send(
+                          ComposerMessage(
+                            text: addressed ? text : '$target $text',
+                          ),
+                        );
+                        _back(0);
+                      },
+                    ),
+                  _ => const SizedBox.shrink(key: ValueKey('none')),
+                },
               ),
             ],
           ),
@@ -1702,6 +1769,28 @@ class _ChatScreenState extends State<ChatScreen>
           },
         ),
         _activityStrip(),
+        if (_session.swarm case final swarm?)
+          _PanelSlot(
+            child: SwarmOverviewPanel(
+              key: ValueKey((_session, swarm.swarmId)),
+              snapshot: swarm,
+              actionForWorker: (name) => switch (_session.swarmWorker(name)) {
+                final agent? => () => _openAgent(agent),
+                null => null,
+              },
+            ),
+          ),
+        if (widget.pluginStore case final store?)
+          switch (widget.pluginHost) {
+            final host? => ListenableBuilder(
+              listenable: host,
+              child: PluginSlotBar(store: store, project: widget.pluginProject),
+              builder: (_, child) => host.state == SshHostState.connected
+                  ? child!
+                  : const SizedBox.shrink(),
+            ),
+            null => PluginSlotBar(store: store, project: widget.pluginProject),
+          },
         ChatComposer(
           key: _composerKey,
           session: _session,
@@ -1965,6 +2054,62 @@ class _AgentLayer {
 /// The composer and its panels, or nothing in their place (a subagent's
 /// conversation): the one shown fades in. The height changes at once, as the panels'
 /// do (see [_PanelSlot]); one at a time, the composer having a global key.
+class _SwarmReply extends StatefulWidget {
+  const _SwarmReply({
+    super.key,
+    required this.name,
+    required this.canSend,
+    required this.onSend,
+  });
+
+  final String name;
+  final bool canSend;
+  final void Function(String, String) onSend;
+
+  @override
+  State<_SwarmReply> createState() => _SwarmReplyState();
+}
+
+class _SwarmReplyState extends State<_SwarmReply> {
+  final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final text = _text.text.trim();
+    if (widget.canSend && text.isNotEmpty) widget.onSend(widget.name, text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: IdeInputBox(
+            controller: _text,
+            placeholder: '@${widget.name}',
+            onSubmitted: (_) => _send(),
+          ),
+        ),
+        const SizedBox(width: 8),
+        ListenableBuilder(
+          listenable: _text,
+          builder: (context, _) => IdeButton(
+            label: context.l10n.composerSend,
+            onPressed: widget.canSend && _text.text.trim().isNotEmpty
+                ? _send
+                : null,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _BottomSwitcher extends StatefulWidget {
   const _BottomSwitcher({required this.child});
 

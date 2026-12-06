@@ -113,7 +113,7 @@ void main() {
       ...defaultLinkRelays,
       'https://my.relay',
     ]);
-    expect(defaultLinkRelays.length, greaterThanOrEqualTo(2));
+    expect(defaultLinkRelays, ['https://relay-hk1.baocode.dev']);
   });
 
   test('LAN addresses are told from those across the internet', () {

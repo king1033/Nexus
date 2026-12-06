@@ -20,9 +20,10 @@ import 'model_providers.dart';
 /// What a session with no model to run on offers (BaoCode's own core, no
 /// upstream turned on): what an upstream is, three lines (any upstream, the
 /// keys kept here, switched any time), and the one thing to do: adding one,
-/// in Settings → Models, the welcome left under it. Done there, the step
-/// says the model new conversations start on. The settings opened by
-/// [openSettings], else by the [SettingsOpener] above [context].
+/// in Settings → Models, closing the welcome first. If a model is already set
+/// up while it is open, the step says the model new conversations start on.
+/// The settings opened by [openSettings], else by the [SettingsOpener] above
+/// [context].
 Future<void> showModelWelcome(
   BuildContext context, {
   ModelProviders? providers,
@@ -40,7 +41,12 @@ Future<void> showModelWelcome(
           ? null
           : () async {
               final id = await ModelsSettingsPage.addUpstream(store, name);
+              if (!context.mounted ||
+                  ModalRoute.of(context)?.isCurrent != true) {
+                return;
+              }
               ModelsSettingsPage.reveal.value = id;
+              Navigator.pop(context);
               open(SettingsSection.models);
             },
     ),
@@ -351,7 +357,7 @@ class _Picture extends StatelessWidget {
   }
 }
 
-/// BaoCode's mark in the accent's tile; a tick at its corner once ready.
+/// Nexus's mark with a tick at its corner once ready.
 class _Mark extends StatelessWidget {
   const _Mark({required this.ready});
 
@@ -359,27 +365,13 @@ class _Mark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = AppColors.accent;
     final green = themeColors['charts.green'];
     return SizedBox.square(
       dimension: 64,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
-            width: 64,
-            height: 64,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: .14),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: accent.withValues(alpha: .45)),
-              boxShadow: [
-                BoxShadow(color: accent.withValues(alpha: .18), blurRadius: 24),
-              ],
-            ),
-            child: NexusLogo(size: 32, color: accent),
-          ),
+          const NexusLogo(size: 64),
           Positioned(
             right: -6,
             bottom: -6,

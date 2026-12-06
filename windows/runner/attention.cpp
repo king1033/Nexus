@@ -124,6 +124,34 @@ class Canvas {
     }
   }
 
+  // Read the alpha channel of the 32-bit app icon before adding a badge.
+  bool ReadIcon(HICON icon) {
+    ICONINFO info = {};
+    if (!::GetIconInfo(icon, &info)) {
+      return false;
+    }
+    BITMAPINFO bitmap = {};
+    bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bitmap.bmiHeader.biWidth = size_;
+    bitmap.bmiHeader.biHeight = -size_;
+    bitmap.bmiHeader.biPlanes = 1;
+    bitmap.bmiHeader.biBitCount = 32;
+    bitmap.bmiHeader.biCompression = BI_RGB;
+    HDC screen = ::GetDC(nullptr);
+    const int lines = screen && info.hbmColor
+                          ? ::GetDIBits(screen, info.hbmColor, 0, size_,
+                                       pixels_.data(), &bitmap, DIB_RGB_COLORS)
+                          : 0;
+    if (screen) {
+      ::ReleaseDC(nullptr, screen);
+    }
+    ::DeleteObject(info.hbmColor);
+    ::DeleteObject(info.hbmMask);
+    return lines == size_ &&
+           std::any_of(pixels_.begin(), pixels_.end(),
+                       [](uint32_t pixel) { return (pixel >> 24) != 0; });
+  }
+
   // A disc of |rgb| over what is there, its edge smoothed; or, |erase|, a
   // hole of that shape.
   void Disc(double cx, double cy, double radius, uint32_t rgb, bool erase) {
@@ -208,18 +236,8 @@ class Canvas {
   std::vector<uint32_t> pixels_;
 };
 
-// The logo's cells, in its own 56×42 units (bao.svg; the same as
-// Attention.swift's).
-struct Cell {
-  int x, y, width, height;
-};
-constexpr Cell kLogoCells[] = {
-    {14, 0, 28, 7}, {7, 7, 7, 7},   {42, 7, 7, 7},  {0, 14, 7, 21},
-    {49, 14, 7, 21}, {14, 21, 8, 7}, {35, 21, 8, 7}, {7, 35, 42, 7},
-};
-
 // Digits and a plus, 3×5 pixels each, top row first, a row's bits from the
-// left: the count over the taskbar button, in the logo's pixels.
+// left: the count over the taskbar button.
 constexpr uint8_t kGlyphs[11][5] = {
     {7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7},
     {5, 5, 7, 1, 1}, {7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1},
@@ -265,21 +283,6 @@ HICON BadgeIcon(int count) {
     x += 4 * scale;
   }
   return canvas.Icon();
-}
-
-// Whether the taskbar is light (it follows the system's mode, not the
-// apps'): the tray icon is then dark.
-bool TaskbarIsLight() {
-  DWORD value = 0;
-  DWORD size = sizeof(value);
-  if (::RegGetValueW(
-          HKEY_CURRENT_USER,
-          L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-          L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &value,
-          &size) != ERROR_SUCCESS) {
-    return false;
-  }
-  return value != 0;
 }
 
 const flutter::EncodableValue* Argument(
@@ -719,6 +722,10 @@ void Attention::HandleMethodCall(
     result->Success();
     return;
   }
+  if (method == "ensureTray") {
+    result->Success(flutter::EncodableValue(EnsureTrayIcon()));
+    return;
+  }
   if (method == "quit") {
     Quit();
     result->Success();
@@ -767,11 +774,7 @@ std::optional<LRESULT> Attention::HandleMessage(HWND window, UINT message,
     if (tray_) {
       // Hidden only with the icon up to bring it back: with none (it could
       // not go up), minimized, its taskbar button left (#1107).
-      if (!icon_added_ || !IconThere()) {
-        icon_added_ = false;
-        ShowIcon();
-      }
-      ::ShowWindow(window, icon_added_ ? SW_HIDE : SW_MINIMIZE);
+      ::ShowWindow(window, EnsureTrayIcon() ? SW_HIDE : SW_MINIMIZE);
       return 0;
     }
     return std::nullopt;
@@ -803,14 +806,6 @@ std::optional<LRESULT> Attention::HandleMessage(HWND window, UINT message,
     // A taskbar button made anew (the window shown again) has no count.
     BadgeWindow(window);
     return std::nullopt;
-  }
-  if (message == WM_SETTINGCHANGE && lparam != 0 &&
-      std::wcscmp(reinterpret_cast<const wchar_t*>(lparam),
-                  L"ImmersiveColorSet") == 0) {
-    // The taskbar may have gone light or dark.
-    if (icon_added_) {
-      ShowIcon();
-    }
   }
   if (message == WM_DPICHANGED && icon_added_) {
     ShowIcon();
@@ -857,28 +852,28 @@ void Attention::SetTray(const flutter::EncodableValue* value) {
 
 HICON Attention::TrayIcon(bool dot) const {
   const int size = ::GetSystemMetrics(SM_CXSMICON);
+  HICON icon = static_cast<HICON>(::LoadImageW(
+      ::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+      size, size, 0));
+  if (!dot || icon == nullptr) {
+    return icon;
+  }
+
   Canvas canvas(size);
-  // Whole pixels for each of the logo's 8×6 cells, as large as fit.
-  const int cell = (std::max)(1, size / 8);
-  const double k = cell / 7.0;
-  const int left = (size - 8 * cell) / 2;
-  const int top = (size - 6 * cell) / 2;
-  const uint32_t ink = TaskbarIsLight() ? 0x1F1F1F : 0xFFFFFF;
-  for (const Cell& c : kLogoCells) {
-    canvas.Fill(left + static_cast<int>(std::lround(c.x * k)),
-                top + static_cast<int>(std::lround(c.y * k)),
-                left + static_cast<int>(std::lround((c.x + c.width) * k)),
-                top + static_cast<int>(std::lround((c.y + c.height) * k)),
-                ink);
+  if (!canvas.ReadIcon(icon)) {
+    return icon;
   }
-  if (dot) {
-    const double radius = size * 0.17;
-    const double cx = size - radius;
-    const double cy = radius;
-    canvas.Disc(cx, cy, radius + (std::max)(1.0, size / 16.0), 0, true);
-    canvas.Disc(cx, cy, radius, kBadgeRed, false);
+  const double radius = size * 0.17;
+  const double cx = size - radius;
+  const double cy = radius;
+  canvas.Disc(cx, cy, radius + (std::max)(1.0, size / 16.0), 0, true);
+  canvas.Disc(cx, cy, radius, kBadgeRed, false);
+  HICON badged = canvas.Icon();
+  if (badged == nullptr) {
+    return icon;
   }
-  return canvas.Icon();
+  ::DestroyIcon(icon);
+  return badged;
 }
 
 void Attention::ShowIcon() {
@@ -904,7 +899,10 @@ void Attention::ShowIcon() {
     } else {
       const DWORD error = ::GetLastError();
       shown = ::Shell_NotifyIconW(NIM_MODIFY, &data) != FALSE;
-      if (!shown && tray_ && !told_tray_failed_) {
+      if (shown) {
+        data.uVersion = NOTIFYICON_VERSION_4;
+        ::Shell_NotifyIconW(NIM_SETVERSION, &data);
+      } else if (tray_ && !told_tray_failed_) {
         // In events.log, to find why (#1107).
         told_tray_failed_ = true;
         channel_->InvokeMethod(
@@ -924,6 +922,17 @@ void Attention::ShowIcon() {
     ::DestroyIcon(icon_);
   }
   icon_ = icon;
+}
+
+bool Attention::EnsureTrayIcon() {
+  if (!tray_) {
+    return false;
+  }
+  if (!icon_added_ || !IconThere()) {
+    icon_added_ = false;
+    ShowIcon();
+  }
+  return icon_added_;
 }
 
 bool Attention::IconThere() const {

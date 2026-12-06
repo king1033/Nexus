@@ -9,4 +9,5 @@ apply_standard_settings(nexus-browser-host)
 target_compile_options(nexus-browser-host PRIVATE /utf-8)
 target_compile_definitions(nexus-browser-host PRIVATE
   "NOMINMAX" "WIN32_LEAN_AND_MEAN" "_WIN32_WINNT=0x0600")
-target_link_libraries(nexus-browser-host PRIVATE "ws2_32.lib")
+target_link_libraries(nexus-browser-host PRIVATE
+  "ws2_32.lib" "shell32.lib" "ole32.lib")

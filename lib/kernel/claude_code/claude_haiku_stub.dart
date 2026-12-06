@@ -1,3 +1,5 @@
+import 'package:bao_remote/acp.dart' show AgyProbeAnswer;
+
 import '../../chat/chat_models.dart' show ImageAttachment;
 import 'claude_haiku.dart';
 
@@ -14,6 +16,14 @@ Future<String> askClaudeHaiku(
 }) async => throw const ClaudeHaikuException(
   'This needs Claude Code, which the web cannot run.',
 );
+
+Future<AgyProbeAnswer> timeAgyAnswer(
+  String system,
+  String prompt, {
+  required String model,
+  Future<void>? cancel,
+}) async =>
+    throw const ClaudeHaikuException('Antigravity runs on the desktop only.');
 
 Future<ClaudeTimedAnswer> timeClaudeAnswer(
   String system,

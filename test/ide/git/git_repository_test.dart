@@ -145,23 +145,20 @@ void main() {
     });
 
     test('parses and serializes git.autofetchInterval settings', () {
-      expect(
-        GitAutoFetchSetting.parse(null),
-        GitAutoFetchSetting.defaultInterval,
-      );
+      expect(GitAutoFetchSetting.defaultInterval, Duration.zero);
+      expect(GitAutoFetchSetting.parse(null), Duration.zero);
       expect(GitAutoFetchSetting.parse(0), Duration.zero);
       expect(GitAutoFetchSetting.parse(-10), Duration.zero);
       expect(GitAutoFetchSetting.parse(false), Duration.zero);
+      expect(GitAutoFetchSetting.parse('180'), Duration.zero);
       expect(GitAutoFetchSetting.parse(60), const Duration(seconds: 60));
-      expect(
-        GitAutoFetchSetting.setting(GitAutoFetchSetting.defaultInterval),
-        isNull,
-      );
-      expect(GitAutoFetchSetting.setting(Duration.zero), 0);
+      expect(GitAutoFetchSetting.parse(180), const Duration(minutes: 3));
+      expect(GitAutoFetchSetting.setting(Duration.zero), isNull);
+      expect(GitAutoFetchSetting.setting(const Duration(minutes: 3)), 180);
       expect(GitAutoFetchSetting.setting(const Duration(minutes: 5)), 300);
     });
 
-    test('fetches only the tracking remote without flipping busy and refreshes behind', () async {
+    test('fetches only the tracking remote non-interactively without flipping busy and refreshes behind', () async {
       GitAutoFetchSetting.interval.value = const Duration(milliseconds: 40);
       git.remotes = 'origin\nupstream\n';
       git.status = '## main...upstream/main\x00';
@@ -180,12 +177,29 @@ void main() {
       });
       await auto.refresh();
       git.calls.clear();
+      git.environments.clear();
 
       git.status = '## main...upstream/main [behind 1]\x00';
       await Future<void>.delayed(const Duration(milliseconds: 140));
 
       expect(git.callsTo('fetch'), isNotEmpty);
-      expect(git.callsTo('fetch').first, ['fetch', 'upstream']);
+      expect(git.callsTo('fetch').first, [
+        '-c',
+        'credential.interactive=false',
+        '-c',
+        'core.askPass=',
+        'fetch',
+        'upstream',
+      ]);
+      expect(git.environments, isNotEmpty);
+      expect(git.environments.first, {
+        'GIT_TERMINAL_PROMPT': '0',
+        'GCM_INTERACTIVE': 'never',
+        'GCM_MODAL_PROMPT': 'false',
+        'GIT_ASKPASS': '',
+        'SSH_ASKPASS': '',
+        'SSH_ASKPASS_REQUIRE': 'never',
+      });
       expect(auto.state!.head.behind, 1);
       expect(sawBusy, isFalse);
     });
@@ -211,7 +225,7 @@ void main() {
       git.answers['fetch'] = const IdeGitOutput(
         128,
         '',
-        'fatal: unable to access remote: Could not resolve host',
+        'fatal: could not read Username: terminal prompts disabled',
       );
       final auto = IdeGitRepository(
         IdeGitService(git.root, runner: git.run),
@@ -231,7 +245,7 @@ void main() {
       git.status = '## main...origin/main\x00';
       final release = Completer<void>();
       git.hold = (arguments) =>
-          arguments.first == 'fetch' ? release.future : null;
+          FakeGit.subcommand(arguments) == 'fetch' ? release.future : null;
       final auto = IdeGitRepository(
         IdeGitService(git.root, runner: git.run),
         refreshDelay: const Duration(milliseconds: 10),
@@ -301,5 +315,73 @@ void main() {
         ]);
       },
     );
+  });
+
+  group('multi-branch graph filter', () {
+    Future<List<String>> waitForLog() async {
+      // Accessing graph kicks off loading when stale.
+      repository.graph;
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      return git.callsTo('log').last;
+    }
+
+    test('toggles several branches, replaces Current Branch preset, '
+        'and resets when all are unchecked', () async {
+      git.status = '## main...origin/main\x00';
+      await repository.refresh();
+      git.calls.clear();
+
+      expect(repository.graphBranches, isEmpty);
+      expect(
+        await waitForLog(),
+        containsAll(['HEAD', '--branches', '--remotes']),
+      );
+
+      // Current Branch preset expands to HEAD + upstream.
+      repository.graphBranch = ideGraphCurrentBranch;
+      var args = await waitForLog();
+      expect(args, containsAll(['HEAD', 'refs/remotes/origin/main']));
+      expect(args, isNot(contains('--branches')));
+
+      // Toggling a specific ref leaves the Current Branch preset for it alone.
+      repository.toggleGraphBranch('refs/heads/feature');
+      expect(repository.graphBranches, ['refs/heads/feature']);
+      expect(repository.graphBranch, 'refs/heads/feature');
+      args = await waitForLog();
+      expect(args, contains('refs/heads/feature'));
+      expect(args, isNot(contains('HEAD')));
+
+      // Toggling another ref shows both together.
+      repository.toggleGraphBranch('refs/remotes/origin/other');
+      expect(repository.graphBranches, [
+        'refs/heads/feature',
+        'refs/remotes/origin/other',
+      ]);
+      expect(repository.graphBranch, isNull);
+      args = await waitForLog();
+      expect(
+        args,
+        containsAll(['refs/heads/feature', 'refs/remotes/origin/other']),
+      );
+
+      // Unchecking every selected ref falls back to All Branches.
+      repository.toggleGraphBranch('refs/heads/feature');
+      repository.toggleGraphBranch('refs/remotes/origin/other');
+      expect(repository.graphBranches, isEmpty);
+      args = await waitForLog();
+      expect(args, containsAll(['HEAD', '--branches', '--remotes']));
+    });
+
+    test('toggling a branch leaves range mode', () async {
+      repository.graphBranch = ideGraphRange(
+        'refs/heads/main',
+        'refs/heads/feature',
+      );
+      expect(ideGraphRangeOf(repository.graphBranch), isNotNull);
+
+      repository.toggleGraphBranch('refs/heads/other');
+      expect(repository.graphBranches, ['refs/heads/other']);
+      expect(ideGraphRangeOf(repository.graphBranch), isNull);
+    });
   });
 }

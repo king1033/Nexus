@@ -459,16 +459,20 @@ void main() {
 
   group('shell', () {
     test('output, exit codes, and the shell staying where it went', () async {
-      h = await Harness.start(files: {'sub/f.txt': ''});
+      h = await Harness.start(files: {'子目录 space/f.txt': '', 'root.txt': ''});
       h.model.script.addAll([
         Reply.tool('Bash', {
           'command': 'echo out; echo err >&2',
           'description': 'Echo',
         }),
         Reply.tool('Bash', {'command': 'exit 3', 'description': 'Fail'}),
-        Reply.tool('Bash', {'command': 'cd sub', 'description': 'Go'}),
+        Reply.tool('Bash', {'command': 'cd "子目录 space"', 'description': 'Go'}),
         Reply.tool('Bash', {'command': 'ls', 'description': 'List'}),
         Reply.tool('Bash', {'command': 'cd /', 'description': 'Leave'}),
+        Reply.tool('Bash', {
+          'command': 'test -f root.txt && printf returned',
+          'description': 'Check project directory',
+        }),
         Reply.tool('Bash', {
           'command': 'sleep 5',
           'description': 'Wait',
@@ -477,7 +481,7 @@ void main() {
         Reply.text('ok'),
       ]);
       await h.turn('run');
-      final [echo, fail, _, list, leave, slow] = h.toolResults;
+      final [echo, fail, _, list, leave, back, slow] = h.toolResults;
       expect(echo['content'], 'out\nerr');
       expect((echo['tool_use_result'] as Map)['stderr'], 'err');
       expect(fail['is_error'], isTrue);
@@ -487,6 +491,7 @@ void main() {
         '${leave['content']}',
         contains('Shell cwd was reset to ${h.cwd}'),
       );
+      expect(back['content'], 'returned');
       expect('${slow['content']}', contains('timed out'));
     });
 

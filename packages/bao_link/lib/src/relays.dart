@@ -1,16 +1,6 @@
-/// BaoCode's relays, for when two ends cannot reach each other directly:
-/// both keep to them, and a connection goes through one until a direct
-/// path is found, or for good when none is. More than one, in different
-/// places: an end sends through all it knows of the other's until a path
-/// is chosen, so one being down holds nothing up.
-///
-/// A relay only passes along what is sealed between the two ends; it
-/// cannot read it.
-const defaultLinkRelays = [
-  'https://relay-us1.baocode.dev',
-  'https://relay-hk1.baocode.dev',
-  'https://relay-jp1.baocode.dev',
-];
+/// BaoCode's built-in relay for when two ends cannot reach each other directly.
+/// It only passes along what is sealed between the two ends; it cannot read it.
+const defaultLinkRelays = ['https://relay-hk1.baocode.dev'];
 
 /// [text] as a relay URL (`https://host[:port]`, a bare host taken as
 /// https), or null when it is not one.

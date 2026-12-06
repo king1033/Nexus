@@ -1,51 +1,112 @@
 # Nexus 路线图
 
+> 本项目进度快照源；同一事项只留一个当前状态，历史「下一步」不构成授权。
+
+## 当前阶段
+
+Nexus v2.0.9 私有正式版已交付。当前推进 BaoCode v2.0.12 全量移植，同时收尾新品牌标识实机确认和 Windows 升级体验。
+
 ## 上游基线
 
 BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://github.com/baocode-dev/baocode/commit/e71fe9fce1f5ba0734212461e0f0edcdaff6007f)。初始下载目录与该提交的受跟踪文件一致。同步操作见 [README](README.md#同步-baocode-上游)。
 
+## 进行中
+
+- 本地分批提交已完成 5 个提交。待拆分的改动包括完整 Windows 托盘恢复和异步文件定位、SSH 登录与远程历史、最近关注、远程文件引用、Flutter 品牌与安装器、关于与升级设置、工作流迁移。依赖锁文件的镜像及版本变更和旧素材、工具的清理分别核对归属。[移植提交边界](docs/upstream-sync-2.0.11.md#本地提交与验收边界)
+- BaoCode v2.0.12 全量移植的第 0 批已冻结。第 1 批本地 x64 候选已通过干净安装、CLI、浏览器桥、Windows 切窗和中文 IME 实测；同源 Git 模块通过 9 个 Windows 回环用例。允许 TCP 转发的 Windows SSH 首次部署、读文件和重连通过。在同一跳板测试场景中，旧候选首次部署需 5 次验证码，新 x64 候选只需 1 次。新候选已通过离线沙盒干净安装、首次部署、手动单次 OTP 恢复原会话、认证拒绝及退出清理。2026-12-02 19:49 因环境无法提供，第 1 批跳过真实 2FA 跳板、安装后跨 Windows 用户隔离、原生 Git Credential Manager 弹窗和 Windows Arm64 单次 OTP 验证。发布候选使用同一提交的七平台 CI 产物复验。[全量移植台账](docs/plans/2026-12-02-baocode-full-port.md#第-1-批--windows-与-ssh-可靠性)
+- 第 2 批已完成定向验收：对话正确性、用量、Gemini 协议和模型目录。NovAPI 继续由 BaoCode 在线推荐源提供，不在 Nexus 重复收录；Antigravity 冷启压缩归第 5 批。第 3 批 3A 至 3D 均已通过定向验收。第 4 批 4A 至 4D 已通过定向验收；4E 的只读插槽、文件提及、最近关注和长轮分页已复验，Windows x64 本地候选通过干净安装、CLI 转发、协议定位和原生剪贴板验收。真实 WSL 未验，真实远端 SSH 联验按用户决定暂缓；七平台 CI 及发布仍独立。[第 4 批施工清单](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 第 5 批 5A 已通过 Windows 定向与回环 RPC 验收。5B 的 ACP 执行、SSH 设置「检查 ACP」、按主机选择聊天模型及查看配额已通过 Windows 离线验收。模型与用量探测通过 WSL 中的 Linux x64 编译产物离线验证，桌面端与 SSH 服务端各用现有数据根。SSH 设置的「登录 ACP」已通过 Windows 离线验收，支持回环与手动授权码，登录成功后刷新同一主机的模型。真实 CLI 授权方式、凭据归属、真实 SSH 和候选包待验。2026-12-06 19:46，#016 的远端 ACP 自动下载安装移至后续迭代，本轮验收使用预装受支持 CLI 的 SSH 主机。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+
+- 5C 已接入 ACP 前台队列交接、子工具分流、普通子 Agent 历史与实时续流、后台命令补判和输出预览。Swarm 工作者的磁盘记录和实时工具按名称与参数逐条合并，覆盖重复调用、晚落盘和同名成员替换。Swarm 与窄侧栏共 88 项定向回归通过，已目检组件截图。真实 CLI、跨时区顺序、SSH 和 Windows 候选包待验。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+
+- 5D 的 Windows Plan 文件打开、ACP 命令目录、斜杠参数、附件顺序、`/compact` 回合隔离和排版注入通过离线回归。ACP 模式选择器已接入原生 Plan，支持计划审核、退回和明确开始；旧 CLI 拒绝切换时结束该回合。手动 `/compact` 已通过离线回归，只有当前会话的新摘要得到确认才写入压缩边界。原生 ACP 窗口跟随 CLI，连通性测试按项目主机探测所选模型，两项通过离线回归。`/plan` 已接入原生模式，单独输入只切换，附任务时先确认再发送。自动压缩识别与冷启动用量见 5E，真实 CLI 和 SSH 待验。[5D 施工台账](docs/plans/2026-12-02-baocode-full-port.md#5d--施工顺序与验收)
+
+- 2026-12-04 03:27，5F 本机 ACP 配额和标题优先级通过 Windows 定向用例。5G 空闲连接回收及原会话续接通过 129 项离线回归，1 项符号链接权限跳过；Bot 保留原工具白名单与内核范围。真实 CLI、账号和 SSH 待验。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+
+- 2026-12-04 08:28，第 6 批手机会话重开时后台计算大型历史摘要，并在同一连接内缓存稳定条目。121 项 Windows 定向测试通过，覆盖缓存淘汰、并发关闭和重开、桌面重读、分页、流式追加和 ACK 背压。待发队列、任务停止、单中继自愈及大文件编解码已做离线验证。2026-12-04 09:12，#081 的 Windows x64 便携隔离候选通过独立启动和原版／fork 客户端回环连接、重连、未配对拒绝；40 轮 Rust 探针的 UDP 无响应场景中，首次收发中位数由 3,148 ms 降至 115 ms。2026-12-06 20:30，固定 fork 通过集成树 Cargo 离线 Release 构建和 66 项 Flutter 定向回归，2 项依赖独立中继程序的扩展用例跳过。关闭自动端口映射时，回环直连与本地中继重连均通过。真实手机、NAT 打洞、跨网络重连及实网中继待验。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-6-批--手机屏幕与虚拟显示)
+
+- 2026-12-04 13:17，第 6 批 #105 仅移植手机服务「自动端口映射」开关。默认开启，运行中切换须确认且不丢配对。104 项 Windows 定向用例通过（2 项可选中继程序用例跳过），原生回环直连与本地中继在关闭时均可用，中文界面已目检。路由器侧未验，不接公网地址或 DDNS。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#6b--手机大文件与中继选项)
+
+- 2026-12-04 14:08，第 6 批 #077 自动中继只保留 `hk1`，不迁移手动固定地址。公开健康端点从本机可达；55 项 Windows 定向用例通过，覆盖配对提示、旧固定列表与多中继回退，并目检中文设置。真实手机跨网连接待验。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#6b--手机大文件与中继选项)
+
+- 2026-12-04 19:58，第 6 批 #049 的正式 Windows 只读通道已接入配对及桌面逐次授权。真实 iroh 本机回环解码 3 帧 640 × 360 合成画面，93 项定向回归、严格分析及原锁文件下的 Windows x64 Release 通过。已目检解码画面和中文开关。2026-12-05 19:16，#117 接入硬件光标，原生像素断言和 16 项 Flutter 定向用例通过，正式助手从真实显示器生成 12 帧 H.264 并正常退出。#109 的分辨率枚举通过定向回归和真实显示器探针，切换仍受远控授权限制。2026-12-05 23:04，#119 确认退出会撤销共享并等待助手清理，52 项定向测试通过。2026-12-06 02:03，#074／#097／#099 接入独立许可的基础远控、本地输入优先和输入注入标记，31 项定向回归、模拟 Win32 断言、严格分析和 x64 Release 编译通过。#109 已接入临时分辨率切换、采集重启和会话结束时的条件恢复，33 项定向测试、原生模拟和 x64 Release 通过。2026-12-06 07:43，#101／#103 接入无显示器返回和 Windows 会话断开撤销，34 项定向测试、两组原生回归及 x64 Release 通过。发布方的 x64／Arm64 驱动存档通过哈希和 Authenticode 校验，内核策略校验未通过。虚拟显示后来已接入桌面请求及管理员逐次确认。2026-12-06 19:01，#103 按 Nexus 行为收口。活动 RDP 支持只读预览，断开撤权，会话由用户通过 Windows 恢复。真实 RDP 和完整 Arm64 预验包仍待验证。2026-12-06 09:16，#103 的可选 x64 安装包通过构建脚本编译，包含原始驱动 ZIP 和 MIT 许可证。架构错配与改包被拒绝，Arm64 仅验证归档预处理。2026-12-06 07:54，#074 的 Unicode 文本沿用远控授权和本地让权，14 项屏幕通道用例、原生模拟、严格分析和 x64 Release 通过。2026-12-06 08:07，#074 接入语义快捷键和修饰键位图组合，20 项屏幕链路测试、原生回归和 x64 Release 通过。2026-12-06 08:36，#074 接入逐次确认的剪贴板文本读写，36 项定向测试、严格分析和 x64 Release 通过，已目检中文确认卡。真机、安装和共享中的 Restart Manager 联验待做。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#6c--屏幕输入与虚拟显示的验收门槛)
+
+- 2026-12-04 07:47，第 7 批 Windows x64 Release 通过冷启文件定位和运行中转发验证，原冷启失败来自脚本对无文件夹编辑器的持久化状态误判。手动升级、身份和浏览器共享定向测试已通过。2026-12-05 23:21，#111 在中文 Windows（ACP 936）通过最新集成树的 x64 Release 和 Inno Setup 重建，锁文件不变。未签名预验包包含屏幕助手、SSH 转接程序和同一工作树编译的四平台服务端。两次离线沙盒尝试均未产生安装日志，干净安装未验。同源七平台候选及真实 SSH 待验。2026-12-06 20:41，选定集成树为候选源码，核对 56 个两树同路径差异。169 项相关回归及当前 Windows x64 Release 本地构建通过。候选提交待固定。[第 7 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-7-批--nexus-适配与候选交付)
+
+## 待办
+
+- 4B 同场景复测未测得热切换提速；首帧历史列表构建与布局仍是后续性能定位的重点。[耗时定位](docs/upstream-sync-2.0.11.md#热切换耗时定位)
+
 ## 最近完成
 
-- 2026-11-29 12:05 更新项目约定、开发工作流及贡献指南。保留双端合入核对和未提交改动保护，明确分支默认保留，删除须人工明确授权，不由合并或检查自动触发。[项目约定](AGENTS.md) · [分支合并与清理](docs/development-workflow.md#分支合并与清理) · [贡献指南](CONTRIBUTING.md)
-- 2026-11-29 11:43 更新 Nexus 私有交付工作流和安装说明，区分草稿、私有预发布、私有正式版及其授权范围，并补齐首次启动的模型和浏览器共享配置。[开发工作流](docs/development-workflow.md) · [私有正式版操作](docs/release.md#转为私有正式版) · [首次启动](README.md#首次启动)
-- 2026-11-29 11:22 将 Nexus v2.0.9 Windows x64 转为私有正式版。`v2.0.9` 标签指向已验收安装包的构建提交 `d504b91`，正式版沿用 CI 运行 `46200876994` 的 EXE。[发布页](https://github.com/king1033/Nexus/releases/tag/v2.0.9)
-- 2026-11-29 10:26 更新 Nexus AI 开发工作流及交付文档，明确候选提交与合并检查的归属、离线安装卸载、联网 SSH 实测和私有草稿校验条件，修订随包 SSH 服务端的排障指引。[AI 开发工作流](docs/development-workflow.md) · [安装包文档](docs/release.md) · [SSH 排障](docs/ssh-remote.md#12-故障排查)
-- 2026-11-29 09:51 完成 Windows x64 CI 候选包 `46200876994` 的代表性 SSH 验收。Nexus 在 Windows Sandbox 中连接本机 WSL 内的隔离 Linux x64 测试主机，打开远程项目并读取预置文件。[验收记录](.tmp/ci-ssh-46200876994/verification.json)
-- 2026-11-29 08:48 完成 Windows x64 CI 候选包 `46200876994` 的卸载复验。干净安装和同版本覆盖安装后均清理 `nexus.cmd` 及对应用户 `PATH` 条目，BaoCode 和两款应用的数据保留。[卸载核对](.tmp/ci-uninstall-46200876994/results/uninstall-checks.json)
-- 2026-11-29 07:52 完成卸载修复提交 `d504b91` 的 Windows x64 CI 候选包构建，取得安装 EXE 和同次运行的七种 SSH 服务端。[CI 构建](https://github.com/king1033/Nexus/actions/runs/46200876994)
-- 2026-11-29 04:30 修复当前用户卸载后残留 `nexus.cmd` 及用户 `PATH` 的问题。卸载器确认脚本属于当前安装后清理命令和匹配路径，保留用户数据和无关命令。本地新包通过干净安装及原 CI 包同版本覆盖后卸载。[卸载实现](tool/baocode.iss) · [覆盖安装证据](.tmp/windows-uninstall-fix/results/uninstall-overlay.log)
-- 2026-11-29 02:27 完成候选提交 `c1acadb` 的 [Windows 安装包构建](https://github.com/king1033/Nexus/actions/runs/46172174761)。同次运行的 Windows x64 EXE 和七种 SSH 服务端已下载并校验，可进入实机验收。
-- 2026-11-29 01:30 创建私有 GitHub 仓库并推送首次提交。确认仓库可见性为私有，远端 `main` 指向本地候选提交 `c1acadb`。
-- 2026-11-29 00:57 建立 Nexus 独立 `main` 的首次提交，纳入 Windows 客户端、SSH 服务端、浏览器扩展、构建配置、测试和文档，作为后续 CI 构建的源码基线。
-- 2026-11-29 00:47 更新开发工作流、项目约定和安装包文档，明确本地预验与首次提交顺序、同次 CI 产物的核对方式及浏览器共享边界的验收条件。[AI 开发工作流](docs/development-workflow.md) · [安装包文档](docs/release.md)
-- 2026-11-29 00:37 修复扩展共享边界。只有精确命名为「Nexus」的黄色标签组可共享。组改色、改名或标签移出后撤销共享，并清理调试和录制状态。新本地安装包已通过离线实测。
-- 2026-11-28 23:19 完成 Windows 自动化回归。修复长历史复制和会话切换语义树问题、SSH 主机移除时的项目隐藏状态和 Windows 调试状态保存，并校正本机路径、界面交互和异步测试夹具。交付候选完成全量回归、静态分析和 Windows 定向检查。
-- 2026-11-28 17:21 修复便签合并顺序。创建时间相同的便签按编号升序合并，仍以最小编号的便签为目标。
-- 2026-11-28 16:45 修复 Windows 便签并发保存和代理探测误报。便签仍先写完整临时文件，仅在替换短暂受阻时重试；最终失败保留旧内容并抛出错误。代理探测将 Win32 错误码 `1225` 归类为「拒绝连接」，保留系统错误详情。
-- 2026-11-28 16:12 更新 Windows 开发、安装包、SSH、供应商导入、便签和手机连接说明。标注 BaoCode 上游 Goal、自动更新和商店资料的适用范围，并在 README 增加 SSH 使用入口。[Windows 开发](docs/windows.md) · [SSH 远程项目](docs/ssh-remote.md) · [供应商导入](docs/upstream-import.md)
-- 2026-11-28 15:43 精简 [README](README.md)、[贡献指南](CONTRIBUTING.md) 和 [项目约定](AGENTS.md)，同步 PR 模板，移除旧的 BaoCode 贡献门禁说明。
-- 2026-11-28 14:45 将项目目录更名为 `Nexus`，同步工作区首页的项目入口。
-- 2026-11-28 14:14 更新 [本地项目初始化](docs/development-workflow.md#本地项目初始化)，补充按锁文件恢复依赖、按 Git 状态执行初始化及核对忽略规则的步骤。通过源码检查后，在项目根目录对现有空 `main` 重跑 `git init`。
+- 2026-12-04 03:13 #139 和 #148 通过 Windows 离线验证。本机 ACP 设置可见账号并支持模型缓存和显式刷新。2 项测试通过，已目检设置截图。真实 Google 账号和 CLI 待验。[5F ACP 账号与模型缓存](docs/plans/2026-12-02-baocode-full-port.md#5f--acp-账号与模型缓存)
+- 2026-12-04 03:03 #086 ACP 搜索来源通过 Windows 定向回归。当前回合的搜索来源按查询补齐，保持工具结果和回复的顺序。118 项通过，1 项因 Windows 符号链接权限要求跳过。真实 CLI 和实际 SSH 待验。[5F ACP 搜索来源](docs/plans/2026-12-02-baocode-full-port.md#5f--acp-搜索来源)
+- 2026-12-04 02:12 #015 ACP 自动记忆通过本机与 SSH 回环离线验证。新会话读取所属主机的项目记忆索引，写入遵循现有工具审批。99 项通过，1 项因 Windows 符号链接权限要求跳过。[5E ACP 自动记忆](docs/plans/2026-12-02-baocode-full-port.md#5e--acp-自动记忆)
+- 2026-12-04 01:58 #025 的内核切换提示、跨页折叠和图片刷新通过 Windows 定向验收。对话历史可还原切换方向，翻页保留正在阅读的内容。本次扩展回归发现 1 项既有窄侧栏溢出，真实 CLI、SSH 与候选包待验。[5E 内核切换与查看器](docs/plans/2026-12-02-baocode-full-port.md#5e--内核切换与查看器)
+- 2026-12-04 01:24 5E 跨内核移交通过 118 项 Windows 定向测试。Antigravity ACP 接手只补未同步历史，长预览保留最新结论，原记录不改写，失败可重试。本机和 SSH 回环已验；真实 CLI、SSH 和候选包未验。[5E 跨内核移交](docs/plans/2026-12-02-baocode-full-port.md#5e--跨内核移交)
+- 2026-12-04 00:48 5E 的 ACP 自动压缩识别通过 Windows 离线验收。成功回合只对所属会话的新完成摘要显示自动压缩分隔线；用量下降本身不触发，回复仍保留。[5E 自动压缩](docs/plans/2026-12-02-baocode-full-port.md#5e--自动压缩识别)
+- 2026-12-04 00:24 5E 的 ACP 实时用量和手动压缩后恢复通过 Windows 离线验收。回复未结束时已能更新上下文指示和明细；重开会话时仍可恢复保存的压缩后用量。[5E 实时用量](docs/plans/2026-12-02-baocode-full-port.md#5e--回合内实时用量)
+- 2026-12-03 22:21 5D ACP 模型入口通过 Windows 离线验收。原生 ACP 隐藏窗口设置；SSH「检查 ACP」返回的目录可在同一连接选择模型做流式连通性测试，不自动登录。[5D 施工台账](docs/plans/2026-12-02-baocode-full-port.md#5d--施工顺序与验收)
+- 2026-12-03 18:41 5C 接入运行中普通子 Agent 续流。主回合结束后仍能在原任务卡看到新增步骤；能确认一致的 ACP 工具不重复显示。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 18:08 5C 接入独立后台任务输出。所属主机读取日志末尾，桌面任务卡和终端原位更新，支持复制；预览不写入历史。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 17:45 5C 接入从主会话日志识别后台命令。仅在当前主会话的记录与正在运行的命令唯一匹配时推进队列；不读取独立任务输出。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 16:18 5B 已接入 SSH 设置「登录 ACP」。用户确认后打开浏览器，成功后刷新当前主机的模型，断线或离开设置页会结束尝试。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 15:41 5B 在已连接的 SSH 主机行提供「ACP 配额」，显示各配额窗口的剩余比例与本机重置时间。断线或离开设置页会取消查询。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 11:07 5B 首个检查点通过离线验收。ACP 会话由项目主机启动、保存和回收，同项目联接可以恢复，审批沿用桌面。远端模型选择器未开放。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 10:34 5A 在独立集成工作树完成主机内核与模型隔离。SSH 配置别名的内核选择不改写 OpenSSH 配置；已连接的主机可刷新 CLI，旧服务端提示更新。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 10:00 4E Windows x64 本地候选通过干净安装和关键入口验收。已安装应用显示只读插件标签，CLI 与协议可定位文件，原生剪贴板跨进程、跨项目保留富文件引用。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 08:59 完成 4D 工作台与设置。空项目重启后可恢复，重复用量行切换主题可保留展开项，供应商操作移到标题区，支持 Git 提交信息规则和显式开启的文件自动保留。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 08:28 完成 4C 对话交互验收。最近关注跨主机排名，发送快捷键可即时切换，聊天支持跨日时间、任务里程碑、富内容复制与可取消润色。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 07:45 完成第 4 批 4B 定向验收。行内编辑开合不跳位，视口上方折叠不再产生尾部空白；工作区状态编码和 SSH 随包首装压缩移到后台，保留刷盘及原有上传路径。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 03:23 完成第 4 批 4A 定向验收。聊天内查找可定位未加载旧消息；本机与 SSH 服务端各查自己的记录，生产不会把正文复制到持久化索引。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 01:42 完成 BaoCode 第 3 批 3D 定向验收。IDE 与聊天终端支持 Unicode 15 字宽；已有终端可即时切换选中即复制，Windows 支持 `Shift+Insert` 并区分小键盘 Insert 与数字 0。[第 3 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-3-批--文件ide-与终端)
+- 2026-12-02 23:17 完成 BaoCode 第 3 批 3A 定向验收。IDE 与聊天预览、Agent 文件工具、Git 输出和搜索接入多编码支持；搜索替换保留旧编码，文件写入拒绝有损转码，LSP 编辑遵守目标文档换行。[第 3 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-3-批--文件ide-与终端)
+- 2026-12-02 11:51 在 `site/nexus-website` 完成本地提交 `9be7492`（官网迁移收尾）、`c304fb5`（Windows 文件路径与托盘启动顺序）、`fc7dad8`（回复建议）、`80aa705`（品牌素材与平台图标）和 `a74f45f`（两份上游文档归档）。截至该批提交，分支尚未推送，安装包待基于最终源码构建。[官网维护](site/README.md) · [移植记录](docs/upstream-sync-2.0.11.md#本地提交与验收边界) · [品牌素材](docs/branding/README.md)
+- 2026-12-02 11:12 Nexus 官网只构建中英文首页和 Windows x64 安装页。首页按打开本地或 SSH 项目、处理「最近关注」、审阅改动组织，单列浏览器共享说明。安装页引导获授权的用户去 GitHub 下载并校验、安装或升级，BaoCode 官网仅作为第三方入口。清理旧下载脚本、图标预载副本、3 个旧哈希文件和旧音效，共 6 个资源、约 232 KB。保留 20 张历史截图及旧页面和兼容数据。本次改动限本地。[官网维护](site/README.md)
+- 2026-12-02 10:04 「设置 → 关于」保留「Nexus 基于开源项目 BaoCode。」的来源说明，移除上游 Star 邀请文案、BaoCode 官网和更新日志入口。GitHub 行与 Star 按钮指向 Nexus 仓库，Star 弹窗和命令文案同步。「Nexus 问题反馈」显示 Nexus Issues 地址，点击「打开」进入该地址。[使用说明](README.md#参与开发)
+- 2026-12-01 19:52 网站页眉品牌按源码显示「Nexus」，移除强制全大写样式。
+- 2026-12-01 18:42 Nexus 网站不再占用 BaoCode 域名。`wrangler.jsonc` 移除 `baocode.dev` 的 `custom_domain` 路由，站点只在 `http://127.0.0.1:4322/` 本地构建预览；首页、下载页、更新日志、隐私、推送和上游页的 `hreflang` 自链接改为相对路径，更新日志生成器同步调整。[网站维护说明](site/README.md)
+- 2026-12-01 18:23 Nexus 官网下载页、手机设置和更新设置统一以 Nexus 为主体。官网不支持手机版、macOS、Linux 和 Windows Arm64 时标注「Nexus 暂不支持，敬请期待」；客户端仅保留打开 BaoCode 官网的第三方外链，已撤销上一版 BaoCode 替代下载页。[网站维护说明](site/README.md)
+- 2026-12-01 16:52 Nexus 的「检查更新」打开手动升级设置。页面展示当前版本，提供私有 GitHub Releases 入口、Windows x64 安装包校验与覆盖安装步骤，以及 BaoCode 桌面版更新说明。[安装与升级](docs/release.md#安装与升级)
+- 2026-12-01 15:46 改写 Nexus 中英文首页，介绍 Windows Agent 工作台、SSH 远程项目、最近关注与浏览器共享。首屏使用 Windows 实机演示截图，下载入口指向对应语言的安装指南。[网站维护说明](site/README.md)
+- 2026-12-01 15:06 完成已固定任务栏入口的覆盖升级验收。原入口可启动新版，重新固定可刷新旧图标。随后核对 Microsoft 的 Shell 通知和固定接口文档，常规升级建议保留现有入口与重新固定说明。[安装与升级](docs/release.md#安装与升级)
+
 
 ## 最近验证
 
-- 2026-11-29 12:05 通过本地 Git 与 GitHub API 确认两端均只剩 `main`，指向 `04b3624`。祖先检查确认已删除的本地、远端卸载修复分支顶端 `5a9bff9`、`d504b91` 分别已合入对应的 `main`。通过 GitHub API 确认合并后自动删除已关闭。复核人工授权规则、文档链接、章节锚点及 `git diff --check`，均通过。[GitHub 分支](https://github.com/king1033/Nexus/branches)
-- 2026-11-29 11:43 对照 GitHub 元数据、安装包校验记录、工作流配置和 v2.0.9 界面源码核对文档。仓库仍为私有，正式版标签指向 `d504b91`，附件与验收包一致。正式版记录提交 `acb549f` 的 [Windows checks](https://github.com/king1033/Nexus/actions/runs/46220278398) 通过。新增文档链接、章节锚点和差异检查通过。
-- 2026-11-29 11:22 通过 GitHub API 确认 v2.0.9 已转为正式版，仓库可见性为私有，远端标签指向 `d504b91`，附件 ID 仍为 `806759661`。从正式版重新下载 EXE，SHA-256 与已验收安装包一致，签名状态为 `NotSigned`。[正式版校验记录](.tmp/release-v2.0.9/stable/verification.json)
-- 2026-11-29 10:54 通过 GitHub API 确认 v2.0.9 已发布为预发布版，仓库仍为私有，远端标签指向 `d504b91`。从发布页重新下载 `Nexus-2.0.9-setup.exe`，SHA-256 为 `c97ed156adbb9e4c14560b7d86d301907567e5d1a2021016547cbca7c902dc0f`，与验收包一致，签名状态为 `NotSigned`。`main` 提交 `53c48be` 的 [Windows checks](https://github.com/king1033/Nexus/actions/runs/46216507343) 通过。[发布校验记录](.tmp/release-v2.0.9/published/verification.json)
-- 2026-11-29 10:26 对照 CI 配置、Git 历史和 GitHub 只读元数据核对交付文档。候选构建与合并检查的提交归属正确，草稿附件回下载件与候选 EXE 的 SHA-256 一致，签名状态为 `NotSigned`。SSH 证据覆盖七种随包服务端的哈希比对及 Linux x64 实际连接。新增链接、章节锚点和 `git diff --check` 通过。
-- 2026-11-29 10:14 核对 v2.0.9 预发布仍为草稿，且目标提交与 CI 安装包源码一致。从草稿重新下载附件，SHA-256 为 `c97ed156adbb9e4c14560b7d86d301907567e5d1a2021016547cbca7c902dc0f`，与已验收安装包一致。合并后的 [Windows checks](https://github.com/king1033/Nexus/actions/runs/46213508605) 通过。[草稿校验记录](.tmp/release-v2.0.9/draft.json)
-- 2026-11-29 09:51 在联网 Windows Sandbox 中使用候选包 `46200876994` 和独立测试密钥连接本机 WSL 中的临时 OpenSSH 服务。Nexus 状态栏显示已连接，IDE 文件树列出 `ssh-check.txt`，编辑器正文与远端预置内容一致。首次引导安装的服务端版本为 `2.0.9.42-3eb0936160a4`，SHA-256 与同次 CI 的 Linux x64 二进制一致。实际连接范围为 Linux x64。[校验数据](.tmp/ci-ssh-46200876994/verification.json) · [编辑器截图](.tmp/ci-ssh-46200876994/exchange/remote-file-read.png)
-- 2026-11-29 08:48 使用 [CI 运行 46200876994](https://github.com/king1033/Nexus/actions/runs/46200876994) 的安装包，在离线 Windows Sandbox 实测当前用户干净安装、开始菜单启动、命令面板安装 `nexus.cmd`、CLI 和 `nexus://` 行列定位及卸载。旧 CI 包启用命令后，同版本覆盖及卸载通过。10 个边界用例通过，覆盖脚本归属、符号链接和异常 `PATH`，核对无关条目、注册表值类型和机器 `PATH`。两款应用数据保留，BaoCode 冷启动和协议定位通过。Edge 自动化首次超时，改用新建的隔离配置后验证 BaoCode 原生握手及页面读取通过。安装目录内七种 SSH 服务端及清单均与同次产物匹配。[卸载核对](.tmp/ci-uninstall-46200876994/results/uninstall-checks.json) · [覆盖及边界回归](.tmp/ci-uninstall-46200876994/results/regression.log) · [BaoCode 握手](.tmp/ci-uninstall-46200876994/results/coexist-browser-after-clean-profile.json) · [SSH 文件校验](.tmp/ci-uninstall-46200876994/results/installed-ssh.json)
-- 2026-11-29 07:52 核对 CI 运行 `46200876994` 成功且使用完整提交 `d504b915c82d045ca3cffff591718f80d7e4064e`。下载同次运行的安装包和 SSH 产物，EXE 的 SHA-256 为 `c97ed156adbb9e4c14560b7d86d301907567e5d1a2021016547cbca7c902dc0f`。七种服务端均通过清单、压缩包大小、SHA-256 和解压比对，版本为 `2.0.9.42-3eb0936160a4`。同一提交在本地运行 Windows checks 的静态分析和六个定向测试套件，92 项通过、6 项跳过。[产物校验记录](.tmp/github-ci-candidate/run-46200876994/verification.json) · [静态分析](.tmp/github-ci-candidate/uninstall-fix/analyze.log) · [定向测试](.tmp/github-ci-candidate/uninstall-fix/tests.log)
-- 2026-11-29 04:34 用隔离 Release 和同次 CI 的七种 SSH 服务端编译本地 x64 修复包，核对 1,600 个打包输入及 EXE SHA-256 `dbb719e2978f5ccec2bd0448160ed70a25d66094469b4371e637a58948064878`。离线 Windows Sandbox 实测新包干净安装、UI 启用命令及 CLI 定位，再卸载通过；原 CI 包经命令面板启用后，同版本覆盖安装并卸载通过。10 个边界用例通过，覆盖其他安装、未启用、符号链接、空或缺失 `PATH`、不支持或格式异常的 `PATH`；核对其余条目、原值类型及机器 `PATH` 保留。BaoCode 冷启动、协议定位和浏览器握手复验通过；两款应用的数据标记及 BaoCode 入口保留。Windows 产品标识测试 2 项通过。[候选校验](.tmp/windows-uninstall-fix/installers/final/candidate.json) · [卸载核对](.tmp/windows-uninstall-fix/results/uninstall-checks.json) · [覆盖安装与边界回归](.tmp/windows-uninstall-fix/results/regression.log) · [BaoCode 握手](.tmp/windows-uninstall-fix/results/coexist-browser-after-retry.json)
-- 2026-11-29 03:02 在禁网 Windows Sandbox 验收 [CI 运行 46172174761](https://github.com/king1033/Nexus/actions/runs/46172174761) 的 Nexus 2.0.9 x64 EXE。当前用户干净安装、开始菜单启动、默认数据目录、命令面板安装 `nexus.cmd`、行列定位、单文件冷启动和无效路径恢复、独立窗口 `-n`／`-r`、编辑落盘与重开通过。重复启动的验收脚本曾报非全新状态；先启动的实例独立完成安装并通过核验。七种已安装 SSH 服务端与同次 CI 产物匹配，未连接 SSH 主机。真实 Edge 的共享条件、撤销与恢复通过；Nexus 实际对话经环回测试模型列出共享页、读取其正文并拒绝未共享页，未调用真实模型供应商。[安装与 SSH](.tmp/windows-ci-acceptance/results/browser-staged.log) · [共享边界](.tmp/windows-ci-acceptance/results/boundary-staged-result.json) · [对话](.tmp/windows-ci-acceptance/results/chat-result.png)
-- 2026-11-29 03:02 同一 CI 包与官方 BaoCode 2.0.9 在沙盒并存。双向 URI 均到达正确实例并打开文件至第 3 行第 5 列；BaoCode 首次未自动置前，复测通过，Nexus 卸载后也观察到未自动置前但文件已定位。同一 Edge 中两款扩展各自握手并拒绝访问对方的测试页。Nexus 卸载器返回 0，应用、快捷方式、右键菜单、协议及原生宿主注册均移除，但 `nexus.cmd` 和用户 `PATH` 仍残留，卸载验收未通过。两款应用数据标记保留，BaoCode 的安装文件和注册入口未改变，冷启动、URI 定位及浏览器握手复验通过。[协议和阶段日志](.tmp/windows-ci-acceptance/results/coexist.log) · [双扩展](.tmp/windows-ci-acceptance/results/coexist-browser-dual.json) · [卸载核对](.tmp/windows-ci-acceptance/results/uninstall-checks.json) · [卸载后握手](.tmp/windows-ci-acceptance/results/coexist-browser-after.json)
-- 2026-11-29 02:27 核对 [Windows installer](https://github.com/king1033/Nexus/actions/runs/46172174761) 与 Windows 检查使用同一提交 `c1acadb`。下载同次运行的 `nexus-windows-x64` 和 `ssh-servers`，核对服务端版本 `2.0.9.42-c5df50aad5b5`、七种压缩包的大小和 SHA-256，以及解压内容与对应二进制一致。EXE 的 SHA-256 为 `862dd9c852260c1b15c8f38ce91bcb494f349689d0d1319473ae514ad105ff3d`。尚未安装或验证 SSH 连接。[产物校验记录](.tmp/github-ci-candidate/run-46172174761/verification.json)
-- 2026-11-29 01:45 候选提交 `c1acadb` 的 [Windows checks](https://github.com/king1033/Nexus/actions/runs/46170803546) 通过，覆盖静态分析及 Windows 产品标识、浏览器集成和 SSH 服务端选择的定向测试。
-- 2026-11-29 00:57 按 Git 忽略规则核对 4,928 个首次提交候选文件，与全量回归的冻结清单逐文件对比 SHA-256。浏览器共享边界回归 5 项通过，修复后的本地安装包和扩展脚本哈希与离线验收记录一致。
-- 2026-11-29 00:47 对照源码、现有 CI 配置、Git 状态和沙盒证据核对文档。相对链接及章节锚点检查通过，文档新增的 Node 扩展回归命令 5 项通过，现有本地候选包的 SHA-256 与记录一致。
-- 2026-11-29 00:37 扩展边界回归在旧脚本上 4 项失败，修复后 5 项通过。Flutter 浏览器定向测试 14 项通过、6 项跳过，静态分析通过。复用已验证的 x64 Release，核对 1,597 个随包输入中仅扩展后台脚本发生变化，重新生成 EXE。离线 Windows Sandbox 完成干净安装和开始菜单启动，核对已安装扩展哈希一致。Edge 分步复验通过原生握手、有效组读取、拒绝蓝色同名组和小写黄色组及未分组标签。改色或改名后清理调试和录制状态，恢复资格后重新可读。新 EXE SHA-256 为 `6ca3238878f8d6c33594961ef7a3dda5aa311a2f9cc046d3b1d3aed0d674e0a2`。[回归用例](test/browser/extension_sharing_test.cjs) · [构建记录](.tmp/browser-sharing-boundary/input/candidate.json) · [沙盒复验结果](.tmp/browser-sharing-boundary/results/boundary-staged-result.json)
-- 2026-11-29 00:03 用同一安装包的随包扩展，在隔离 Edge 中用空白页复验组名和颜色。黄色「Nexus」组可共享、无组和小写「nexus」黄组被排除，但蓝色「Nexus」组仍会被列入并判定为可共享，不符合「组名精确匹配且为黄色」的要求。源码确认共享枚举与判定只检查名称。首次提交和 CI 候选包暂缓。[边界结果](.tmp/windows-regression/installer-acceptance/results/browser-group-boundary.json)
-- 2026-11-29 00:01 在干净的离线 Windows Sandbox（10.0.26100）实测 SHA-256 为 `06e4fae49b4e9fd466634acfc75376a2e470f169cecbb8d36f7ee0c4fd22ffc9` 的 Nexus 2.0.9 安装包。当前用户安装、开始菜单启动、默认数据目录、用户 PATH 上的 `nexus.cmd -g`、`nexus://` 转发和定位均通过。初次自动操作命令面板超时，随后从设置安装命令并实测。单文件冷启动和缺失文件报错后打开有效文件通过；独立 IDE 窗口中 `-n` 打开新窗口，`-r` 在同一窗口句柄打开另一文件，均与界面光标位置一致。通过编辑器修改并保存测试文件，核对磁盘内容与关闭标签后重开的界面一致。Edge 随包扩展完成原生握手，默认创建黄色「Nexus」组，拒绝未分组测试页。其他组色见后续复验。隔离测试切换配置时，两次自动关闭窗口未在 8 秒内结束进程，脚本仅终止对应沙盒测试进程，未判定正常手动退出行为。[安装日志](.tmp/windows-regression/installer-acceptance/results/install.log) · [命令](.tmp/windows-regression/installer-acceptance/results/palette.log) · [协议](.tmp/windows-regression/installer-acceptance/results/protocol.png) · [单文件冷启动](.tmp/windows-regression/installer-acceptance/results/cold-file-first.png) · [独立窗口](.tmp/windows-regression/installer-acceptance/results/separate.log) · [保存重开](.tmp/windows-regression/installer-acceptance/results/editor-reopened.png) · [浏览器结果](.tmp/windows-regression/installer-acceptance/results/sandbox-browser.json)
-- 2026-11-28 23:19 离线构建 Windows x64 Release 和 Inno Setup 安装包。使用锁定依赖和经 SHA-256 核验的 WebView2 SDK。4,927 个构建输入与回归候选一致，核对了本地四种 SSH 服务端的架构、随包二进制及压缩包校验值。安装包 SHA-256 为 `06e4fae49b4e9fd466634acfc75376a2e470f169cecbb8d36f7ee0c4fd22ffc9`。隔离数据目录下，Release 直接打开工作区、带工作区与文件的命令冷启动、`-g` 行列定位及运行中转发通过。单文件冷启动未取得定位证据；Windows Sandbox 启动后未产生安装日志，实际安装入口和独立窗口仍待验收。[构建日志](.tmp/windows-regression/delivery-release-cached-sdk.log) · [打包日志](.tmp/windows-regression/delivery-pack-cached-sdk.log) · [产物校验](.tmp/windows-regression/delivery-local-artifacts.json) · [运行证据](.tmp/windows-regression/release-cold-cli/smoke.log)
+- 2026-12-06 17:48 #103 接入活动 RDP 会话的 GDI 只读预览。31 项 Flutter 定向测试、2 项 CTest、严格分析和 Windows x64 Release 构建通过，涵盖显示器绑定、采集断开与重新授权。真实 RDP 和自动接续待做。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#6c--屏幕输入与虚拟显示的验收门槛)
+- 2026-12-06 17:38 #101 新增桌面虚拟显示请求和独立管理员确认，33 项 Flutter 定向测试、4 项 CTest、严格分析和 x64 Release 通过，已目检中文设置并实跑工具帮助入口。跨权限弹窗联验、真实驱动和 RDP 待做。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#6c--屏幕输入与虚拟显示的验收门槛)
+- 2026-12-06 17:08 #103 补齐 Windows 屏幕共享的活动会话及普通桌面检查。模拟 RDP 断开与重连通过，旧会话保持失效。30 项 Flutter 定向测试、两组原生 CTest、本机普通桌面查询及 x64 Release 通过。RDP 实机和自动接续待做。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#6c--屏幕输入与虚拟显示的验收门槛)
+- 2026-12-06 12:45 #101／#103 的虚拟输出发现和独立管理员工具通过 30 项 Dart 定向测试、3 项 CTest、严格分析及 x64 Release 构建。普通安装包与可选驱动归档包均编译通过，配套工具的 `--help` 实测通过。真实驱动、手机和 Arm64 包待验。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#6c--屏幕输入与虚拟显示的验收门槛)
+- 2026-12-04 20:07，#049 的本地 Inno Setup 安装包编译通过，构建日志确认收录屏幕采集助手。安装实机按原决定暂缓。[第 6 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#6c--屏幕输入与虚拟显示的验收门槛)
+- 2026-12-04 00:10 ACP 手动压缩用量恢复通过 89 项 Windows 定向测试及 7 个 Dart 文件的严格分析与格式检查。本机和回环 RPC 替身覆盖重开、续接失败、模型窗口隔离与历史回放；真实 CLI、SSH 和候选包未验。[5E 施工台账](docs/plans/2026-12-02-baocode-full-port.md#5e--冷启动压缩用量)
+- 2026-12-03 22:53 ACP `/plan` 的 Windows 扩展回归 132 项通过、1 项组件夹具失败；修正夹具后单独复跑通过，已目检命令菜单。5 个 Dart 文件通过严格分析与格式检查。覆盖裸命令、附件、排队、拒绝与取消、旧请求不重放及 SSH 回环；真实 CLI 与 SSH 未验。[5D 施工台账](docs/plans/2026-12-02-baocode-full-port.md#5d--施工顺序与验收)
+- 2026-12-03 22:21 ACP 模型连通性通过 111 项 Windows 定向回归、22 个 Dart 文件严格分析与格式检查。替身和 SSH 回环覆盖正确选模、拒绝、取消、断线及回收；已目检 SSH 选模与测试结果。真实供应商、真实 SSH 和候选包未验。[5D 施工台账](docs/plans/2026-12-02-baocode-full-port.md#5d--施工顺序与验收)
+- 2026-12-03 22:13 ACP 上下文窗口通过 167 项 Windows 定向回归、7 个 Dart 文件严格分析和设置页截图目检。切换、拒绝及主机模型目录失效时不会沿用旧窗口。上一轮 Sonnet 200K 显示错误已修复并复验。真实 CLI 与 SSH 待验。[5D 施工台账](docs/plans/2026-12-02-baocode-full-port.md#5d--施工顺序与验收)
+- 2026-12-03 21:15 ACP 手动 `/compact` 通过 74 项 Windows 定向回归及 5 个 Dart 文件严格分析，覆盖摘要延迟、日志改写、取消、断线、恢复和 SSH 回环回归。真实 CLI 与 SSH 待验。[5D 施工台账](docs/plans/2026-12-02-baocode-full-port.md#5d--施工顺序与验收)
+- 2026-12-03 21:01 ACP Plan 通过 22 项 Windows 定向用例与 6 个 Dart 文件严格分析，覆盖旧 CLI 拒绝、取消、计划退回与明确开始，以及 SSH 回环先切换再发送。当时扩大回归暴露 Claude 模型选择器 200K 误显示为 1M，已在后续模型入口回归中修复并复验。[5D 施工台账](docs/plans/2026-12-02-baocode-full-port.md#5d--施工顺序与验收)
+- 2026-12-03 18:41 5C 普通子 Agent 实时续流通过 79 项 Windows 定向回归及 13 个 Dart 文件的严格分析和格式检查。回环 RPC 验证所属主机读盘与原卡更新，已目检子视图；真实 CLI、SSH 和候选包未验。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 18:08 5C 独立后台任务输出通过 73 项 Windows 定向用例、12 个 Dart 文件严格分析和格式检查，已目检任务终端。回环 RPC 验证输出来自服务端隔离目录，真实 CLI、SSH 和候选包未验。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 17:45 5C 主会话日志后台任务补判通过 64 项 Windows 定向回归及 6 个 Dart 文件的严格分析和格式检查。离线夹具覆盖同名并发、双报、日志重写、取消／断线和队列交接，回环 RPC 通过；真实 CLI、SSH 和候选包未验。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 17:18 普通 ACP 子 Agent 冷开／分页恢复通过 241 项 Windows 定向回归，8 项跳过，12 个文件通过严格分析与格式检查。回环 RPC 覆盖服务端旧记录恢复及兼容降级；真实 CLI 与 SSH 未验。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 16:58 5C 已接入部分通过 347 项 Windows 定向测试，8 项跳过；29 个 Dart 文件通过严格分析和格式检查。已目检 Swarm 工作者视图；回环 RPC 验证历史从服务端隔离目录读取。真实 CLI、SSH 和 Windows 候选包未验。[5C 施工与取舍](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 16:18 5B 登录通过 61 项 Windows 定向测试、15 个 Dart 文件的严格静态分析与格式检查，并完成入口与授权弹窗目检。真实 CLI、供应商账号、凭据归属、实际 SSH 和候选包待验。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 15:41 5B 的 SSH 配额界面通过 41 项 Windows 定向测试、严格分析、格式检查和界面目检。回环 RPC 验证请求归属及取消，窄窗口可滚动查看长结果。真实供应商、真实 SSH 和候选包待验。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 11:07 5B 通过 56 项 Windows 定向用例、严格静态分析和格式检查；编译的 Windows x64 服务端通过标准输入输出完整跑通离线 ACP 回合、停止及子进程回收。未运行原生 Linux、真实供应商或真实 SSH。[第 5 批施工台账](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 10:34 5A 通过 125 项不同的 Windows 定向用例、严格静态分析及组件目检，覆盖模型重载隔离、CLI 刷新、旧服务端与断线迟到结果。未运行 POSIX 原生登录 shell 测试，未构建 5A 安装包。[第 5 批验证记录](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm)
+- 2026-12-03 10:00 4E 通过 99 项定向测试及严格静态分析。同一哈希的未签名候选在离线 Windows Sandbox 通过干净安装，14 个已安装文件哈希与 Release 一致；实测 CLI、`nexus://`、原生富文件引用和只读标签。真实远端 SSH、原生图片剪贴板及七平台 CI 未验。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 08:59 4D 通过 185 项 Windows 定向测试、30 个 Dart 文件的格式检查与严格静态分析，以及供应商、用量、Git 规则与文件变更菜单组件目检。macOS 使用 Flutter 平台变体，Windows 安装包待 4E 联验。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 08:28 4C 通过 424 项 Windows 定向测试，1 个可选截图用例跳过。77 个 Dart 文件通过格式和严格静态分析，已目检最近关注、发送键、跨日时间、任务卡和 Markdown 折行。真实 SSH、原生剪贴板和候选安装包待联验。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 07:45 4B 通过 103 项定向测试、严格静态分析与动画关键帧目检。Windows Profile 同场景冷开 99.347 → 106.007 ms、热切换 96.842 → 97.983 ms、索引查询 2.897 → 3.069 ms，未测得提速。真实 WSL 跳过，SSH 与候选安装包待联验。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 03:23 4A 通过 44 项 Windows 定向测试、严格静态分析和 diff 检查。验证索引、回环 RPC、旧服务端降级、源文件移动／删除和跨页定位，已目检高亮与置顶消息没有重叠。真实 SSH 和候选安装包待联验。[第 4 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
+- 2026-12-03 01:42 3D Windows 终端通过 196 项定向测试、严格静态分析和 diff 检查。真实 ConPTY 验证输入回显和 Unicode 字宽，目检终端和设置开关。macOS／Linux 原生 PTY 和最终 Windows 安装包本轮未运行。[第 3 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-3-批--文件ide-与终端)
+- 2026-12-03 00:18 3C 文件与 Git 导航通过 139 项定向测试和严格静态分析，已目检远程主机对话框、两处搜索树、合并目录及 Git 双分支筛选。真实 WSL、SSH 和 Windows 候选安装包待联验。[第 3 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-3-批--文件ide-与终端)
+- 2026-12-02 23:45 3B 文件归属与 CLI 通过 168 项 Windows 定向测试和严格静态分析。已目检本机标签，覆盖同路径读写与搜索替换隔离、CLI 保存记录和错误主机拒绝。真实 SSH 与已安装的 `nexus.cmd` 待在候选包联验。[第 3 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-3-批--文件ide-与终端)
+- 2026-12-02 23:17 3A 编码接入收尾通过 75 项定向测试、4 项 Agent 文件工具回归及改动范围严格静态分析，已目检搜索替换结果。此前扩展回归有 4 项计划路径或钩子断言失败，未确认归因；真实 SSH 和 Windows 候选安装包未验。[第 3 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-3-批--文件ide-与终端)
+- 2026-12-02 22:51 第 3 批编辑器编码接入通过 75 项定向测试、严格静态分析和五个组件画面目检。覆盖重开、转码另存、换行切换以及外部只改 BOM 的写入冲突；未验真实 SSH 或安装包。[第 3 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-3-批--文件ide-与终端)
+- 2026-12-02 22:33 第 3 批首个检查点通过 61 项 Windows 定向测试及严格静态分析。修复 LSP 格式化混入异种换行；本地与本机 JSON-RPC 逐字节验证编码、换行、外部改写及 Windows 只读拒写。编辑器接入、实际 SSH 和安装包待验。[第 3 批施工记录](docs/plans/2026-12-02-baocode-full-port.md#第-3-批--文件ide-与终端)
+- 2026-12-02 21:59 Fable 5.2 目录、提示词与计价通过 226 项定向测试，8 项跳过，定向严格静态分析通过。本机模拟请求和 CLI 回放覆盖别名、默认模型、旧模型兼容、缓存和 Fast 计价；未调用真实模型或构建候选安装包。[验证记录与来源](docs/plans/2026-12-02-baocode-full-port.md#第-2-批--对话正确性与模型协议)
+- 2026-12-02 21:50 BaoCode 全量移植第 2 批 Gemini 协议通过 287 项定向测试及定向严格静态分析。回环端点验证 `/v1beta` 对话、工具调用、模型列表、图片响应、用量和错误处理；已目检上游和单模型设置。未调用真实 Gemini 服务或构建候选安装包。整库严格分析另有一处本轮未涉及的 Windows SSH 测试格式提示。[验证记录](docs/plans/2026-12-02-baocode-full-port.md#第-2-批--对话正确性与模型协议)
+- 2026-12-02 21:32 BaoCode 全量移植第 2 批上下文和用量通过 292 项定向测试，8 项跳过，严格静态分析通过。核对冷开会话的压缩后计数、模型和窗口切换、缓存字段兼容；已目检压缩分隔线与中文用量组件。Antigravity 冷启压缩未纳入本轮。[验证记录](docs/plans/2026-12-02-baocode-full-port.md#第-2-批--对话正确性与模型协议)
+- 2026-12-02 21:07 BaoCode 全量移植第 2 批追加回复与建议缓存通过 268 项定向测试，8 项跳过。核对旧历史、手机同步、页脚渲染及点击。在本机 JSON-RPC 验证同一会话中两个追加回复的独立分叉截点、旧分叉入口和无效输入。真实 SSH 部署和候选安装包留待发布候选复验。[验证记录](docs/plans/2026-12-02-baocode-full-port.md#第-2-批--对话正确性与模型协议)
+- 2026-12-02 19:39 单次 OTP 的本地 x64 候选通过离线 Windows Sandbox 干净安装，14 项已安装文件哈希一致。已安装应用通过 OTP 取消、单次首次部署、断线后静默等待、单次手动恢复原 RPC 会话、错误指纹与验证码拒绝、正常退出清理。6 份客机日志未发现测试凭据。42 项定向测试通过，定向静态分析无问题。Windows Arm64、安装后跨 SID 拒绝、真实跳板及七平台 CI 候选待验。[验收记录](docs/plans/2026-12-02-baocode-full-port.md#windows-单次-otp-产品接入)

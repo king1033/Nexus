@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../acp/server_agy_runtime.dart';
 import '../claude/claude_environment.dart';
 import '../claude/claude_sessions.dart';
 import '../claude/claude_settings_file.dart';
@@ -16,8 +17,10 @@ import '../git/git_runner.dart';
 import '../platform/app_paths.dart';
 import '../platform/machine_platform.dart';
 import '../protocol.dart';
+import '../rpc/resumable_channel.dart';
 import '../rpc/rpc_peer.dart';
 import '../search/local_search.dart';
+import 'server_agy.dart';
 import 'server_lsp.dart';
 import 'server_claude.dart';
 import 'server_cli.dart';
@@ -46,9 +49,15 @@ class RemoteServer {
     required this.dataDir,
     this.version = '',
     String? cliExecutable,
+    ServerAgyRuntime? agyRuntime,
     void Function(String message)? log,
   }) : _log = log ?? ((_) {}) {
     _streams = ServerStreams(peer);
+    _agy = ServerAgy(
+      peer,
+      _streams,
+      agyRuntime ?? ServerAgyRuntime(dataRoot: dataDir),
+    );
     _cli = ServerCli(
       peer,
       directory: p.join(dataDir, 'remote-cli'),
@@ -86,6 +95,7 @@ class RemoteServer {
   final String version;
   final void Function(String message) _log;
   late final ServerStreams _streams;
+  late final ServerAgy _agy;
   late final ServerCli _cli;
   late final ServerPty _pty;
   late final ServerTcp _tcp;
@@ -94,8 +104,27 @@ class RemoteServer {
   late final ServerSkills _skills = ServerSkills();
   final Map<String, LocalFiles> _files = {};
   final Map<int, _ServerProcess> _processes = {};
+  ResumableChannel? _channel;
   int _nextProcess = 0;
   Future<void>? _shutdown;
+
+  /// Binds the underlying [ResumableChannel] so watch streams coalesce while
+  /// unlinked and TCP / process outputs apply backpressure before hitting
+  /// [ResumableChannel.maxUnlinked].
+  void attachChannel(ResumableChannel channel) {
+    _channel?.removeDrainListener(_resumeProcesses);
+    _channel = channel;
+    channel.addDrainListener(_resumeProcesses);
+    _streams.attachChannel(channel);
+    _tcp.attachChannel(channel);
+    _agy.channel = channel;
+  }
+
+  void _resumeProcesses() {
+    for (final process in [..._processes.values]) {
+      process.maybeResume();
+    }
+  }
 
   void _register() {
     final handlers = peer.handlers;
@@ -119,12 +148,38 @@ class RemoteServer {
       return _filesOf(args)
           .read(args['path'] as String, force: args['force'] == true);
     };
+    handlers[RemoteProtocol.fsReadEncoded] = (params, _) async {
+      final args = paramsOf(params);
+      final decoded = await _filesOf(args).readEncoded(
+        args['path'] as String,
+        force: args['force'] == true,
+        encoding: args['encoding'] as String?,
+        defaultEncoding: args['defaultEncoding'] as String? ?? 'utf8',
+        autoGuess: args['autoGuess'] != false,
+        remember: args['remember'] != false,
+      );
+      return {
+        'text': decoded.text,
+        'encoding': decoded.encoding,
+        'guessed': decoded.guessed,
+      };
+    };
     handlers[RemoteProtocol.fsWrite] = (params, _) async {
       final args = paramsOf(params);
       await _filesOf(args).write(
         args['path'] as String,
         args['text'] as String,
         expectedText: args['expectedText'] as String?,
+      );
+      return null;
+    };
+    handlers[RemoteProtocol.fsWriteEncoded] = (params, _) async {
+      final args = paramsOf(params);
+      await _filesOf(args).writeEncoded(
+        args['path'] as String,
+        args['text'] as String,
+        expectedText: args['expectedText'] as String?,
+        encoding: args['encoding'] as String?,
       );
       return null;
     };
@@ -193,7 +248,10 @@ class RemoteServer {
       final args = paramsOf(params);
       final path = args['path'] as String;
       if (args['recursive'] != true) {
-        return _streams.open(watchDirectory(path).map((_) => null));
+        return _streams.open(
+          watchDirectory(path).map((_) => null),
+          coalesce: FlagStreamCoalescer(),
+        );
       }
       final excluded = {...?(args['excluded'] as List?)?.cast<String>()};
       return _streams.open(
@@ -202,6 +260,7 @@ class RemoteServer {
           skip: (dir) => excluded.contains(p.basename(dir)),
           onLimit: _log,
         ).map((event) => [event.path, event.change.index]),
+        coalesce: TreeWatchCoalescer(),
       );
     };
     handlers[RemoteProtocol.fsStat] = (params, _) async {
@@ -271,6 +330,7 @@ class RemoteServer {
     };
     handlers[RemoteProtocol.gitWatch] = (params, _) => _streams.open(
       watchRepositoryRecursively(paramsOf(params)['root'] as String),
+      coalesce: GitWatchCoalescer(),
     );
 
     // Processes.
@@ -303,6 +363,7 @@ class RemoteServer {
       final stderr = process.stderr
           .transform(const Utf8Decoder(allowMalformed: true))
           .join();
+      process.stdin.done.then<void>((_) {}, onError: (Object _) {});
       if (args['stdin'] case final String input) {
         process.stdin.add(utf8.encode(input));
       }
@@ -409,11 +470,27 @@ class RemoteServer {
           path,
           turns: turns,
           before: args['before'] as String?,
+          swarmBrainDir: args['swarm'] == true ? _agy.brainDir : null,
           bytes: args['bytes'] as int? ?? ClaudeSessions.pageBytes,
+          maxSingleTurnBytes:
+              args['maxSingleTurnBytes'] as int? ?? ClaudeSessions.maxTurnBytes,
         );
         return page.toJson();
       }
       return ClaudeSessions.read(path);
+    };
+    handlers[RemoteProtocol.claudeSearchEarlier] = (params, _) async {
+      final args = paramsOf(params);
+      final hits = await _sessions.searchProjectHistory(
+        args['path'] as String,
+        args['pattern'] as String,
+        caseSensitive: args['caseSensitive'] == true,
+        before: args['before'] as String,
+      );
+      return [
+        for (final hit in hits)
+          {'promptUuid': hit.promptUuid, 'occurrences': hit.occurrences},
+      ];
     };
     handlers[RemoteProtocol.claudeGoal] = (params, _) =>
         _sessions.goal(paramsOf(params)['id'] as String);
@@ -421,15 +498,20 @@ class RemoteServer {
       await _sessions.delete(paramsOf(params)['id'] as String);
       return null;
     };
-    handlers[RemoteProtocol.claudeFork] = (params, _) {
+    Future<String> forkClaude(Object? params, {bool throughReply = false}) {
       final args = paramsOf(params);
       return _sessions.fork(
         args['id'] as String,
         args['into'] as String,
         before: args['before'] as String?,
+        after: throughReply ? args['after'] as String : null,
         title: args['title'] as String?,
       );
-    };
+    }
+
+    handlers[RemoteProtocol.claudeFork] = (params, _) => forkClaude(params);
+    handlers[RemoteProtocol.claudeForkAfter] = (params, _) =>
+        forkClaude(params, throughReply: true);
     handlers[RemoteProtocol.claudeUsageOffBy] = (_, _) async {
       const setting = ClaudeEnvironment.essentialTrafficVariable;
       final value = (await ClaudeEnvironment.of())[setting];
@@ -471,9 +553,13 @@ class RemoteServer {
 
   Map<String, Object?> _track(Process process) {
     final id = ++_nextProcess;
-    _processes[id] = _ServerProcess(peer, id, process, () {
-      _processes.remove(id);
-    });
+    _processes[id] = _ServerProcess(
+      peer,
+      id,
+      process,
+      () => _processes.remove(id),
+      channel: () => _channel,
+    );
     return {'id': id, 'pid': process.pid};
   }
 
@@ -492,9 +578,12 @@ class RemoteServer {
   /// Ends every process the server started (politely, then killed),
   /// closes its streams and listeners: once, however often asked.
   Future<void> shutdown() => _shutdown ??= () async {
+    _channel?.removeDrainListener(_resumeProcesses);
+    _channel = null;
     await Future.wait([
       for (final process in [..._processes.values]) process.stop(),
       _pty.stopAll(),
+      _agy.stopAll(),
       _streams.closeAll(),
       _tcp.closeAll(),
       _lsp.cancelAll(),
@@ -508,21 +597,25 @@ class RemoteServer {
 /// A process the server started for the app: its output as
 /// [RemoteProtocol.processOutput], its end as [RemoteProtocol.processExit].
 class _ServerProcess {
-  _ServerProcess(this._peer, this.id, this._process, this._gone) {
+  _ServerProcess(
+    this._peer,
+    this.id,
+    this._process,
+    this._gone, {
+    required ResumableChannel? Function() channel,
+  }) : _getChannel = channel {
     _process.stdin.done.then<void>((_) {}, onError: (Object _) {});
     // Their ends, known from the start: a stream may close before the
     // exit is seen.
-    final out = _process.stdout
-        .listen((data) => _send(1, data))
-        .asFuture<void>()
-        .catchError((Object _) {});
-    final err = _process.stderr
-        .listen((data) => _send(2, data))
-        .asFuture<void>()
-        .catchError((Object _) {});
+    _outSub = _process.stdout.listen((data) => _send(1, data));
+    _errSub = _process.stderr.listen((data) => _send(2, data));
+    final out = _outSub.asFuture<void>().catchError((Object _) {});
+    final err = _errSub.asFuture<void>().catchError((Object _) {});
     unawaited(() async {
       final code = await _process.exitCode;
-      // Its last output first.
+      // Its last output first (unless already paused under extreme unlinked
+      // backpressure, in which case let the short timeout bound waiting).
+      if (_paused && (_getChannel()?.linked ?? true)) maybeResume();
       await Future.wait([out, err])
           .timeout(const Duration(seconds: 2), onTimeout: () => const []);
       _gone();
@@ -531,17 +624,58 @@ class _ServerProcess {
     }());
   }
 
+  /// Backpressure watermarks on [ResumableChannel.unackedLength]:
+  /// - while linked: pause stdout/stderr reads above 32 MB so a slow jump host
+  ///   cannot accumulate >128 MB unacked and trigger instant overflow on drop;
+  /// - while unlinked: let background agents run freely up to 128 MB, then
+  ///   pause before hitting the 256 MB [ResumableChannel.maxUnlinked] ceiling.
+  static const linkedHighWatermark = 32 << 20;
+  static const unlinkedHighWatermark = 128 << 20;
+  static const resumeLowWatermark = 16 << 20;
+
   final RpcPeer _peer;
   final int id;
   final Process _process;
   final void Function() _gone;
+  final ResumableChannel? Function() _getChannel;
   final Completer<void> _exited = Completer();
+  late final StreamSubscription<List<int>> _outSub;
+  late final StreamSubscription<List<int>> _errSub;
   bool _stdinClosed = false;
+  bool _paused = false;
 
-  void _send(int fd, List<int> data) => _peer.notify(
-    RemoteProtocol.processOutput,
-    {'id': id, 'fd': fd, 'data': encodeBytes(data)},
-  );
+  void _send(int fd, List<int> data) {
+    _peer.notify(RemoteProtocol.processOutput, {
+      'id': id,
+      'fd': fd,
+      'data': encodeBytes(data),
+    });
+    _maybePause();
+  }
+
+  void _maybePause() {
+    if (_paused) return;
+    final channel = _getChannel();
+    if (channel == null) return;
+    final limit = channel.linked ? linkedHighWatermark : unlinkedHighWatermark;
+    if (channel.unackedLength >= limit) {
+      _paused = true;
+      _outSub.pause();
+      _errSub.pause();
+    }
+  }
+
+  void maybeResume() {
+    if (!_paused) return;
+    final channel = _getChannel();
+    if (channel != null &&
+        (!channel.linked || channel.unackedLength > resumeLowWatermark)) {
+      return;
+    }
+    _paused = false;
+    _outSub.resume();
+    _errSub.resume();
+  }
 
   void write(List<int> data) {
     if (_stdinClosed) return;

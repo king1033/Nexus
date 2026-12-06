@@ -22,6 +22,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import '../encoding_shots.dart';
+
 // A 1×1 PNG.
 const _pixel =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -47,6 +49,95 @@ Future<void> _decode(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('revisiting an inline image retries a failed read', (
+    tester,
+  ) async {
+    var reads = 0;
+    Future<Uint8List> read(String _) async {
+      if (++reads == 1) throw StateError('still writing');
+      return base64Decode(_pixel);
+    }
+
+    const path = '/p/retry.png';
+    final files = FileOpenScope(
+      root: '/p',
+      existence: FileExistence((_) async => true),
+      onOpen: (_) {},
+      readBytes: read,
+      child: const SizedBox(),
+    );
+    final image = MaterialApp(
+      home: Scaffold(
+        body: MarkdownImage(path: path, alt: 'retry', files: files),
+      ),
+    );
+    await tester.pumpWidget(image);
+    await tester.pumpAndSettle();
+    expect(find.text('[retry]'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(image);
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+    expect(find.byType(ContentImage), findsOneWidget);
+    await _decode(tester);
+  });
+
+  testWidgets(
+    'revisiting an overwritten image uses fresh bytes without dropping the old preview',
+    (tester) async {
+      var reads = 0;
+      var version = 1;
+      final replacement = Completer<Uint8List>();
+      final pixels = base64Decode(_pixel);
+      final wide = await tester.runAsync(() => _png(320, 120));
+      final files = FileOpenScope(
+        root: '/p',
+        existence: FileExistence((_) async => true),
+        onOpen: (_) {},
+        readBytes: (_) async => ++reads == 1 ? pixels : replacement.future,
+        imageStamp: (_) async => version,
+        child: const SizedBox(),
+      );
+      final image = MaterialApp(
+        home: Scaffold(
+          body: MarkdownImage(
+            path: '/p/latest.png',
+            alt: 'latest',
+            files: files,
+          ),
+        ),
+      );
+      Future<void> revisit() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(image);
+        await tester.pumpAndSettle();
+      }
+
+      Uint8List displayed() =>
+          tester.widget<ContentImage>(find.byType(ContentImage)).image.bytes;
+
+      await tester.pumpWidget(image);
+      await tester.pumpAndSettle();
+      await revisit();
+      expect(reads, 1);
+      version++;
+      await revisit();
+      expect(reads, 2);
+      expect(displayed(), pixels);
+
+      replacement.complete(wide!);
+      await tester.pumpAndSettle();
+      expect(displayed(), wide);
+      await _decode(tester);
+      await tester.pumpAndSettle();
+      await encodingShot(
+        tester,
+        'history-image-replaced',
+        region: tester.getRect(find.byType(ContentImage)),
+      );
+    },
+  );
+
   group('a tool’s pictures', () {
     late Transcript transcript;
     late ClaudeTranslator translator;
@@ -406,7 +497,7 @@ void main() {
         MaterialApp(
           home: FileOpenScope(
             root: '/p',
-              paths: p.posix,
+            paths: p.posix,
             onOpen: (_) {},
             existence: existence,
             inPanel: true,

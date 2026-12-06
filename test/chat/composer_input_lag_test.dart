@@ -19,6 +19,7 @@ void main() {
   });
   tearDown(() {
     InputLag.debugReset();
+    EventLog.current?.close();
     EventLog.current = null;
     folder.deleteSync(recursive: true);
   });

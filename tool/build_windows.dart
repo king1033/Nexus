@@ -18,6 +18,9 @@
 //                                                  instead of building one
 //   dart run tool/build_windows.dart --bundle-remote bundle built SSH servers
 //                                                  instead of downloading them
+//   dart run tool/build_windows.dart --vdd-archive ZIP
+//                                      include the pinned VirtualDrivers ZIP
+//                                      and stage the standalone lease tool
 //   dart run tool/build_windows.dart --patched-engine
 //                                                  put in tool/engine's
 //                                                  flutter_windows.dll (x64)
@@ -26,14 +29,11 @@
 //                                                  lib/channel/), its
 //                                                  installer named
 //                                                  -setup-channel.exe
-//   dart run tool/build_windows.dart --arch arm64   say which processor
-//                                                  flutter builds for: this
-//                                                  machine's (flutter builds
-//                                                  for no other), told by
-//                                                  the Dart running this
-//                                                  when not given. Arm's
-//                                                  installer is named
-//                                                  -setup-arm64.exe
+//   dart run tool/build_windows.dart --arch arm64   select the Arm64 bundle.
+//                                                  A fresh build needs native
+//                                                  Arm64 Dart and Flutter.
+//                                                  --skip-build uses an
+//                                                  existing Arm64 bundle.
 //
 // The bundle keeps Flutter's own flutter_windows.dll: the app draws with
 // Skia (windows/runner/main.cpp), and tool/engine/windows_text.patch only
@@ -72,6 +72,8 @@ const _symbolsRelative = r'build\symbols';
 /// failure skipped, and the executable cannot start without it.
 const _required = [
   'nexus.exe',
+  'nexus-ssh-pipe.exe',
+  'nexus-screen-preview.exe',
   'flutter_windows.dll',
   // The browsers' native messaging host and its manifest, which the
   // installer's keys point the browsers to (windows/BrowserBridge).
@@ -94,9 +96,9 @@ const _required = [
 
 /// The OpenSSH for Windows release the bundle carries (Win32-OpenSSH's
 /// OpenSSH-Win64.zip, OpenSSH-ARM64.zip for arm64), their SHA-256, and what
-/// of it goes in `openssh\`: the client, ssh-keygen (to forget a host's
-/// changed key), their library and their licenses. The app takes it over the system's ssh where that one is
-/// older than 8.4 or missing (chooseSsh in package:bao_remote).
+/// of it goes in `openssh\`: ssh, sftp for Windows targets, ssh-keygen for
+/// forgetting a changed host key, and their library and licenses. The app
+/// uses these when the system's ssh is older than 8.4 or missing.
 const _openSshRelease = '10.0.0.0p2-Preview';
 const _openSshBuilds = {
   'x64': (
@@ -110,6 +112,7 @@ const _openSshBuilds = {
 };
 const _openSshFiles = [
   'ssh.exe',
+  'sftp.exe',
   'ssh-keygen.exe',
   'libcrypto.dll',
   'LICENSE.txt',
@@ -133,6 +136,19 @@ Future<void> main(List<String> arguments) async {
   if (skipBuild && buildOnly) {
     _fail('--skip-build and --build-only leave nothing to do.');
   }
+  final vddAt = arguments.indexOf('--vdd-archive');
+  File? vddArchive;
+  if (vddAt >= 0) {
+    if (buildOnly) _fail('--vdd-archive requires an installer build.');
+    if (vddAt + 1 >= arguments.length ||
+        arguments[vddAt + 1].startsWith('--')) {
+      _fail('--vdd-archive requires a path to the original driver ZIP.');
+    }
+    vddArchive = File(arguments[vddAt + 1]).absolute;
+    if (!vddArchive.existsSync()) {
+      _fail('Virtual display driver archive not found: ${vddArchive.path}');
+    }
+  }
   final remoteBuilt = arguments.contains('--remote-built');
   final releaseAt = arguments.indexOf('--remote-release');
   final remoteRelease = releaseAt < 0
@@ -146,14 +162,21 @@ Future<void> main(List<String> arguments) async {
     _fail('--bundle-remote requires locally built remote binaries.');
   }
   final channel = arguments.contains('--channel');
+  final hostArch = Abi.current() == Abi.windowsArm64 ? 'arm64' : 'x64';
   final archAt = arguments.indexOf('--arch');
-  final arch = archAt >= 0 && archAt + 1 < arguments.length
-      ? arguments[archAt + 1]
-      : Abi.current() == Abi.windowsArm64
-      ? 'arm64'
-      : 'x64';
+  if (archAt >= 0 && archAt + 1 == arguments.length) {
+    _fail('--arch requires x64 or arm64.');
+  }
+  final arch = archAt >= 0 ? arguments[archAt + 1] : hostArch;
   if (!_openSshBuilds.containsKey(arch)) {
     _fail('--arch is x64 or arm64, not $arch.');
+  }
+  if (!skipBuild && arch != hostArch) {
+    _fail(
+      'Flutter builds Windows for its native architecture ($hostArch). '
+      'Use $arch Dart and Flutter to build, or pass --skip-build with an '
+      'existing $arch bundle.',
+    );
   }
   final patchedEngine = arguments.contains('--patched-engine');
   // No patched engine built for arm64.
@@ -193,6 +216,16 @@ Future<void> main(List<String> arguments) async {
   if (buildOnly) {
     _step('Built: --skip-build packages it');
     return;
+  }
+
+  final vddTool = vddArchive == null
+      ? null
+      : File(
+          '${root.path}\\build\\windows\\$arch\\virtual_display\\Release'
+          '\\nexus-virtual-display.exe',
+        );
+  if (vddTool != null && !vddTool.existsSync()) {
+    _fail('Virtual display lease tool not built: ${vddTool.path}');
   }
 
   if (patchedEngine) {
@@ -273,6 +306,7 @@ Future<void> main(List<String> arguments) async {
     '/DOutDir=${installers.path}',
     '/DArch=$arch',
     if (channel) '/DEdition=-channel',
+    if (vddArchive != null) '/DVddArchive=${vddArchive.path}',
     '${root.path}\\tool\\baocode.iss',
   ], root.path);
 
@@ -291,12 +325,17 @@ Future<void> main(List<String> arguments) async {
       file.copySync('${downloads.path}\\${file.uri.pathSegments.last}'),
   ];
 
-  _step('Done');
+  final edition =
+      '${arch == 'x64' ? '' : '-$arch'}${channel ? '-channel' : ''}';
   final installer = File(
-    '${installers.path}\\Nexus-${version.marketing}-setup'
-    '${arch == 'x64' ? '' : '-$arch'}${channel ? '-channel' : ''}.exe',
+    '${installers.path}\\Nexus-${version.marketing}-setup$edition'
+    '${vddArchive == null ? '' : '-vdd'}.exe',
   );
-  for (final file in [installer, ...servers]) {
+  final leaseTool = vddTool?.copySync(
+    '${installers.path}\\Nexus-${version.marketing}-virtual-display$edition.exe',
+  );
+  _step('Done');
+  for (final file in [installer, ?leaseTool, ...servers]) {
     if (!file.existsSync()) continue;
     final mb = (file.lengthSync() / (1024 * 1024)).toStringAsFixed(1);
     stdout.writeln('  ${file.path}  ($mb MB)');

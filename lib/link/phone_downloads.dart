@@ -1,12 +1,13 @@
-/// Where the phone app is downloaded: its links on the site, the same the
-/// download page's buttons and QR codes lead to (site/download.html,
-/// tool/make_download_qr.dart), and Settings → Mobile's codes too. Links
-/// that last: site-worker/index.js points them at the release current when
-/// one is scanned, so a code shown or photographed keeps working.
+/// BaoCode's public mobile download URLs, used by Settings → Mobile and
+/// the legacy website QR assets.
+/// The Worker resolves these links to the current BaoCode releases.
 library;
 
 /// The site they are on.
 const phoneDownloadSite = 'https://baocode.dev';
+
+/// BaoCode's own site, the third-party guide wherever Nexus has no feature.
+const baocodeSite = '$phoneDownloadSite/';
 
 /// Each phone's link on [phoneDownloadSite], by the download page's card:
 /// Android's APK, iOS's TestFlight beta.

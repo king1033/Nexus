@@ -4,6 +4,7 @@ import '../../models/launch_environment.dart';
 import '../commit_attribution.dart';
 import '../extension_switches.dart';
 
+export 'package:bao_remote/acp.dart' show ClaudeExit;
 export 'package:bao_remote/claude.dart'
     show ClaudeFolderGone, ClaudeNoModel, ClaudeUnavailable;
 
@@ -25,23 +26,6 @@ abstract interface class ClaudeCodeTransport {
 
   /// Completes once the process is gone, closed or not.
   Future<void> get exited;
-}
-
-/// The message a transport ends with: the process is gone.
-abstract final class ClaudeExit {
-  static const type = 'transport_exit';
-
-  /// [executable] is the CLI run, where the transport knows it.
-  static Map<String, Object?> message(
-    int code,
-    String stderr, {
-    String? executable,
-  }) => {
-    'type': type,
-    'code': code,
-    'stderr': stderr,
-    'executable': ?executable,
-  };
 }
 
 /// How to start Claude Code for one session.
@@ -458,6 +442,7 @@ The chat renders GitHub-flavored Markdown, and also:
 - Images: ![alt](path/to/shot.png) shows a local image inline.
 - Folding: <details><summary>Title</summary> … </details>, the tags on lines of their own, folds long logs or output away.
 Use them where they make the answer clearer (a diagram for a flow or a structure, math for a formula), not as decoration. Other HTML shows as text.
+Keep lists flat in chat replies and favor short headings or bold lead-ins. Use inline code for exact identifiers and commands. Report changes by their user-visible behavior and link relevant files where useful. Preserve the user's requested format for code, documents, and other deliverables.
 </formatting>''';
 
   /// Lets the host rewind the files a turn changed, and has the CLI say

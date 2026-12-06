@@ -73,11 +73,12 @@ class FileOpenRequest {
   final Future<String> Function()? modified;
 
   FileOpenRequest copyWith({
+    String? path,
     FileLineRange? range,
     FileChange? change,
     Future<String> Function()? original,
   }) => FileOpenRequest(
-    path,
+    path ?? this.path,
     range: range ?? this.range,
     diff: diff,
     change: change ?? this.change,
@@ -106,6 +107,7 @@ class FileLinkTarget {
     this.exists,
     this.readBytes,
     this.sizeOf,
+    this.imageStamp,
     this.paths,
     this.roots,
     this.home,
@@ -151,6 +153,9 @@ class FileLinkTarget {
   /// How many bytes the file at an absolute path takes (on the project's
   /// host): an image too big to show small is not read for it.
   final Future<int> Function(String path)? sizeOf;
+
+  /// Optional stat-only version check for an already permitted inline image.
+  final Future<Object?> Function(String path)? imageStamp;
 
   /// A multi-folder workspace's folders as they are now: its files are
   /// theirs (see [FileOpenScope.roots]).
@@ -277,6 +282,7 @@ class FileOpenScope extends InheritedWidget {
     this.local = true,
     this.readBytes,
     this.sizeOf,
+    this.imageStamp,
     this.inPanel = false,
     this.onOpenInIde,
     this.onOpenFolder,
@@ -311,6 +317,9 @@ class FileOpenScope extends InheritedWidget {
 
   /// See [FileLinkTarget.sizeOf].
   final Future<int> Function(String path)? sizeOf;
+
+  /// Optional stat-only version check for an already permitted inline image.
+  final Future<Object?> Function(String path)? imageStamp;
 
   final String root;
 
@@ -735,6 +744,7 @@ class FileOpenScope extends InheritedWidget {
       local != oldWidget.local ||
       host != oldWidget.host ||
       readBytes != oldWidget.readBytes ||
+      imageStamp != oldWidget.imageStamp ||
       inPanel != oldWidget.inPanel ||
       onOpenInIde != oldWidget.onOpenInIde ||
       onOpenFolder != oldWidget.onOpenFolder ||

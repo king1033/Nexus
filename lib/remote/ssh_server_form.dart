@@ -21,6 +21,7 @@ import '../l10n/l10n.dart';
 import '../theme/codicons.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import '../workspace/window_controls.dart';
+import 'windows_ssh_jump.dart';
 
 /// What the form was saved with: the host the app knows the server as (the
 /// one edited, else its address), what it says of it, its [name] (none:
@@ -46,6 +47,7 @@ Future<SshServerFormResult?> showSshServerForm(
   String? name,
   bool hasPassword = false,
   List<String> jumps = const [],
+  Map<String, SshServer> savedJumps = const {},
   String Function(String host)? labelOf,
 }) => showGeneralDialog<SshServerFormResult>(
   context: context,
@@ -70,6 +72,7 @@ Future<SshServerFormResult?> showSshServerForm(
       for (final jump in jumps)
         if (jump != host) jump,
     ],
+    savedJumps: savedJumps,
     labelOf: labelOf ?? (host) => host,
   ),
 );
@@ -126,6 +129,7 @@ class SshServerForm extends StatefulWidget {
     this.name,
     this.hasPassword = false,
     this.jumps = const [],
+    this.savedJumps = const {},
     required this.labelOf,
   });
 
@@ -135,6 +139,7 @@ class SshServerForm extends StatefulWidget {
   final String? name;
   final bool hasPassword;
   final List<String> jumps;
+  final Map<String, SshServer> savedJumps;
   final String Function(String host) labelOf;
 
   @override
@@ -148,6 +153,7 @@ class _SshServerFormState extends State<SshServerForm> {
   late final _name = TextEditingController(text: widget.name ?? '');
   late final _password = TextEditingController();
   late final _key = TextEditingController();
+  late final _jumpPin = TextEditingController();
   late SshAuth _auth;
   String? _jump;
   late SshCore _core = widget.server?.core ?? SshCore.auto;
@@ -169,6 +175,7 @@ class _SshServerFormState extends State<SshServerForm> {
         null => '',
       };
       _jump = server.jump;
+      _jumpPin.text = server.jumpEd25519Fingerprint ?? '';
     } else if (widget.host case final host?) {
       // Typed once: what it says, signing in as ssh would.
       final split = splitAddress(host);
@@ -183,12 +190,24 @@ class _SshServerFormState extends State<SshServerForm> {
       _user.text = split.user ?? 'root';
       _auth = SshAuth.password;
     }
-    if (_jump != null && !widget.jumps.contains(_jump)) _jump = null;
+    if (_jump != null &&
+        !widget.jumps.contains(_jump) &&
+        widget.server?.jumpEd25519Fingerprint == null) {
+      _jump = null;
+    }
   }
 
   @override
   void dispose() {
-    for (final controller in [_host, _port, _user, _name, _password, _key]) {
+    for (final controller in [
+      _host,
+      _port,
+      _user,
+      _name,
+      _password,
+      _key,
+      _jumpPin,
+    ]) {
       controller.dispose();
     }
     super.dispose();
@@ -207,6 +226,15 @@ class _SshServerFormState extends State<SshServerForm> {
 
   void _close([SshServerFormResult? result]) => Navigator.pop(context, result);
 
+  bool get _supportsJumpPin => supportsWindowsSshJump(widget.savedJumps[_jump]);
+
+  void _selectJump(String? jump) => setState(() {
+    if (_jump == jump) return;
+    _jump = jump;
+    _jumpPin.clear();
+    _errors.remove('jumpPin');
+  });
+
   void _save({required bool connect}) {
     final l10n = context.l10n;
     _hostChanged(_host.text);
@@ -214,6 +242,7 @@ class _SshServerFormState extends State<SshServerForm> {
     final user = _user.text.trim();
     final port = int.tryParse(_port.text.trim());
     final key = _key.text.trim();
+    final pin = _jumpPin.text.trim();
     final errors = <String, String>{
       if (hostName.isEmpty)
         'host': l10n.sshServerHostRequired
@@ -228,6 +257,11 @@ class _SshServerFormState extends State<SshServerForm> {
         'key': l10n.sshServerKeyRequired
       else if (_auth == SshAuth.key && !File(_expand(key)).existsSync())
         'key': l10n.sshServerKeyMissing,
+      if (Platform.isWindows && pin.isNotEmpty)
+        if (!_supportsJumpPin)
+          'jumpPin': l10n.sshServerJumpPinUnsupported
+        else if (!SshServer.isJumpFingerprint(pin))
+          'jumpPin': l10n.sshServerJumpPinInvalid,
     };
     setState(() {
       _errors
@@ -242,6 +276,11 @@ class _SshServerFormState extends State<SshServerForm> {
       auth: _auth,
       identityFile: _auth == SshAuth.key ? _expand(key) : null,
       jump: _jump,
+      jumpEd25519Fingerprint: Platform.isWindows
+          ? (pin.isEmpty ? null : pin)
+          : (_jump == widget.server?.jump
+                ? widget.server?.jumpEd25519Fingerprint
+                : null),
       core: _core,
     );
     final password = _password.text;
@@ -320,14 +359,14 @@ class _SshServerFormState extends State<SshServerForm> {
       IdeMenuAction(
         context.l10n.sshServerNoJump,
         checked: _jump == null,
-        onSelected: () => setState(() => _jump = null),
+        onSelected: () => _selectJump(null),
       ),
       if (widget.jumps.isNotEmpty) const IdeMenuSeparator(),
       for (final host in widget.jumps)
         IdeMenuAction(
           _jumpLabel(host),
           checked: _jump == host,
-          onSelected: () => setState(() => _jump = host),
+          onSelected: () => _selectJump(host),
         ),
     ],
   );
@@ -492,6 +531,33 @@ class _SshServerFormState extends State<SshServerForm> {
                               onOpen: _pickJump,
                             ),
                           ),
+                          if (Platform.isWindows &&
+                              (_supportsJumpPin ||
+                                  (_jump == widget.server?.jump &&
+                                      widget.server?.jumpEd25519Fingerprint !=
+                                          null))) ...[
+                            const SizedBox(height: 12),
+                            _Field(
+                              label: l10n.sshServerJumpPin,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  IdeInputBox(
+                                    controller: _jumpPin,
+                                    semanticsLabel: l10n.sshServerJumpPin,
+                                    placeholder: 'SHA256:…',
+                                    validation: _error('jumpPin'),
+                                    onSubmitted: submit,
+                                  ),
+                                  _Hint(
+                                    _supportsJumpPin
+                                        ? l10n.sshServerJumpPinHint
+                                        : l10n.sshServerJumpPinUnsupported,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 18),
                           _Field(
                             label: l10n.sshServerCore,

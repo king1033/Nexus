@@ -1,3 +1,4 @@
+import '../acp/agy_runtime.dart' show AgyUnavailable;
 import '../claude/claude_unavailable.dart';
 import '../files/ide_file.dart';
 import '../git/git_types.dart';
@@ -8,9 +9,10 @@ import 'rpc_peer.dart';
 /// Something the remote host failed at that has no type of its own here:
 /// what it said, and what it was there ([type]).
 class RemoteException implements Exception {
-  const RemoteException(this.message, {this.type});
+  const RemoteException(this.message, {this.type, this.code});
 
   final String message;
+  final int? code;
 
   /// The failure's type on the remote host (`FileSystemException`, …).
   final String? type;
@@ -37,6 +39,7 @@ class RpcError {
   /// [error] as the asking side should get it: the exceptions both sides
   /// know by type, anything else by what it says.
   factory RpcError.from(Object error, [StackTrace? stack]) => switch (error) {
+    RpcError() => error,
     RpcCancelled() => const RpcError(requestCancelled, 'Cancelled'),
     IdeFileConflictException(:final path) => _typed(error, 'conflict', {
       'path': path,
@@ -61,6 +64,12 @@ class RpcError {
     IdeGitException(:final message) => _typed(error, 'git', {
       'message': message,
     }),
+    AgyUnavailable(:final message, :final notInstalled, :final signIn) =>
+      _typed(error, 'agyUnavailable', {
+        'message': message,
+        'notInstalled': notInstalled,
+        'signIn': signIn,
+      }),
     ClaudeNotInstalled(:final message, :final detail) => _typed(
       error,
       'claudeNotInstalled',
@@ -71,6 +80,9 @@ class RpcError {
       'claudeDownloadFailed',
       {'message': message, 'detail': ?detail},
     ),
+    ClaudeFolderGone(:final folder) => _typed(error, 'claudeFolderGone', {
+      'path': folder,
+    }),
     ClaudeUnavailable(:final message, :final detail) => _typed(
       error,
       'claudeUnavailable',
@@ -147,6 +159,11 @@ class RpcError {
       'exists' => IdeFileExistsException(path()),
       'accessDenied' => IdeFileAccessDeniedException(path()),
       'git' => IdeGitException(text()),
+      'agyUnavailable' => AgyUnavailable(
+        text(),
+        notInstalled: data['notInstalled'] == true,
+        signIn: data['signIn'] == true,
+      ),
       'claudeNotInstalled' => ClaudeNotInstalled(
         text(),
         detail: data['detail'] as String?,
@@ -155,6 +172,7 @@ class RpcError {
         text(),
         detail: data['detail'] as String?,
       ),
+      'claudeFolderGone' => ClaudeFolderGone(path()),
       'claudeUnavailable' => ClaudeUnavailable(
         text(),
         detail: data['detail'] as String?,
@@ -165,7 +183,11 @@ class RpcError {
       ),
       'reviewUnavailable' => ReviewUnavailable(text()),
       'format' => FormatException(text()),
-      _ => RemoteException(message, type: data['remoteType'] as String?),
+      _ => RemoteException(
+        message,
+        type: data['remoteType'] as String?,
+        code: code,
+      ),
     };
   }
 }

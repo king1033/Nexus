@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -5,11 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:baocode/ide/ide_find_widget.dart';
 import 'package:baocode/ide/ide_quick_input.dart';
 import 'package:baocode/ide/ide_workbench.dart';
+import 'package:baocode/ide/terminal/terminal_clipboard.dart';
 import 'package:baocode/ide/terminal/terminal_instance.dart';
 import 'package:baocode/ide/terminal/terminal_view.dart';
 import 'package:bao_editor/monaco/flutter/keybinding_entry.dart';
+import 'package:baocode/theme/code_font.dart';
 import 'package:baocode/keybindings/keybinding_service.dart';
 
+import '../../encoding_shots.dart';
 import '../terminal/fake_pty.dart';
 import 'fake_files.dart';
 
@@ -228,6 +233,139 @@ void main() {
     );
     debugDefaultTargetPlatformOverride = null;
   });
+
+  final windows = TargetPlatformVariant.only(TargetPlatform.windows);
+
+  testWidgets('Windows: Shift+Insert pastes only in a focused terminal', (
+    tester,
+  ) async {
+    clipboard(tester, text: 'echo win');
+    final pty = await pumpTerminal(tester);
+    await press(tester, LogicalKeyboardKey.insert, shift: true);
+    expect(pty.written, 'echo win');
+    await run(tester, 'workbench.action.focusActiveEditorGroup');
+    expect(shown(tester).focusNode.hasFocus, isFalse);
+    pty.writes.clear();
+    await press(tester, LogicalKeyboardKey.insert, shift: true);
+    expect(pty.written, isEmpty);
+  }, variant: windows);
+
+  testWidgets('Windows: keypad Insert pastes and keypad 0 types a digit', (
+    tester,
+  ) async {
+    clipboard(tester, text: 'echo keypad');
+    final pty = await pumpTerminal(tester);
+
+    // Exercise Flutter's paired KeyData and raw Windows messages. Sending
+    // only a HardwareKeyboard event would omit the Windows virtual key.
+    Future<void> keypad(int keyCode, {String? character}) async {
+      // ignore: deprecated_member_use
+      final manager = ServicesBinding.instance.keyEventManager;
+      for (final down in [true, false]) {
+        // ignore: deprecated_member_use
+        manager.handleKeyData(
+          ui.KeyData(
+            type: down ? ui.KeyEventType.down : ui.KeyEventType.up,
+            physical: PhysicalKeyboardKey.numpad0.usbHidUsage,
+            logical: LogicalKeyboardKey.numpad0.keyId,
+            timeStamp: Duration.zero,
+            character: down ? character : null,
+            synthesized: false,
+          ),
+        );
+        // ignore: deprecated_member_use
+        final result = await manager.handleRawKeyMessage(<String, dynamic>{
+          'type': down ? 'keydown' : 'keyup',
+          'keymap': 'windows',
+          'keyCode': keyCode,
+          'scanCode': 0x52,
+          'modifiers': 0,
+          if (down && character != null)
+            'characterCodePoint': character.codeUnitAt(0),
+        });
+        if (down && character != null) {
+          // An unhandled printable key goes to Windows' text input client.
+          expect(result['handled'], isFalse);
+          tester.testTextInput.updateEditingValue(
+            TextEditingValue(
+              text: character,
+              selection: TextSelection.collapsed(offset: character.length),
+            ),
+          );
+        }
+      }
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await keypad(0x2d);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    expect(pty.written, 'echo keypad');
+    pty.writes.clear();
+    await keypad(0x60, character: '0');
+    expect(pty.written, '0');
+  }, variant: windows);
+
+  testWidgets('Linux: Shift+Insert pastes the primary selection', (
+    tester,
+  ) async {
+    clipboard(tester, text: 'system clipboard');
+    final pty = await pumpTerminal(tester);
+    final terminal = shown(tester);
+    await press(tester, LogicalKeyboardKey.insert, shift: true);
+    expect(pty.written, isEmpty);
+    pty.emitText('primary selection');
+    await tester.pump(const Duration(milliseconds: 1));
+    terminal.selection.setSelection(0, 0, 'primary selection'.length);
+    terminal.selection.refresh(true);
+    await press(tester, LogicalKeyboardKey.insert, shift: true);
+    expect(pty.written, 'primary selection');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('copy on selection can toggle in an already open terminal', (
+    tester,
+  ) async {
+    await loadEncodingShotFonts(
+      tester,
+      windowsFonts: const {
+        'Consolas': 'consola.ttf',
+        'Microsoft YaHei UI': 'msyh.ttc',
+        'Segoe UI Emoji': 'seguiemj.ttf',
+      },
+    );
+    final families = CodeFont.families;
+    final previousFamilies = families.value;
+    addTearDown(() => families.value = previousFamilies);
+    families.value = const ['Consolas', 'Microsoft YaHei UI', 'Segoe UI Emoji'];
+    final setting = TerminalCopyOnSelection.on;
+    final previous = setting.value;
+    addTearDown(() => setting.value = previous);
+    expect(setting.value, isFalse);
+    final copied = clipboard(tester);
+    final pty = await pumpTerminal(tester);
+    final terminal = shown(tester);
+    pty.emitText('Unicode 15: é 中 😂 ❤️ | aligned\r\nNexus> ');
+    await tester.pump(const Duration(milliseconds: 1));
+    await encodingShot(
+      tester,
+      '3d-terminal-unicode',
+      region: tester.getRect(find.byType(TerminalView)),
+    );
+
+    terminal.selection.setSelection(0, 0, 7);
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(copied, isEmpty);
+    TerminalCopyOnSelection.set(true);
+    terminal.selection.setSelection(12, 0, 1);
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(copied, ['é']);
+    TerminalCopyOnSelection.set(false);
+    terminal.selection.setSelection(0, 0, 7);
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(copied, ['é']);
+    expect(shown(tester), same(terminal));
+    expect(pty.written, isEmpty);
+  }, variant: windows);
 
   testWidgets('find: Ctrl+F, then Enter / Shift+Enter, the toggles and '
       'Escape in its input; F3 and Escape from the terminal; Search '
