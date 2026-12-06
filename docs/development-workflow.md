@@ -1,4 +1,6 @@
-# Nexus AI 开发工作流
+# Nexus AI 开发工作流（历史记录）
+
+> 当前开发、候选验收和发布以 [AI 开发工作流](../workflows/development-workflow.md) 为准。下文保留旧入口的流程快照。
 
 ## 从需求到维护
 

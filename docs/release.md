@@ -21,12 +21,12 @@ Nexus 当前通过 GitHub 私有仓库交付 Windows x64 安装包。正式版�
 
 [Windows checks](../.github/workflows/checks.yml) 执行静态分析和 Windows 定向测试。[Windows installer](../.github/workflows/release.yml) 由手动触发，为同一提交构建 Windows x64 客户端和各平台 SSH 服务端，并上传构建产物。候选源码的检查证据见 [Windows 候选包验收](../workflows/development-workflow.md#windows-候选包验收)。
 
-1. 核对目标 GitHub 仓库、默认分支上的工作流以及 `windows-latest`、`windows-11-arm` 和 `macos-15` Runner 的可用性。
-2. 获得构建授权后，在 Actions 中选中 **Windows installer**，选择候选提交所在分支并触发。确认运行成功，且实际使用的完整提交 SHA 与候选一致。
-3. 从同一次运行下载 `nexus-windows-x64` 和 `ssh-servers`。解压后记录运行链接、完整提交 SHA、`Nexus-<version>-setup.exe` 的大小及 SHA-256。核对 SSH 产物的 `VERSION`、`servers.json`、七种压缩包的大小和 SHA-256，以及解压内容与对应原始二进制一致。
-4. 用校验通过的 EXE 完成实机验收，并比对实际安装目录内的 SSH 服务端与同次产物。发布时使用该 EXE。
+1. 确认 Nexus 发布版本和构建号，核对候选提交中 `pubspec.yaml` 的 `version`。`+` 前的版本用于安装包文件名和安装器 `AppVersion`。查验计划使用的发布标签及 Release，若已被其他构建占用，先确定新的发布版本，保留原标签和附件。
+2. 核对目标 GitHub 仓库、默认分支上的工作流以及 `windows-latest`、`windows-11-arm` 和 `macos-15` Runner 的可用性。获得构建授权后，在 Actions 中选中 **Windows installer**，选择候选提交所在分支并触发。确认运行成功，且实际使用的完整提交 SHA 与候选一致。
+3. 从同一次运行下载 `nexus-windows-x64` 和 `ssh-servers`。解压后记录运行链接、完整构建提交 SHA、版本、EXE 文件名、大小、SHA-256 和 Authenticode 状态。核对 SSH 产物的 `VERSION`、`servers.json`、七种压缩包的大小和 SHA-256，以及解压内容与对应原始二进制一致。
+4. 用校验通过的 EXE 完成实机验收，并比对实际安装目录内的 SSH 服务端与同次产物。验收记录绑定构建 SHA 和 EXE 的 SHA-256。发布时使用该 EXE。
 
-本地构建命令见 [项目 README](../README.md#构建与安装)。本地安装包内置当前工具链能够编译的 SSH 服务端。完整工作流内置 Windows x64、Windows Arm64、macOS x64、macOS Arm64、Linux x64、Linux Arm64 和 Linux RISC-V 64 的服务端。这里的平台是 SSH 目标主机的系统和架构。
+本地预验包和正式候选包可能使用相同的文件名。用构建 SHA、EXE 的 SHA-256 和 CI 运行链接辨识正式候选。完整工作流为 Windows x64 客户端随包提供七种 SSH 服务端，覆盖 Windows x64／Arm64、macOS x64／Arm64 和 Linux x64／Arm64／RISC-V 64。本地包的服务端范围取决于实际构建输入。构建命令见 [项目 README](../README.md#构建与安装)。
 
 ## 本地生成含虚拟显示驱动归档的预验包
 
