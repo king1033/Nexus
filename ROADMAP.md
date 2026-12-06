@@ -6,6 +6,8 @@
 
 Nexus v2.0.9 私有正式版已交付。BaoCode v2.0.12 的本轮源码移植已收口，固定于 `sync/baocode-2.0.12` 的 `2914598a4180819e18d31f08a83fdabdf01f008e`。当前处于正式候选准备阶段。[移植台账与本地候选记录](docs/plans/2026-12-02-baocode-full-port.md#第-7-批--nexus-适配与候选交付)
 
+2026-12-06 23:59 核对 Git 工作树登记，仅保留项目根目录。正式候选从根目录检出的 `sync/baocode-2.0.12` 接续，归并时的分支顶端为 `79ae442`。已有本地预验包的构建提交为 `2914598`。旧集成树的本机证据及构建产物已独立备份。
+
 ## 上游基线
 
 BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://github.com/baocode-dev/baocode/commit/e71fe9fce1f5ba0734212461e0f0edcdaff6007f)。初始下载目录与该提交的受跟踪文件一致。同步操作见 [README](README.md#同步-baocode-上游)。
@@ -20,7 +22,7 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 - **合并与私有发布。** 候选验收通过后按授权合入 `main`，检查合并结果，再走私有预发布草稿、预发布和正式版流程。[合并与发布门禁](workflows/development-workflow.md#合并与发布门禁)
 - **后续迭代。** #016 远端 ACP 自动下载安装后置。官网和正式版说明按候选实测结果定稿。[ACP 移植范围](docs/plans/2026-12-02-baocode-full-port.md#第-5-批--远端内核antigravity-acp-与-swarm) · [候选文案](docs/plans/2026-12-02-baocode-full-port.md#7a--官网说明与来源版本)
 - **长会话热切换优化（后续迭代）。** 4B 已完成同场景复测与耗时定位，未测得热切换提速。首帧历史列表构建与布局是已定位的热点。后续用当前源码的 Windows Profile 构建复测热点并验证优化收益，独立于本轮源码移植和发布验收。[已完成的耗时定位](docs/upstream-sync-2.0.11.md#热切换耗时定位) · [后续复测口径](docs/plans/2026-12-02-baocode-full-port.md#第-4-批--会话索引性能与工作台)
-- **官网分支清理。** 24 项删除的归属已核对。其中 3 份官网旧素材通过移除预演，14 个官网构建文件的哈希完全一致。文件删除须按路径确认，旧 Issue 模板单独处理。候选继续沿用已验证的集成依赖锁。[官网分支核对记录](docs/plans/2026-12-02-baocode-full-port.md#7b--私有更新入口与候选验证)
+- **官网分支清理。** `site/nexus-website` 的未提交改动已保存到本机 stash `547930f4bdcce5dba152902b4c20b37de30b95dd`。接续时先确认工作树干净并切回该分支，再按 SHA 恢复。24 项删除的归属已核对，其中 3 份旧素材通过移除预演，14 个官网构建文件的哈希一致。文件删除须按路径确认，旧 Issue 模板单独处理。候选继续沿用已验证的集成依赖锁。[官网分支核对记录](docs/plans/2026-12-02-baocode-full-port.md#7b--私有更新入口与候选验证)
 
 ## 阻塞
 
