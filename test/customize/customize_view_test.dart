@@ -13,6 +13,7 @@ import 'package:baocode/customize/customization_store.dart';
 import 'package:baocode/customize/customizations.dart';
 import 'package:baocode/customize/customize_view.dart';
 import 'package:baocode/customize/mcp_probe.dart';
+import 'package:baocode/customize/plugin_ui_slots.dart';
 import 'package:baocode/settings/pages/customize_page.dart';
 import 'package:baocode/ide/ide_code_editor.dart';
 import 'package:baocode/ide/ide_input.dart';
@@ -72,6 +73,10 @@ class _MemoryStore implements CustomizationStore {
           removePath: path.substring(0, path.lastIndexOf('/')),
         ),
   ];
+
+  @override
+  Future<List<PluginPromptLabel>> promptLabels({String? project}) async =>
+      const [];
 
   @override
   Future<String> read(String path) async => files[path]!;
