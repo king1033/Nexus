@@ -128,6 +128,9 @@ SetupLogging=yes
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+UninstallNexusRunning=Nexus is still running. Choose Quit Nexus from the notification area, then click OK to try again.
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; \
   GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -598,6 +601,20 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // Use the runner's per-session mutex after confirmation and before removing
+  // any files or registry entries. Setup has its own Restart Manager path.
+  if CurUninstallStep = usAppMutexCheck then
+  begin
+    while CheckForMutexes('Local\Nexus.SingleInstance') do
+    begin
+      Log('Nexus is running; quit it before uninstalling.');
+      if UninstallSilent then
+        Abort;
+      if MsgBox(ExpandConstant('{cm:UninstallNexusRunning}'), mbError,
+        MB_OKCANCEL or MB_DEFBUTTON2) <> IDOK then
+        Abort;
+    end;
+  end;
   if CurUninstallStep = usUninstall then
   begin
     RemoveCurrentUserCommand;

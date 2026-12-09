@@ -39,6 +39,18 @@ void main() {
     expect(override.path, next.path);
   });
 
+  test('the uninstaller checks the runner’s single-instance mutex', () {
+    final runner = File('windows/runner/main.cpp').readAsStringSync();
+    final installer = File('tool/baocode.iss').readAsStringSync();
+    final mutex = RegExp(r'kSingleInstanceMutex\[\]\s*=\s*L"([^"]+)"')
+        .firstMatch(runner)
+        ?.group(1)
+        ?.replaceAll(r'\\', '\\');
+
+    expect(mutex, isNotNull);
+    expect(installer, contains("CheckForMutexes('$mutex')"));
+  });
+
   test('Nexus handles its own file links only', () {
     expect(FileLink.parse('nexus://file/C:/work/test.dart:3'), isNotNull);
     expect(FileLink.parse('baocode://file/C:/work/test.dart:3'), isNull);
