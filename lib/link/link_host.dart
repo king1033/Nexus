@@ -1198,6 +1198,18 @@ class LinkHost extends ChangeNotifier {
             'Unknown channel',
           );
         }
+        // A phone can open a stream without a preceding status query. A
+        // display may have become ready since the last topology notification.
+        if (_refreshScreenDisplays case final refresh?
+            when screen.enabled && screen.displays.value.isEmpty) {
+          await refresh();
+          if (channel.isClosed || !_isPairedConnection(connection)) {
+            throw const LinkRemoteException(
+              'cancelled',
+              'Screen request is no longer connected',
+            );
+          }
+        }
         return screen.open(
           params,
           channel,

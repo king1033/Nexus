@@ -292,105 +292,116 @@ void main() {
     },
   );
 
-  test(
-    'a local virtual output requires a new grant after an empty desktop',
-    () async {
-      var queries = 0;
-      enumerate = () {
-        queries++;
-        return [];
-      };
-      await inventory.start();
-      final platform = FakeLinkPlatform();
-      var captures = 0;
-      final host = LinkHost(
-        workspace: Workspace.mock(),
-        platform: platform,
-        screenDisplays: inventory,
-        refreshScreenDisplays: inventory.refreshIfEmpty,
-        startScreenCapture: (_, _) async {
-          captures++;
-          throw StateError('Unexpected capture');
-        },
-      );
-      addTearDown(host.dispose);
-      await host.load();
-      await host.setEnabled(true);
-      final offer = (await host.beginPairing())!;
-      final phone = platform.phone(LinkIdentity.generate());
-      addTearDown(phone.close);
-      final peer = await LinkPeer.connect(
-        await phone.connect(LinkAddress(host.id)),
-      );
-      addTearDown(peer.close);
-      await peer.call(LinkMethods.hello, {'token': encodeKey(offer.token)});
-      await peer.call(LinkMethods.confirm);
+  for (final disconnect in [false, true]) {
+    test(
+      disconnect
+          ? 'a phone that disconnects during display refresh cannot prompt'
+          : 'a local virtual output requires a new grant after an empty desktop',
+      () async {
+        var queries = 0;
+        enumerate = () {
+          queries++;
+          return [];
+        };
+        await inventory.start();
+        final platform = FakeLinkPlatform();
+        var captures = 0;
+        final host = LinkHost(
+          workspace: Workspace.mock(),
+          platform: platform,
+          screenDisplays: inventory,
+          refreshScreenDisplays: inventory.refreshIfEmpty,
+          startScreenCapture: (_, _) async {
+            captures++;
+            throw StateError('Unexpected capture');
+          },
+        );
+        addTearDown(host.dispose);
+        await host.load();
+        await host.setEnabled(true);
+        final offer = (await host.beginPairing())!;
+        final phone = platform.phone(LinkIdentity.generate());
+        addTearDown(phone.close);
+        final peer = await LinkPeer.connect(
+          await phone.connect(LinkAddress(host.id)),
+        );
+        addTearDown(peer.close);
+        await peer.call(LinkMethods.hello, {'token': encodeKey(offer.token)});
+        await peer.call(LinkMethods.confirm);
 
-      Future<Map<String, Object?>> status() async =>
-          await peer.call(LinkMethods.screenStatus) as Map<String, Object?>;
-      expect((await status())['displays'], isEmpty);
-      expect(queries, 1);
-      host.setScreenViewingEnabled(true);
-      await expectLater(
-        peer.openChannel(LinkMethods.screenStream),
-        throwsA(
-          isA<LinkRemoteException>().having((e) => e.code, 'code', 'noDisplay'),
-        ),
-      );
-      final authorization = host.screenViewingAuthorization;
-      expect(authorization.current, isNull);
+        Future<Map<String, Object?>> status() async =>
+            await peer.call(LinkMethods.screenStatus) as Map<String, Object?>;
+        expect((await status())['displays'], isEmpty);
+        expect(queries, 1);
+        host.setScreenViewingEnabled(true);
+        final authorization = host.screenViewingAuthorization;
+        expect(authorization.current, isNull);
 
-      final reply = Completer<Object?>();
-      final requested = Completer<void>();
-      enumerate = () {
-        queries++;
-        if (!requested.isCompleted) requested.complete();
-        return reply.future;
-      };
-      final first = status();
-      await requested.future.timeout(const Duration(seconds: 2));
-      final second = status();
-      reply.complete([
-        _path(7, 'local-virtual-target', name: 'Virtual display'),
-      ]);
-      final recovered = await first;
-      expect(await second, recovered);
-      expect(queries, 2);
-      final id = recovered['activeDisplay'];
-      expect(id, isA<int>());
-      expect(recovered['displays'], [
-        containsPair('name', 'Virtual display · DISPLAY7'),
-      ]);
-      expect(recovered.toString(), isNot(contains('local-virtual-target')));
-      expect(authorization.current, isNull);
-
-      final pending = Completer<void>();
-      void onRequest() {
-        if (authorization.current != null && !pending.isCompleted) {
-          pending.complete();
+        final reply = Completer<Object?>();
+        final requested = Completer<void>();
+        enumerate = () {
+          queries++;
+          if (!requested.isCompleted) requested.complete();
+          return reply.future;
+        };
+        final rejected = expectLater(
+          peer.openChannel(LinkMethods.screenStream, {'mode': 'preview'}),
+          throwsA(
+            disconnect
+                ? isA<LinkClosedException>()
+                : isA<LinkRemoteException>().having(
+                    (e) => e.code,
+                    'code',
+                    'denied',
+                  ),
+          ),
+        );
+        await Future.any([requested.future, rejected])
+            .timeout(const Duration(seconds: 2));
+        expect(authorization.current, isNull);
+        if (disconnect) {
+          final prompts = <Object>[];
+          authorization.addListener(() {
+            if (authorization.current case final request?) prompts.add(request);
+          });
+          await peer.close();
+          await rejected;
+          reply.complete([_path(7, 'local-virtual-target')]);
+          await flush();
+          expect(inventory.value, hasLength(1));
+          expect(prompts, isEmpty);
+          expect(captures, 0);
+          return;
         }
-      }
+        final statusWhileRefreshing = status();
+        reply.complete([
+          _path(7, 'local-virtual-target', name: 'Virtual display'),
+        ]);
+        final recovered = await statusWhileRefreshing;
+        expect(queries, 2);
+        final id = recovered['activeDisplay'];
+        expect(id, isA<int>());
+        expect(recovered['displays'], [
+          containsPair('name', 'Virtual display · DISPLAY7'),
+        ]);
+        expect(recovered.toString(), isNot(contains('local-virtual-target')));
 
-      authorization.addListener(onRequest);
-      final rejected = expectLater(
-        peer.openChannel(LinkMethods.screenStream, {'displayId': id}),
-        throwsA(isA<LinkRemoteException>()),
-      );
-      await pending.future.timeout(const Duration(seconds: 2));
-      authorization.removeListener(onRequest);
-      final request = authorization.current!;
-      expect(request.display, 'Virtual display · DISPLAY7');
-      expect(captures, 0);
+        await flush();
+        final request = authorization.current!;
+        expect(request.display, 'Virtual display · DISPLAY7');
+        expect(authorization.isAllowed(request), isFalse);
+        expect(captures, 0);
 
-      enumerate = () => [];
-      await changed();
-      await rejected;
-      await flush();
-      expect(authorization.current, isNull);
-      expect((await status())['displays'], isEmpty);
-      expect(captures, 0);
-    },
-  );
+        enumerate = () => [];
+        await changed();
+        await rejected;
+        await flush();
+        expect(authorization.current, isNull);
+        expect((await status())['displays'], isEmpty);
+        expect(captures, 0);
+      },
+    );
+  }
 
   test('native topology notification revokes host grants before enumeration returns', () async {
     await inventory.start();
