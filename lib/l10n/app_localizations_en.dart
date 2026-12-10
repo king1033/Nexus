@@ -11313,6 +11313,29 @@ class AppLocalizationsEn extends AppLocalizations {
       'Update the Nexus SSH server to sign in to Antigravity.';
 
   @override
+  String get sshSettingsAgyInstall => 'Install Antigravity';
+
+  @override
+  String get sshSettingsAgyInstallConfirm =>
+      'If the CLI is missing, Nexus will download it from Google and install it in its private directory on this SSH host. An existing CLI will be reused.';
+
+  @override
+  String get sshSettingsAgyCancelInstall => 'Cancel Antigravity install';
+
+  @override
+  String sshSettingsAgyInstallDone(String version) {
+    return 'Antigravity is available on this host ($version). Use Sign in to connect your account.';
+  }
+
+  @override
+  String get sshSettingsAgyInstallFailed =>
+      'Could not install Antigravity. Check that the host can reach Google\'s release service and write to the Nexus server data directory, then retry.';
+
+  @override
+  String get sshSettingsAgyInstallUnsupported =>
+      'Update the Nexus SSH server to install Antigravity.';
+
+  @override
   String get sshSettingsAgyAuthorizeDetail =>
       'Continue to Google in your browser to authorize Antigravity on this SSH host.';
 

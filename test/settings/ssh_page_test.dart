@@ -552,6 +552,99 @@ void main() {
     },
   );
 
+  testWidgets(
+    'ACP installation confirms one host, cancels and reports results',
+    (tester) async {
+      final connector = MemoryConnector(dir.path);
+      final hosts = SshHosts.instance = SshHosts(connect: connector.call)
+        ..savedServers = () => workspace.sshServers;
+      await pumpPage(tester);
+      expect(find.text('Install Antigravity'), findsNothing);
+      final gpu = hosts['gpu'];
+      final old = hosts['bastion'];
+      await gpu.reconnect();
+      await old.reconnect();
+      for (final (index, host) in [(0, gpu), (1, old)]) {
+        final hello = host.client!.hello!;
+        host.client!.hello = RemoteHello.fromJson({
+          ...hello.toJson(),
+          'agyInstall': index == 0,
+        });
+      }
+      var calls = 0;
+      var wasCancelled = false;
+      final install = connector.links.first.server.peer.handlers;
+      install[RemoteProtocol.agyInstall] = (params, call) async {
+        expectSync(params, {'confirmed': true});
+        calls++;
+        if (calls == 1) {
+          await call.cancelled;
+          wasCancelled = true;
+          throw const RpcCancelled();
+        }
+        if (calls == 2) throw const AgyUnavailable('private download failure');
+        return '1.2.3';
+      };
+      final olderHandlers = connector.links.last.server.peer.handlers;
+      olderHandlers[RemoteProtocol.agyInstall] = (_, _) {
+        fail('Old host must never receive an install request');
+      };
+      await tester.pumpAndSettle();
+      final entry = find.text('Install Antigravity');
+      expect(entry, findsOneWidget);
+      await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
+      await saveShot(tester, 'ssh-agy-install-entry');
+
+      Future<void> open() async {
+        await tester.tap(entry);
+        await tester.pumpAndSettle();
+        expect(find.text('gpu · Install Antigravity'), findsOneWidget);
+      }
+
+      Future<void> confirm() async {
+        await tester.tap(find.text('Install'));
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      await saveShot(tester, 'ssh-agy-install-consent');
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(calls, 0);
+      await open();
+      expect(calls, 0);
+      await confirm();
+      expect(calls, 1);
+      await tester.tap(find.text('Cancel Antigravity install'));
+      await tester.pumpAndSettle();
+      expect(wasCancelled, isTrue);
+      expect(find.text('gpu · Install Antigravity'), findsNothing);
+
+      await open();
+      await confirm();
+      expect(
+        find.textContaining('Could not install Antigravity.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('private download failure'), findsNothing);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      await open();
+      await confirm();
+      expect(
+        find.textContaining('available on this host (1.2.3)'),
+        findsOneWidget,
+      );
+      expect(calls, 3);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await hosts.closeAll();
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('ACP quota reads one host and presents quota windows and errors', (
     tester,
   ) async {
@@ -695,6 +788,7 @@ void main() {
     };
     tester.view.physicalSize = const Size(480, 500);
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Hosts of ~/.ssh/config'), 100);
     await check(0);
     final longDetail = find.textContaining('Fixture Tier 18');
     expect(longDetail, findsOneWidget);

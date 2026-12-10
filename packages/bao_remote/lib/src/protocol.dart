@@ -86,6 +86,7 @@ abstract final class RemoteProtocol {
   // Optional for protocol 12. A client reports method-not-found as an upgrade
   // requirement for this action while the rest of the connection keeps working.
   static const agyTestModel = 'agy/testModel';
+  static const agyInstall = 'agy/install';
   static const agySignIn = 'agy/signIn';
   static const agyAuthorization = 'agy/authorization';
   static const agySignInRespond = 'agy/signInRespond';
@@ -191,6 +192,7 @@ class RemoteHello {
     required this.pid,
     required this.home,
     required this.dataDir,
+    this.agyInstall = false,
   });
 
   factory RemoteHello.fromJson(Map<String, Object?> json) => RemoteHello(
@@ -202,6 +204,7 @@ class RemoteHello {
     pid: json['pid'] as int,
     home: json['home'] as String? ?? '',
     dataDir: json['dataDir'] as String? ?? '',
+    agyInstall: json['agyInstall'] == true,
   );
 
   /// [RemoteProtocol.version] of the server.
@@ -221,6 +224,9 @@ class RemoteHello {
   /// Where the server keeps its own state there (`~/.baocode-server/data`).
   final String dataDir;
 
+  /// Whether this server supports the optional managed Antigravity install.
+  final bool agyInstall;
+
   Map<String, Object?> toJson() => {
     'protocol': protocol,
     'version': version,
@@ -228,6 +234,7 @@ class RemoteHello {
     'pid': pid,
     'home': home,
     'dataDir': dataDir,
+    if (agyInstall) 'agyInstall': true,
   };
 }
 

@@ -18,6 +18,9 @@ import 'server_streams.dart';
 class ServerAgy {
   ServerAgy(RpcPeer peer, this._streams, this._runtime) {
     peer.handlers[RemoteProtocol.agyLocate] = (_, _) => _runtime.locate();
+    if (canInstall) {
+      peer.handlers[RemoteProtocol.agyInstall] = _install;
+    }
     peer.handlers[RemoteProtocol.agyModels] = (_, call) async => [
       for (final model in await _probe(call, _runtime.models))
         {'id': model.id, 'label': model.label, 'efforts': model.efforts},
@@ -147,6 +150,39 @@ class ServerAgy {
   final ServerAgyRuntime _runtime;
   ResumableChannel? channel;
   String get brainDir => _runtime.brainDir;
+  bool get canInstall => _runtime.canInstall;
+
+  Future<String> _install(Object? params, RpcCall call) async {
+    if (params is! Map || params.length != 1 || params['confirmed'] != true) {
+      throw const RpcError(
+        RpcError.invalidParams,
+        'Antigravity install requires confirmation',
+      );
+    }
+    final link = channel;
+    if (link != null && !link.linked) throw const RpcClosed();
+    final lost = Completer<void>();
+    final changes = link?.linkChanges.listen((linked) {
+      if (!linked && !lost.isCompleted) lost.complete();
+    });
+    try {
+      return await _probe(
+        call,
+        (cancel) => _runtime.install(Future.any([cancel, lost.future])),
+      );
+    } on RpcCancelled {
+      if (lost.isCompleted) {
+        throw const RpcError(
+          RpcError.applicationError,
+          'The SSH connection was lost during Antigravity installation',
+        );
+      }
+      rethrow;
+    } finally {
+      await changes?.cancel();
+    }
+  }
+
   final _stopped = Completer<void>();
   final _probes = <Future<Object?>>{};
   final Map<int, AgyTransportCore> _open = {};

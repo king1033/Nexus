@@ -18424,6 +18424,42 @@ abstract class AppLocalizations {
   /// **'Update the Nexus SSH server to sign in to Antigravity.'**
   String get sshSettingsAgySignInUnsupported;
 
+  /// No description provided for @sshSettingsAgyInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Install Antigravity'**
+  String get sshSettingsAgyInstall;
+
+  /// No description provided for @sshSettingsAgyInstallConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'If the CLI is missing, Nexus will download it from Google and install it in its private directory on this SSH host. An existing CLI will be reused.'**
+  String get sshSettingsAgyInstallConfirm;
+
+  /// No description provided for @sshSettingsAgyCancelInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel Antigravity install'**
+  String get sshSettingsAgyCancelInstall;
+
+  /// No description provided for @sshSettingsAgyInstallDone.
+  ///
+  /// In en, this message translates to:
+  /// **'Antigravity is available on this host ({version}). Use Sign in to connect your account.'**
+  String sshSettingsAgyInstallDone(String version);
+
+  /// No description provided for @sshSettingsAgyInstallFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not install Antigravity. Check that the host can reach Google\'s release service and write to the Nexus server data directory, then retry.'**
+  String get sshSettingsAgyInstallFailed;
+
+  /// No description provided for @sshSettingsAgyInstallUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Update the Nexus SSH server to install Antigravity.'**
+  String get sshSettingsAgyInstallUnsupported;
+
   /// No description provided for @sshSettingsAgyAuthorizeDetail.
   ///
   /// In en, this message translates to:

@@ -7845,6 +7845,15 @@
   "sshSettingsAgySignIn": "Sign in to ACP",
   "sshSettingsAgySignInFailed": "Could not complete Antigravity sign-in on this host.",
   "sshSettingsAgySignInUnsupported": "Update the Nexus SSH server to sign in to Antigravity.",
+  "sshSettingsAgyInstall": "Install Antigravity",
+  "sshSettingsAgyInstallConfirm": "If the CLI is missing, Nexus will download it from Google and install it in its private directory on this SSH host. An existing CLI will be reused.",
+  "sshSettingsAgyCancelInstall": "Cancel Antigravity install",
+  "sshSettingsAgyInstallDone": "Antigravity is available on this host ({version}). Use Sign in to connect your account.",
+  "@sshSettingsAgyInstallDone": {
+    "placeholders": {"version": {"type": "String"}}
+  },
+  "sshSettingsAgyInstallFailed": "Could not install Antigravity. Check that the host can reach Google's release service and write to the Nexus server data directory, then retry.",
+  "sshSettingsAgyInstallUnsupported": "Update the Nexus SSH server to install Antigravity.",
   "sshSettingsAgyAuthorizeDetail": "Continue to Google in your browser to authorize Antigravity on this SSH host.",
   "sshSettingsAgyOpenBrowser": "Open browser",
   "sshSettingsAgyCodeDetail": "Paste the authorization code shown in your browser.",

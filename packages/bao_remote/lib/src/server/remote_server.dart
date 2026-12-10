@@ -570,6 +570,7 @@ class RemoteServer {
     pid: pid,
     home: AppPaths.home(Platform.environment),
     dataDir: dataDir,
+    agyInstall: _agy.canInstall,
   );
 
   /// This machine, as mason names it.

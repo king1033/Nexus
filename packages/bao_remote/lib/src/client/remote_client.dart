@@ -793,6 +793,10 @@ class RemoteClient {
   /// Only discovers a binary on this host; does not run or install it.
   Future<String?> locateAgy() => _call(RemoteProtocol.agyLocate);
 
+  /// Installs Antigravity on this host after the caller obtains user consent.
+  Future<String> installAgy({Future<void>? cancel}) =>
+      _call(RemoteProtocol.agyInstall, const {'confirmed': true}, cancel);
+
   /// Probes the selected server's account. Gives up the remote child when
   /// [cancel] completes; neither reads nor updates a local model catalog.
   Future<List<AgyModel>> listAgyModels({Future<void>? cancel}) async => [

@@ -63,7 +63,7 @@ class SshSettingsPage extends StatefulWidget {
   State<SshSettingsPage> createState() => _SshSettingsPageState();
 }
 
-enum _AgyProbe { models, quota, signIn, test }
+enum _AgyProbe { models, quota, signIn, test, install }
 
 class _AgySignInFailure implements Exception {
   const _AgySignInFailure(this.detail);
@@ -320,23 +320,37 @@ class _SshSettingsPageState extends State<SshSettingsPage> {
     final l10n = context.l10n;
     final quota = kind == _AgyProbe.quota;
     final signIn = kind == _AgyProbe.signIn;
+    final install = kind == _AgyProbe.install;
     final title =
         '$label · ${switch (kind) {
           _AgyProbe.models => l10n.sshSettingsAgyTitle,
           _AgyProbe.test => l10n.modelsTest,
           _AgyProbe.quota => l10n.sshSettingsAgyQuotaTitle,
           _AgyProbe.signIn => l10n.sshSettingsAgySignIn,
+          _AgyProbe.install => l10n.sshSettingsAgyInstall,
         }}';
     final failed = switch (kind) {
       _AgyProbe.models || _AgyProbe.test => l10n.sshSettingsAgyCheckFailed,
       _AgyProbe.quota => l10n.sshSettingsAgyQuotaFailed,
       _AgyProbe.signIn => l10n.sshSettingsAgySignInFailed,
+      _AgyProbe.install => l10n.sshSettingsAgyInstallFailed,
     };
     AgyQuota? result;
     List<AgyModel> catalog = const [];
     String? detail;
     try {
-      if (quota) {
+      if (install) {
+        final choice = await showIdeInputDialog(
+          context,
+          message: title,
+          detail: l10n.sshSettingsAgyInstallConfirm,
+          buttons: [l10n.agyInstall],
+          dismiss: cancel.future,
+        );
+        if (choice?.button != 0 || !mounted || cancel.isCompleted) return;
+        final version = await client.installAgy(cancel: cancel.future);
+        detail = l10n.sshSettingsAgyInstallDone(version);
+      } else if (quota) {
         result = await client.getAgyQuota(cancel: cancel.future);
       } else {
         if (signIn) {
@@ -378,6 +392,7 @@ class _SshSettingsPageState extends State<SshSettingsPage> {
               _AgyProbe.test => l10n.sshSettingsAgyCheckUnsupported,
               _AgyProbe.quota => l10n.sshSettingsAgyQuotaUnsupported,
               _AgyProbe.signIn => l10n.sshSettingsAgySignInUnsupported,
+              _AgyProbe.install => l10n.sshSettingsAgyInstallUnsupported,
             }
           : failed;
     } on Object {
@@ -874,89 +889,109 @@ class _HostRow extends StatelessWidget {
         return SettingsRow(
           label: label,
           description: [status, ...details].join(' · '),
-          trailing: Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              if ((core, onCoreChanged) case (
-                final core?,
-                final onCoreChanged?,
-              ))
-                SettingsDropdown(
-                  current: l10n.sshSettingsCore(_coreLabel(l10n, core)),
-                  semanticLabel:
-                      '$label, ${l10n.sshSettingsCore(_coreLabel(l10n, core))}',
-                  entries: () => [
-                    for (final choice in SshCore.values)
-                      IdeMenuAction(
-                        _coreLabel(l10n, choice),
-                        checked: choice == core,
-                        onSelected: () => onCoreChanged(choice),
-                      ),
-                  ],
-                ),
-              if (onEdit case final onEdit?)
-                IdeButton(
-                  label: l10n.sshSettingsEdit,
-                  secondary: true,
-                  onPressed: onEdit,
-                ),
-              if (state == SshHostState.connected)
-                IdeButton(
-                  label: l10n.sshSettingsRefreshClaude,
-                  secondary: true,
-                  onPressed: refreshing ? null : () => unawaited(onRefresh()),
-                ),
-              if (state == SshHostState.connected)
-                IdeButton(
-                  label: l10n.sshSettingsAgyCheck,
-                  secondary: true,
-                  onPressed: agyProbe != null
-                      ? null
-                      : () => unawaited(onAgyProbe(_AgyProbe.models)),
-                ),
-              if (state == SshHostState.connected)
-                IdeButton(
-                  label: agyProbe == _AgyProbe.quota
-                      ? l10n.sshSettingsAgyQuotaLoading
-                      : l10n.sshSettingsAgyQuota,
-                  secondary: true,
-                  onPressed: agyProbe != null
-                      ? null
-                      : () => unawaited(onAgyProbe(_AgyProbe.quota)),
-                ),
-              if (state == SshHostState.connected)
-                IdeButton(
-                  label: agyProbe == _AgyProbe.signIn
-                      ? l10n.sshSettingsAgyCancelSignIn
-                      : l10n.sshSettingsAgySignIn,
-                  secondary: true,
-                  onPressed: switch (agyProbe) {
-                    null => () => unawaited(onAgyProbe(_AgyProbe.signIn)),
-                    _AgyProbe.signIn => onCancelAgy,
-                    _ => null,
-                  },
-                ),
-              if (state == SshHostState.connected)
-                IdeButton(
-                  label: l10n.sshSettingsDisconnect,
-                  secondary: true,
-                  onPressed: onDisconnect,
-                )
-              else
-                IdeButton(
-                  label: l10n.sshSettingsConnect,
-                  secondary: true,
-                  onPressed: connecting ? null : () => ssh.reconnect().ignore(),
-                ),
-              if (onRemove case final onRemove?)
-                IdeButton(
-                  label: l10n.sidebarRemove,
-                  secondary: true,
-                  onPressed: onRemove,
-                ),
-            ],
+          below: [
+            if (state == SshHostState.connected &&
+                ssh.client?.hello?.agyInstall == true)
+              IdeButton(
+                label: agyProbe == _AgyProbe.install
+                    ? l10n.sshSettingsAgyCancelInstall
+                    : l10n.sshSettingsAgyInstall,
+                secondary: true,
+                onPressed: switch (agyProbe) {
+                  null => () => unawaited(onAgyProbe(_AgyProbe.install)),
+                  _AgyProbe.install => onCancelAgy,
+                  _ => null,
+                },
+              ),
+          ],
+          trailing: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if ((core, onCoreChanged) case (
+                  final core?,
+                  final onCoreChanged?,
+                ))
+                  SettingsDropdown(
+                    current: l10n.sshSettingsCore(_coreLabel(l10n, core)),
+                    semanticLabel:
+                        '$label, ${l10n.sshSettingsCore(_coreLabel(l10n, core))}',
+                    entries: () => [
+                      for (final choice in SshCore.values)
+                        IdeMenuAction(
+                          _coreLabel(l10n, choice),
+                          checked: choice == core,
+                          onSelected: () => onCoreChanged(choice),
+                        ),
+                    ],
+                  ),
+                if (onEdit case final onEdit?)
+                  IdeButton(
+                    label: l10n.sshSettingsEdit,
+                    secondary: true,
+                    onPressed: onEdit,
+                  ),
+                if (state == SshHostState.connected)
+                  IdeButton(
+                    label: l10n.sshSettingsRefreshClaude,
+                    secondary: true,
+                    onPressed: refreshing ? null : () => unawaited(onRefresh()),
+                  ),
+                if (state == SshHostState.connected)
+                  IdeButton(
+                    label: l10n.sshSettingsAgyCheck,
+                    secondary: true,
+                    onPressed: agyProbe != null
+                        ? null
+                        : () => unawaited(onAgyProbe(_AgyProbe.models)),
+                  ),
+                if (state == SshHostState.connected)
+                  IdeButton(
+                    label: agyProbe == _AgyProbe.quota
+                        ? l10n.sshSettingsAgyQuotaLoading
+                        : l10n.sshSettingsAgyQuota,
+                    secondary: true,
+                    onPressed: agyProbe != null
+                        ? null
+                        : () => unawaited(onAgyProbe(_AgyProbe.quota)),
+                  ),
+                if (state == SshHostState.connected)
+                  IdeButton(
+                    label: agyProbe == _AgyProbe.signIn
+                        ? l10n.sshSettingsAgyCancelSignIn
+                        : l10n.sshSettingsAgySignIn,
+                    secondary: true,
+                    onPressed: switch (agyProbe) {
+                      null => () => unawaited(onAgyProbe(_AgyProbe.signIn)),
+                      _AgyProbe.signIn => onCancelAgy,
+                      _ => null,
+                    },
+                  ),
+                if (state == SshHostState.connected)
+                  IdeButton(
+                    label: l10n.sshSettingsDisconnect,
+                    secondary: true,
+                    onPressed: onDisconnect,
+                  )
+                else
+                  IdeButton(
+                    label: l10n.sshSettingsConnect,
+                    secondary: true,
+                    onPressed: connecting
+                        ? null
+                        : () => ssh.reconnect().ignore(),
+                  ),
+                if (onRemove case final onRemove?)
+                  IdeButton(
+                    label: l10n.sidebarRemove,
+                    secondary: true,
+                    onPressed: onRemove,
+                  ),
+              ],
+            ),
           ),
         );
       },

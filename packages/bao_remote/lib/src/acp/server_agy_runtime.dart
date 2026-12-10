@@ -2,28 +2,37 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 
 import '../claude/claude_environment.dart';
 import '../platform/app_paths.dart';
+import '../platform/machine_platform.dart';
 import '../platform/process_tree.dart';
 import '../rpc/rpc_peer.dart';
 import 'acp_connection.dart';
 import 'agy_authorization.dart';
 import 'agy_process_transport.dart';
 import 'agy_quota.dart';
+import 'agy_release.dart';
 import 'agy_runtime.dart';
 
-/// Runs Antigravity on the server without downloading a build, starting a
-/// browser, or reusing a desktop app's data directory.
+/// Runs Antigravity on the server with a private data directory. Discovery
+/// and launch are independent of the explicit installer.
 class ServerAgyRuntime implements AgySessionRuntime {
   ServerAgyRuntime({
     required String dataRoot,
     this.probeTimeout = const Duration(seconds: 45),
     this.signInTimeout = const Duration(minutes: 5),
-  }) : _root = p.normalize(p.absolute(dataRoot, 'antigravity'));
+    @visibleForTesting AgyRelease? release,
+  }) : _root = p.normalize(p.absolute(dataRoot, 'antigravity')),
+       _release = release ?? AgyRelease();
 
   final String _root;
+  final AgyRelease _release;
+  // POSIX advisory locks are process-scoped. Also guard the same data root
+  // across the independent runtimes attached to peers in this process.
+  static final _installing = <String>{};
   final Duration probeTimeout;
 
   final Duration signInTimeout;
@@ -44,6 +53,181 @@ class ServerAgyRuntime implements AgySessionRuntime {
 
   Future<String?> locate() async =>
       (await _locate(await ClaudeEnvironment.of()))?.path;
+
+  String? get _installTarget => AgyRelease.targetOf(machinePlatform());
+  bool get canInstall => _installTarget != null;
+
+  /// Installs only if neither managed nor manually installed agy is present.
+  Future<String> install(Future<void> cancel) async {
+    final installKey = p.canonicalize(_bin);
+    if (!_installing.add(installKey)) {
+      throw const AgyUnavailable('Antigravity installation is already running');
+    }
+    var cancelled = false;
+    unawaited(cancel.then((_) => cancelled = true));
+    void checkCancelled() {
+      if (cancelled) throw const RpcCancelled();
+    }
+
+    RandomAccessFile? lock;
+    Directory? staging;
+    try {
+      final environment = await ClaudeEnvironment.of();
+      checkCancelled();
+      if (await _locate(environment) case (version: final current, path: _)) {
+        checkCancelled();
+        return current;
+      }
+      final target = _installTarget;
+      if (target == null) {
+        throw const AgyUnavailable(
+          'Antigravity has no supported build for this host',
+        );
+      }
+      final bin = await Directory(_bin).create(recursive: true);
+      lock = await File(p.join(_bin, '.install.lock'))
+          .open(mode: FileMode.append);
+      try {
+        await lock.lock(FileLock.exclusive);
+      } on FileSystemException {
+        throw const AgyUnavailable(
+          'Antigravity installation is already running',
+        );
+      }
+      checkCancelled();
+      if (await _locate(environment) case (version: final current, path: _)) {
+        checkCancelled();
+        return current;
+      }
+      staging = await bin.createTemp('.install-');
+      final part = File(p.join(staging.path, 'download.part'));
+      final version = await _release.download(target, part, cancel);
+      checkCancelled();
+      final payload = Directory(p.join(staging.path, 'payload'));
+      await payload.create();
+      final binary = File(p.join(payload.path, _names.first));
+      if (Platform.isWindows) {
+        await part.rename(binary.path);
+      } else {
+        await _unpack(part, binary, cancel);
+        checkCancelled();
+        final chmod = await Process.run(_systemTool('chmod'), [
+          '755',
+          binary.path,
+        ]);
+        if (chmod.exitCode != 0) {
+          throw const AgyUnavailable('Could not make Antigravity executable');
+        }
+      }
+      final marker = File(p.join(staging.path, 'current'));
+      await marker.writeAsString('$version\n', flush: true);
+      if (await _locate(environment) case (version: final current, path: _)) {
+        checkCancelled();
+        return current;
+      }
+      checkCancelled();
+      // Publish the complete build and then its marker. Never adopt or remove
+      // an existing version directory, even if it lacks a valid marker.
+      final destination = p.join(_bin, version);
+      if (FileSystemEntity.typeSync(destination, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw const AgyUnavailable(
+          'Antigravity version directory already exists',
+        );
+      }
+      final published = payload.renameSync(destination);
+      try {
+        marker.renameSync(p.join(_bin, 'current'));
+      } on FileSystemException {
+        published.deleteSync(recursive: true);
+        rethrow;
+      }
+      return version;
+    } on FileSystemException {
+      throw const AgyUnavailable(
+        'Could not write the managed Antigravity installation',
+      );
+    } on ProcessException {
+      throw const AgyUnavailable(
+        'Could not run the host Antigravity installer tools',
+      );
+    } finally {
+      try {
+        await staging?.delete(recursive: true);
+      } on FileSystemException {
+        // Only the task-owned staging directory may need manual cleanup.
+      } finally {
+        try {
+          await lock?.close();
+        } finally {
+          _installing.remove(installKey);
+        }
+      }
+    }
+  }
+
+  static String _systemTool(String name) =>
+      ['/usr/bin/$name', '/bin/$name'].firstWhere(
+        (path) => File(path).existsSync(),
+        orElse: () => '/usr/bin/$name',
+      );
+
+  /// Only a fixed member's bytes go to our file. Tar never extracts paths or
+  /// links onto disk, and no file from the archive is executed by installation.
+  static Future<void> _unpack(
+    File part,
+    File binary,
+    Future<void> cancel,
+  ) async {
+    final child = await Process.start(
+      _systemTool('tar'),
+      ['-xOzf', part.path, 'antigravity'],
+      environment: const {'PATH': '/usr/bin:/bin'},
+      includeParentEnvironment: false,
+    );
+    final timeout = Timer(const Duration(minutes: 2), () {
+      child.kill(ProcessSignal.sigkill);
+    });
+    final errors = child.stderr.drain<void>();
+    var cancelled = false;
+    var exited = false;
+    final exit = child.exitCode.then((code) {
+      exited = true;
+      return code;
+    });
+    unawaited(
+      cancel.then((_) {
+        cancelled = true;
+        if (!exited) child.kill(ProcessSignal.sigkill);
+      }),
+    );
+    try {
+      final file = await binary.open(mode: FileMode.write);
+      var length = 0;
+      try {
+        await for (final bytes in child.stdout) {
+          length += bytes.length;
+          if (length > AgyRelease.maxArtifactBytes) {
+            throw const AgyUnavailable('Antigravity executable is too large');
+          }
+          await file.writeFrom(bytes);
+        }
+      } finally {
+        await file.close();
+      }
+      final code = await exit;
+      if (cancelled) throw const RpcCancelled();
+      if (code != 0 || length == 0) {
+        throw const AgyUnavailable(
+          'Could not unpack the Antigravity executable',
+        );
+      }
+    } finally {
+      timeout.cancel();
+      if (!exited) child.kill(ProcessSignal.sigkill);
+      await (exit, errors).wait;
+    }
+  }
 
   Future<({String path, String version})?> _locate(
     Map<String, String> env,
