@@ -12,12 +12,14 @@ import 'agy_runtime.dart' show AgyUnavailable;
 /// Server-side adaptation of BaoCode #016's Google release feed and SHA-512
 /// verification. Release origin, target and digest are never taken from RPC.
 class AgyRelease {
-  AgyRelease() : this._(Uri.parse(_feed), Uri.parse(_downloads));
+  AgyRelease()
+    : this._(Uri.parse(_feed), Uri.parse(_downloads), Platform.isWindows);
 
   @visibleForTesting
-  AgyRelease.forTesting(Uri feed, Uri downloads) : this._(feed, downloads);
+  AgyRelease.forTesting(Uri feed, Uri downloads)
+    : this._(feed, downloads, false);
 
-  AgyRelease._(this._manifestBase, this._artifactBase);
+  AgyRelease._(this._manifestBase, this._artifactBase, this._useWindowsTls);
 
   static const _feed =
       'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/';
@@ -31,6 +33,7 @@ class AgyRelease {
 
   final Uri _manifestBase;
   final Uri _artifactBase;
+  final bool _useWindowsTls;
 
   static String? targetOf(RemotePlatform platform) => switch (platform) {
     RemotePlatform(os: 'linux', libc: 'musl') => null,
@@ -46,29 +49,76 @@ class AgyRelease {
   /// Fetches the current manifest and writes the verified artifact to an
   /// exclusively owned staging file. Both requests reject redirects.
   Future<String> download(String target, File part, Future<void> cancel) async {
-    final client = HttpClient()
-      ..connectionTimeout = _idle
-      ..autoUncompress = false;
+    final client = _useWindowsTls
+        ? null
+        : (HttpClient()
+            ..connectionTimeout = _idle
+            ..autoUncompress = false);
+    Process? curl;
     var cancelled = false;
     var timedOut = false;
+    void abort() {
+      client?.close(force: true);
+      curl?.kill();
+    }
+
+    Stream<List<int>> fetch(Uri uri) async* {
+      if (client != null) {
+        yield* await _get(client, uri);
+        return;
+      }
+      final windows = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+      // Use the Windows system TLS verifier in headless SSH sessions. Disable
+      // curl's config file and accept only HTTPS without following redirects.
+      final process = await Process.start('$windows\\System32\\curl.exe', [
+        '--disable',
+        '--silent',
+        '--globoff',
+        '--proto',
+        '=https',
+        '--connect-timeout',
+        '${_idle.inSeconds}',
+        '--write-out',
+        '%{stderr}%{http_code}',
+        '--',
+        uri.toString(),
+      ]);
+      curl = process;
+      try {
+        if (cancelled || timedOut) return;
+        final status = utf8.decodeStream(process.stderr);
+        status.ignore();
+        yield* process.stdout;
+        final code = await process.exitCode;
+        final response = await status;
+        if (code == 28) throw TimeoutException('Antigravity download');
+        if (code != 0) throw HttpException('Windows HTTPS failed ($code)');
+        if (response != '200') {
+          throw AgyUnavailable(
+            'Antigravity release service returned HTTP $response',
+          );
+        }
+      } finally {
+        process.kill();
+        curl = null;
+      }
+    }
+
     final deadline = Timer(const Duration(minutes: 10), () {
       timedOut = true;
-      client.close(force: true);
+      abort();
     });
     unawaited(
       cancel.then((_) {
         cancelled = true;
-        client.close(force: true);
+        abort();
       }),
     );
     try {
       // Give an already completed cancel future a turn before any request.
       await Future<void>.value();
       if (cancelled) throw const RpcCancelled();
-      final response = await _get(
-        client,
-        _manifestBase.resolve('$target.json'),
-      );
+      final response = fetch(_manifestBase.resolve('$target.json'));
       final manifest = <int>[];
       await for (final chunk in response.timeout(_idle)) {
         if (manifest.length + chunk.length > 16 << 10) throw _invalidManifest;
@@ -85,7 +135,7 @@ class AgyRelease {
         final artifact = _artifactUri(url, target);
         if (artifact == null) throw _invalidManifest;
         // This file belongs to the calling install's fresh staging directory.
-        final bytes = await _get(client, artifact);
+        final bytes = fetch(artifact);
         final digests = _DigestSink();
         final hash = sha512.startChunkedConversion(digests);
         final file = await part.open(mode: FileMode.write);
@@ -121,7 +171,8 @@ class AgyRelease {
       if (error is FormatException) throw _invalidManifest;
       if (error is SocketException ||
           error is HttpException ||
-          error is TlsException) {
+          error is TlsException ||
+          error is ProcessException) {
         throw const AgyUnavailable(
           'Could not reach the Antigravity release service',
         );
@@ -129,7 +180,7 @@ class AgyRelease {
       rethrow;
     } finally {
       deadline.cancel();
-      client.close(force: true);
+      abort();
     }
   }
 
