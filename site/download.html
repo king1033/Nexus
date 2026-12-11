@@ -21,16 +21,17 @@
 
 <main class="page install-guide">
   <h1>Download Nexus for Windows</h1>
-  <p class="meta"><span>Windows x64</span><span>Private GitHub release</span></p>
-  <p>Sign in to GitHub with an account that has access to the Nexus repository. Open the release you want and download <code>Nexus-&lt;version&gt;-setup.exe</code> from <strong>Assets</strong>.</p>
+  <p class="meta"><span>Windows x64</span><span>v2.0.12</span><span>Private GitHub release</span></p>
+  <p>Sign in to GitHub with an account that has access to the Nexus repository. Download <code>Nexus-2.0.12-setup.exe</code> from <strong>Assets</strong> on the release page.</p>
   <div class="get">
-    <a class="button primary" href="https://github.com/king1033/Nexus/releases">Download from GitHub</a>
+    <a class="button primary" href="https://github.com/king1033/Nexus/releases/tag/v2.0.12">Download from GitHub</a>
+    <a href="/changelog#v2.0.12">What’s new</a>
   </div>
   <p class="note">If you can’t open the release page, make sure you’re signed in with an authorized account, or contact the Nexus maintainer.</p>
 
   <h2>Verify the installer</h2>
-  <p>Open PowerShell in your download folder and replace the example filename with the file you downloaded.</p>
-  <pre><code>$installer = '.\Nexus-2.0.9-setup.exe'
+  <p>Open PowerShell in your download folder and run these commands.</p>
+  <pre><code>$installer = '.\Nexus-2.0.12-setup.exe'
 Get-FileHash -LiteralPath $installer -Algorithm SHA256
 Get-AuthenticodeSignature -LiteralPath $installer | Select-Object Status, SignerCertificate</code></pre>
   <p>Compare the installer’s SHA-256 hash and Authenticode signature status with the release notes. If either differs, stop before installing. <code>NotSigned</code> means the package is unsigned. A matching hash confirms that the file matches the release notes; it does not verify the publisher’s identity.</p>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus Changelog</title>
+<meta name="description" content="Release notes for the Nexus Windows workbench.">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+<script src="/head.js" data-nexus-page></script>
+<link rel="alternate" hreflang="en" href="/changelog">
+<link rel="alternate" hreflang="zh" href="/zh/changelog">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">Nexus</a>
+  <a href="/download">Download</a>
+  <button class="theme" type="button" data-theme-toggle aria-label="Appearance: system" data-tip="Appearance: system"></button>
+  <a class="lang" href="/zh/changelog" hreflang="zh" lang="zh-CN">中文</a>
+</header>
+
+<main class="page changelog">
+  <h1>Nexus Changelog</h1>
+  <section class="release" id="v2.0.12" aria-labelledby="release-title">
+    <h2 class="plain" id="release-title"><a href="#v2.0.12">v2.0.12</a></h2>
+    <p>The Windows x64 release (build 45) brings BaoCode 2.0.12 updates to the Nexus workbench, chat, and remote projects.</p>
+    <ul>
+      <li><strong>Workbench and chat.</strong> Navigate projects and sessions more easily, inspect plugin tabs in read-only mode, and keep your place when paging through chat history. Turning on message timestamps also shows date separators.</li>
+      <li><strong>Antigravity on SSH hosts.</strong> Confirm installation in SSH settings. Nexus verifies the download and reuses the CLI if it’s already installed.</li>
+      <li><strong>Browser sharing.</strong> The bundled Chrome and Edge extension shares only tabs in the yellow group named exactly “Nexus”. Move a tab out to revoke access to it, or rename or recolor the group to revoke access to all its tabs.</li>
+      <li><strong>Bundled SSH servers.</strong> The installer includes server builds for Windows x64 and Arm64, macOS x64 and Arm64, and Linux x64, Arm64, and 64-bit RISC-V.</li>
+    </ul>
+    <p>Testing in Windows Sandbox covered clean installation, SSH server deployment and Antigravity installation over a local Windows OpenSSH connection, and browser access revocation in Edge.</p>
+    <p><a href="/download">Installation and verification</a> · <a href="https://github.com/king1033/Nexus/releases/tag/v2.0.12">Release details on GitHub (repository access required)</a></p>
+  </section>
+</main>
+</body>
+</html>

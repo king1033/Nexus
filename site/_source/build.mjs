@@ -55,7 +55,7 @@ function make(lang) {
   html = html.replaceAll('href="/" data-home', `href="${zh ? "/zh/" : "/"}"`);
   html = html.replace(/<a class="lang" href="\/" hreflang="en" lang="en" data-lang-link>/,
     zh ? '<a class="lang" href="/" hreflang="en" lang="en">' : '<a class="lang" href="/zh/" hreflang="zh" lang="zh-CN">');
-  if (zh) html = html.replace(/href="\/download([#"])/g, 'href="/zh/download$1');
+  if (zh) html = html.replace(/href="\/(download|changelog)([#"])/g, 'href="/zh/$1$2');
 
   return html;
 }
@@ -87,6 +87,8 @@ for (const file of staticFiles) {
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(join(site, file), target);
 }
+copyFileSync(join(here, "changelog-en.html"), join(dist, "changelog.html"));
+copyFileSync(join(here, "changelog-zh.html"), join(dist, "zh", "changelog.html"));
 copyFileSync(join(here, "headers"), join(dist, "_headers"));
 for (const [file, text] of resources) {
   const target = join(dist, file);

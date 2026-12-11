@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus 更新日志</title>
+<meta name="description" content="查看 Nexus Windows 工作台的版本更新。">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+<script src="/head.js" data-nexus-page></script>
+<link rel="alternate" hreflang="en" href="/changelog">
+<link rel="alternate" hreflang="zh" href="/zh/changelog">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/zh/">Nexus</a>
+  <a href="/zh/download">下载</a>
+  <button class="theme" type="button" data-theme-toggle aria-label="外观：跟随系统" data-tip="外观：跟随系统"></button>
+  <a class="lang" href="/changelog" hreflang="en" lang="en">English</a>
+</header>
+
+<main class="page changelog">
+  <h1>Nexus 更新日志</h1>
+  <section class="release" id="v2.0.12" aria-labelledby="release-title">
+    <h2 class="plain" id="release-title"><a href="#v2.0.12">v2.0.12</a></h2>
+    <p>Windows x64 正式版（构建号 45）整合了 BaoCode 2.0.12 的工作台、对话和远程项目更新。</p>
+    <ul>
+      <li><strong>工作台与对话。</strong>改进项目与会话导航，支持只读查看插件标签，历史翻页保留阅读位置。开启消息时间后，跨日对话还会显示日期分隔。</li>
+      <li><strong>在 SSH 主机安装 Antigravity。</strong>在 SSH 设置里确认安装。Nexus 会校验下载文件，已有 CLI 时直接复用。</li>
+      <li><strong>浏览器共享。</strong>随包扩展支持 Chrome 和 Edge，仅共享精确命名为「Nexus」的黄色标签组。移出标签页可撤销该页的访问权限，组改名或改色可撤销整组权限。</li>
+      <li><strong>随包 SSH 服务端。</strong>安装包内含 Windows x64／Arm64、macOS x64／Arm64 和 Linux x64／Arm64／RISC-V 64 位服务端。</li>
+    </ul>
+    <p>本版已在 Windows Sandbox 验证干净安装、通过 Windows OpenSSH 环回连接部署服务端并安装 Antigravity，以及 Edge 标签页访问撤权。</p>
+    <p><a href="/zh/download">安装与校验说明</a> · <a href="https://github.com/king1033/Nexus/releases/tag/v2.0.12">GitHub 发布详情（需仓库访问权限）</a></p>
+  </section>
+</main>
+</body>
+</html>
