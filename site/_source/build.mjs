@@ -7,10 +7,15 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const site = dirname(here);
 const dist = join(site, "..", "build", "site");
-// Files for the download pages and shared website assets. BaoCode source
-// pages, feeds and launch routes are deliberately not part of this output.
+const [basePathOption, ...extraArgs] = process.argv.slice(2);
+const basePath = basePathOption?.match(/^--base-path=(\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*)$/)?.[1] ?? "";
+if (extraArgs.length || (basePathOption !== undefined && !basePath)) {
+  throw new Error("Usage: node site/_source/build.mjs [--base-path=/project]");
+}
+
+// The output contains only Nexus product pages and the assets they use.
 const staticFiles = [
-  "download.html", "zh/download.html", "head.js", "style.css", "icon.png",
+  "head.js", "icon.png",
   "assets/logo.svg", "assets/theme-auto.svg", "assets/theme-light.svg",
   "assets/theme-dark.svg", "assets/nexus-windows-workbench.webp",
 ];
@@ -60,6 +65,17 @@ function make(lang) {
   return html;
 }
 
+function prefixAssets(text) {
+  return basePath ? text.replace(/(\burl\()\/(?!\/)/g, `$1${basePath}/`) : text;
+}
+
+function prefixPage(html) {
+  if (!basePath) return html;
+  return html
+    .replace(/\bhref="\/(download|changelog|zh\/(?:download|changelog))(?=[#"])/g, 'href="/$1/')
+    .replace(/(\b(?:href|src)=")\/(?!\/)/g, `$1${basePath}/`);
+}
+
 // The homepage uses local scripts and styles with content-hashed URLs.
 const resources = new Map();
 const hashed = (text, ext) => {
@@ -68,7 +84,7 @@ const hashed = (text, ext) => {
   return name;
 };
 function ownFiles(html) {
-  html = html.replace(/<style>([\s\S]*?)<\/style>/g, (all, css) => `<link rel="stylesheet" href="${hashed(css, "css")}" />`);
+  html = html.replace(/<style>([\s\S]*?)<\/style>/g, (all, css) => `<link rel="stylesheet" href="${hashed(prefixAssets(css), "css")}" />`);
   return html.replace(/<script>([\s\S]*?)<\/script>/g, (all, js) => `<script src="${hashed(js, "js")}"></script>`);
 }
 
@@ -77,8 +93,19 @@ for (const [lang, file] of [["en", "index.html"], ["zh", "zh/index.html"]]) {
   if (/<script>|<style>|https:\/\/(code\.iconify|cdn\.jsdelivr)/.test(html)) {
     throw new Error(`${file}: homepage assets were not bundled`);
   }
-  resources.set(file, html);
+  resources.set(file, prefixPage(html));
 }
+
+for (const [source, file] of [
+  ["download.html", "download.html"],
+  ["zh/download.html", "zh/download.html"],
+  ["_source/changelog-en.html", "changelog.html"],
+  ["_source/changelog-zh.html", "zh/changelog.html"],
+]) {
+  const output = basePath ? file.replace(/\.html$/, "/index.html") : file;
+  resources.set(output, prefixPage(readFileSync(join(site, source), "utf8")));
+}
+resources.set("style.css", prefixAssets(readFileSync(join(site, "style.css"), "utf8")));
 
 // Clean the generated output so files from older builds are no longer served.
 rmSync(dist, { recursive: true, force: true });
@@ -87,9 +114,7 @@ for (const file of staticFiles) {
   mkdirSync(dirname(target), { recursive: true });
   copyFileSync(join(site, file), target);
 }
-copyFileSync(join(here, "changelog-en.html"), join(dist, "changelog.html"));
-copyFileSync(join(here, "changelog-zh.html"), join(dist, "zh", "changelog.html"));
-copyFileSync(join(here, "headers"), join(dist, "_headers"));
+if (!basePath) copyFileSync(join(here, "headers"), join(dist, "_headers"));
 for (const [file, text] of resources) {
   const target = join(dist, file);
   mkdirSync(dirname(target), { recursive: true });
