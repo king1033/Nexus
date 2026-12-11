@@ -20,17 +20,18 @@
 </header>
 
 <main class="page install-guide">
-  <h1>下载 Nexus Windows 版</h1>
-  <p class="meta"><span>Windows x64</span><span>GitHub 私有发行</span></p>
-  <p>请用已获 Nexus 仓库访问权限的 GitHub 账号登录，打开所需版本，在 <strong>Assets</strong> 下下载 <code>Nexus-&lt;version&gt;-setup.exe</code>。</p>
+  <h1>下载 Nexus</h1>
+  <p class="meta"><span>Windows x64</span><span>v2.0.12</span><span>GitHub 私有发行</span></p>
+  <p>请用已获 Nexus 仓库访问权限的 GitHub 账号登录，在发布页的 <strong>Assets</strong> 下下载 <code>Nexus-2.0.12-setup.exe</code>。</p>
   <div class="get">
-    <a class="button primary" href="https://github.com/king1033/Nexus/releases">去 GitHub 下载</a>
+    <a class="button primary" href="https://github.com/king1033/Nexus/releases/tag/v2.0.12">去 GitHub 下载</a>
+    <a href="/zh/changelog#v2.0.12">查看版本更新</a>
   </div>
   <p class="note">如果发行页打不开，请确认登录的是获授权的账号，或联系 Nexus 维护者。</p>
 
   <h2>校验安装包</h2>
-  <p>在下载目录打开 PowerShell，将命令中的示例文件名换成实际下载的文件。</p>
-  <pre><code>$installer = '.\Nexus-2.0.9-setup.exe'
+  <p>在下载目录打开 PowerShell，运行以下命令。</p>
+  <pre><code>$installer = '.\Nexus-2.0.12-setup.exe'
 Get-FileHash -LiteralPath $installer -Algorithm SHA256
 Get-AuthenticodeSignature -LiteralPath $installer | Select-Object Status, SignerCertificate</code></pre>
   <p>将安装包的 SHA-256 和 Authenticode 签名状态与该版本的发布说明逐项比对。有一项不一致就停止安装。<code>NotSigned</code> 表示安装包未签名。哈希一致只验证文件与发布说明中的记录一致，不验证发布者身份。</p>
