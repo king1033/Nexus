@@ -58,9 +58,9 @@ a:hover { text-decoration-color: var(--ink); }
   background: url(/assets/logo.svg) center / contain no-repeat; }
 /* As on the home page: light or dark, the language, then Download last. */
 .top .lang, .top .theme { order: 1; }
-.top a[href$="/download"]:not(.lang) { order: 2; height: 34px; padding: 0 16px; border-radius: 999px; background: var(--cta); color: var(--cta-ink); font-weight: 600; }
-.top a[href$="/download"]:not(.lang):hover { opacity: .9; color: var(--cta-ink); }
-.top a[href$="/download"]:not(.lang)[aria-current="page"] { background: var(--cta-on); color: var(--cta-on-ink); }
+.top a:is([href$="/download"], [href$="/download/"]):not(.lang) { order: 2; height: 34px; padding: 0 16px; border-radius: 999px; background: var(--cta); color: var(--cta-ink); font-weight: 600; }
+.top a:is([href$="/download"], [href$="/download/"]):not(.lang):hover { opacity: .9; color: var(--cta-ink); }
+.top a:is([href$="/download"], [href$="/download/"]):not(.lang)[aria-current="page"] { background: var(--cta-on); color: var(--cta-on-ink); }
 .top .lang { height: 34px; padding: 0 13px; border: 1px solid var(--rule-hi); border-radius: 999px; }
 .top .lang:hover { border-color: var(--rule-hover); }
 /* Light or dark (head.js): the mark of the one picked, the system's, light

@@ -7,7 +7,11 @@
 // /activate, which the app opens in its own language. Search engines are
 // left on the page they asked for, to list each.
 (() => {
-  const path = location.pathname;
+  const script = document.currentScript;
+  const basePath = script?.hasAttribute('data-nexus-page')
+    ? new URL('.', script.src).pathname.slice(0, -1)
+    : '';
+  const path = location.pathname.slice(basePath.length) || '/';
   const zh = path === '/zh' || path.startsWith('/zh/');
   document.addEventListener('click', (event) => {
     const link = event.target.closest?.('a.lang[hreflang]');
@@ -23,7 +27,7 @@
   const wanted = picked === 'zh' || picked === 'en' ? picked : system?.startsWith('zh') ? 'zh' : 'en';
   if ((wanted === 'zh') === zh) return;
   const there = zh ? path.replace(/^\/zh(\/|$)/, '/') : `/zh${path}`;
-  location.replace(there + location.search + location.hash);
+  location.replace(basePath + there + location.search + location.hash);
 })();
 
 // Light or dark, as <html data-theme>, before anything is drawn: the

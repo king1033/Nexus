@@ -32,4 +32,10 @@ BaoCode 的 20 张历史截图保留在 [shots/](shots/) 顶层，供历史查�
 
 `9be7492` 收尾了旧源码目录迁移，并将历史页和更新日志生成器的语言链接改为站内路径。复核时 14 份构建产物与迁移前的验收结果一致，四个产品页面可访问，旧截图模式的入口及 12 个引用资源可访问，更新日志生成测试通过。
 
-本流程只构建和预览 Nexus 官网，不执行部署。Flutter Web 入口不在官网或当前客户端交付范围内。
+### GitHub Pages 项目站点
+
+运行 `node site/_source/build.mjs --base-path=/Nexus` 生成适用于 `/Nexus/` 的静态产物，发布目录为 `build/site/`。这个构建将下载页和更新日志输出为目录首页，并为站内链接与静态资源添加 `/Nexus` 前缀。GitHub Pages 使用平台提供的响应头。
+
+仓库套餐支持 Pages 时，在 GitHub 仓库 **Settings → Pages** 选择 **GitHub Actions** 作为发布来源。在 **Actions → Deploy Nexus website** 手动运行 `main`，工作流将部署 `build/site/`，运行记录会提供上线地址。该站点可公开访问，安装包下载仍需要私有仓库权限。
+
+默认预览命令使用根路径构建。Flutter Web 入口不在官网或当前客户端交付范围内。
