@@ -4,11 +4,13 @@ Nexus 当前通过 GitHub 私有仓库交付 Windows x64 安装包。正式版�
 
 ## 安装与升级
 
+Windows x64 当前私有正式版为 Nexus `v2.0.12`（`2.0.12+45`）。该版本的发布说明提供安装包 SHA-256、签名状态和验收范围。[正式版下载与校验](https://github.com/king1033/Nexus/releases/tag/v2.0.12)
+
 1. 用有仓库访问权限的 GitHub 账号打开 [Releases](https://github.com/king1033/Nexus/releases)，选择所需正式版，从 **Assets** 下载 `Nexus-<version>-setup.exe`。以该版本发布说明为准，不依赖 **Latest** 标记。
 2. 在下载目录打开 PowerShell，执行以下命令，将示例文件名换成实际下载的文件。比对发布说明中的 SHA-256 和签名状态。不一致时停止安装。`NotSigned` 表示未签名，SHA-256 仅用于比对文件，不能证明发布者身份。
 
    ```powershell
-   $installer = '.\Nexus-2.0.9-setup.exe'
+   $installer = '.\Nexus-2.0.12-setup.exe'
    Get-FileHash -LiteralPath $installer -Algorithm SHA256
    Get-AuthenticodeSignature -LiteralPath $installer | Select-Object Status, SignerCertificate
    ```
