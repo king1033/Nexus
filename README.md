@@ -13,7 +13,7 @@ Nexus 是基于 BaoCode 的 Agent 编程工作台，定位为 Agent 控制面。
 
 ## 构建与安装
 
-已获仓库访问权限的用户可下载 Nexus v2.0.12 私有正式版，适用于 Windows x64。下载后先核对安装包哈希和签名状态。[正式版下载](https://github.com/king1033/Nexus/releases/tag/v2.0.12) · [安装与升级](docs/release.md#安装与升级)
+Nexus v2.0.12 正式版适用于 Windows x64。下载后先核对安装包哈希和签名状态。[正式版下载](https://github.com/king1033/Nexus/releases/tag/v2.0.12) · [安装与升级](docs/release.md#安装与升级)
 
 如需从源码构建，在 Windows x64 上准备 Flutter 3.47.5（含 Dart 3.13.4）、Visual Studio 的「使用 C++ 的桌面开发」工作负载、Windows SDK、Rustup 和 Inno Setup 6。从项目根目录运行以下命令。
 
@@ -44,7 +44,7 @@ dart run tool/build_windows.dart --arch x64 --bundle-remote
 
 ## 参与开发
 
-在「设置 → 关于」查看 Nexus 版本和构建号。点击「Nexus 问题反馈」旁的「打开」可在浏览器进入仓库的 Issues 页面。查看或提交问题需要使用有仓库访问权限的 GitHub 账号。[Nexus GitHub Issues](https://github.com/king1033/Nexus/issues)
+在「设置 → 关于」查看 Nexus 版本和构建号。点击「Nexus 问题反馈」旁的「打开」可在浏览器进入仓库的 Issues 页面。提交问题需要登录 GitHub。[Nexus GitHub Issues](https://github.com/king1033/Nexus/issues)
 
 开发与验证步骤见 [贡献指南](CONTRIBUTING.md)，当前进度见 [路线图](ROADMAP.md)。
 
