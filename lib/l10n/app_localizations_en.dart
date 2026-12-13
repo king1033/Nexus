@@ -9504,7 +9504,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get screenViewingRequestTitle => 'Screen viewing request';
 
   @override
-  String get screenViewingStartingTitle => 'Screen viewing approved · starting';
+  String get screenViewingStartingTitle => 'Starting screen sharing…';
 
   @override
   String get screenViewingActiveTitle => 'Screen viewing is active';
@@ -9533,42 +9533,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get screenViewingStop => 'Stop viewing';
 
   @override
-  String get mobileScreenViewing => 'Allow Screen Viewing Requests';
+  String get mobileRemoteScreen => 'Remote Screen and Control';
+
+  @override
+  String get mobileRemoteScreenDescription =>
+      'View or control this computer from a paired phone over an end-to-end encrypted connection.';
+
+  @override
+  String get mobileScreenViewing => 'Allow Phones to View the Screen';
 
   @override
   String get mobileScreenViewingDescription =>
-      'Paired phones can ask to view one display. Approve each request here. Turns off when Nexus restarts.';
+      'Paired phones can start viewing without per-session approval. Stop sharing anytime on this computer. Turns off when Nexus restarts.';
 
   @override
-  String get mobileScreenControl => 'Allow Remote Control Requests';
+  String get mobileScreenControl => 'Allow Remote Control';
 
   @override
   String get mobileScreenControlDescription =>
-      'Paired phones can ask to use the keyboard and mouse. Approve each request separately on this computer. Turns off when Nexus restarts.';
-
-  @override
-  String get mobileVirtualDisplay => 'Virtual Display';
-
-  @override
-  String get mobileVirtualDisplayDescription =>
-      'Run the Nexus virtual display tool in an administrator console under your Windows account. Use its arm command, then request activation here within 60 seconds.';
-
-  @override
-  String get mobileVirtualDisplayActivate => 'Request Activation';
-
-  @override
-  String get mobileVirtualDisplayRequested =>
-      'Activation requested. Confirm it in the administrator tool’s prompt.';
-
-  @override
-  String get mobileVirtualDisplayUnavailable =>
-      'No request was delivered. Check that the tool is waiting in this Windows session.';
+      'Paired phones can use the keyboard and mouse without per-session approval. Stop remote control anytime on this computer. Turns off when Nexus restarts.';
 
   @override
   String get screenControlRequestTitle => 'Remote Control Request';
 
   @override
-  String get screenControlStartingTitle => 'Starting approved remote control';
+  String get screenControlStartingTitle => 'Starting remote control…';
 
   @override
   String get screenControlActiveTitle => 'Sharing Screen and Input Control';

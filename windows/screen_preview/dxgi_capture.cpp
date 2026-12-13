@@ -94,21 +94,22 @@ void BlendPointer(Bgr& pixel, const DXGI_OUTDUPL_POINTER_SHAPE_INFO& shape,
 // in the same logical coordinates, before scaling and chroma subsampling.
 void ConvertToNv12(const D3D11_MAPPED_SUBRESOURCE& mapped, int width, int height,
                    DXGI_MODE_ROTATION rotation, std::vector<uint8_t>& nv12,
+                   FrameSize size,
                    const DXGI_OUTDUPL_POINTER_POSITION* pointer = nullptr,
                    const DXGI_OUTDUPL_POINTER_SHAPE_INFO* shape = nullptr,
                    const uint8_t* pointer_bytes = nullptr) {
-  const int fit_width = std::max(2, (std::min(kWidth, kHeight * width / height) & ~1));
-  const int fit_height = std::max(2, (std::min(kHeight, kWidth * height / width) & ~1));
-  const int left = ((kWidth - fit_width) / 2) & ~1;
-  const int top = ((kHeight - fit_height) / 2) & ~1;
-  constexpr size_t kLuma = kWidth * kHeight;
-  nv12.assign(kNv12Size, 128);
-  std::fill_n(nv12.data(), kLuma, uint8_t{16});
+  const auto fit = FrameSize{
+      std::max(2, std::min(size.width, size.height * width / height) & ~1),
+      std::max(2, std::min(size.height, size.width * height / width) & ~1)};
+  const int left = ((size.width - fit.width) / 2) & ~1;
+  const int top = ((size.height - fit.height) / 2) & ~1;
+  nv12.assign(size.nv12_bytes(), 128);
+  std::fill_n(nv12.data(), size.pixels(), uint8_t{16});
 
   const auto* bgra = static_cast<const uint8_t*>(mapped.pData);
   auto pixel = [&](int out_x, int out_y) {
-    const int x = out_x * width / fit_width;
-    const int y = out_y * height / fit_height;
+    const int x = out_x * width / fit.width;
+    const int y = out_y * height / fit.height;
     int texture_x = x, texture_y = y;
     switch (rotation) {
       case DXGI_MODE_ROTATION_ROTATE90:
@@ -139,10 +140,10 @@ void ConvertToNv12(const D3D11_MAPPED_SUBRESOURCE& mapped, int width, int height
     return color;
   };
 
-  for (int y = 0; y < fit_height; y += 2) {
-    auto* luma = nv12.data() + (top + y) * kWidth + left;
-    auto* chroma = nv12.data() + kLuma + (top + y) / 2 * kWidth + left;
-    for (int x = 0; x < fit_width; x += 2) {
+  for (int y = 0; y < fit.height; y += 2) {
+    auto* luma = nv12.data() + (top + y) * size.width + left;
+    auto* chroma = nv12.data() + size.pixels() + (top + y) / 2 * size.width + left;
+    for (int x = 0; x < fit.width; x += 2) {
       int sum_b = 0, sum_g = 0, sum_r = 0;
       for (int dy = 0; dy < 2; ++dy) {
         for (int dx = 0; dx < 2; ++dx) {
@@ -151,7 +152,7 @@ void ConvertToNv12(const D3D11_MAPPED_SUBRESOURCE& mapped, int width, int height
           sum_b += b;
           sum_g += g;
           sum_r += r;
-          luma[dy * kWidth + x + dx] =
+          luma[dy * size.width + x + dx] =
               static_cast<uint8_t>(((66 * r + 129 * g + 25 * b + 128) >> 8) + 16);
         }
       }
@@ -165,6 +166,16 @@ void ConvertToNv12(const D3D11_MAPPED_SUBRESOURCE& mapped, int width, int height
 
 }  // namespace
 
+FrameSize FitFrame(int width, int height, FrameSize limit) {
+  // Preserve the source aspect ratio without upscaling. NV12 needs even edges.
+  const auto fit_width = std::min<int64_t>({width, limit.width,
+                                           int64_t{limit.height} * width / height});
+  const auto fit_height = std::min<int64_t>({height, limit.height,
+                                            int64_t{limit.width} * height / width});
+  return {std::max(2, static_cast<int>(fit_width) & ~1),
+          std::max(2, static_cast<int>(fit_height) & ~1)};
+}
+
 Capture::~Capture() {
   if (rdp_original_ && rdp_original_ != HGDI_ERROR) {
     ::SelectObject(rdp_memory_, rdp_original_);
@@ -173,7 +184,7 @@ Capture::~Capture() {
   if (rdp_bitmap_) ::DeleteObject(rdp_bitmap_);
 }
 
-HRESULT Capture::OpenRdp() {
+HRESULT Capture::OpenRdp(std::optional<FrameSize> limit) {
   const auto bounds = screen_displays::ReadRdpBounds(source_, target_);
   if (!bounds) return DXGI_ERROR_NOT_FOUND;
   rdp_bounds_ = *bounds;
@@ -181,16 +192,15 @@ HRESULT Capture::OpenRdp() {
   const int64_t height = int64_t{bounds->bottom} - bounds->top;
   if (width > INT_MAX || height > INT_MAX) return DXGI_ERROR_UNSUPPORTED;
   // Scale in GDI before allocating a CPU buffer, even on very large desktops.
-  rdp_width_ = static_cast<int>(std::max<int64_t>(2, std::min<int64_t>(
-      kWidth, kHeight * width / height) & ~int64_t{1}));
-  rdp_height_ = static_cast<int>(std::max<int64_t>(2, std::min<int64_t>(
-      kHeight, kWidth * height / width) & ~int64_t{1}));
+  rdp_size_ = FitFrame(static_cast<int>(width), static_cast<int>(height),
+                       limit.value_or(FrameSize{}));
+  if (limit) size_ = rdp_size_;
   rdp_memory_ = ::CreateCompatibleDC(nullptr);
   if (!rdp_memory_) return E_FAIL;
   BITMAPINFO info{};
   info.bmiHeader.biSize = sizeof(info.bmiHeader);
-  info.bmiHeader.biWidth = rdp_width_;
-  info.bmiHeader.biHeight = -rdp_height_;
+  info.bmiHeader.biWidth = rdp_size_.width;
+  info.bmiHeader.biHeight = -rdp_size_.height;
   info.bmiHeader.biPlanes = 1;
   info.bmiHeader.biBitCount = 32;
   info.bmiHeader.biCompression = BI_RGB;
@@ -205,24 +215,35 @@ HRESULT Capture::ReadRdp(std::vector<uint8_t>& nv12) {
   if (!IsBound()) return DXGI_ERROR_ACCESS_LOST;
   const HDC screen = ::GetDC(nullptr);
   if (!screen) return E_FAIL;
-  const BOOL copied = ::StretchBlt(
-      rdp_memory_, 0, 0, rdp_width_, rdp_height_, screen,
-      rdp_bounds_.left, rdp_bounds_.top, rdp_bounds_.right - rdp_bounds_.left,
-      rdp_bounds_.bottom - rdp_bounds_.top, SRCCOPY | CAPTUREBLT);
+  const int width = rdp_bounds_.right - rdp_bounds_.left;
+  const int height = rdp_bounds_.bottom - rdp_bounds_.top;
+  BOOL copied;
+  if (width == rdp_size_.width && height == rdp_size_.height) {
+    copied = ::BitBlt(rdp_memory_, 0, 0, width, height, screen,
+                      rdp_bounds_.left, rdp_bounds_.top, SRCCOPY | CAPTUREBLT);
+  } else {
+    ::SetStretchBltMode(rdp_memory_, HALFTONE);
+    ::SetBrushOrgEx(rdp_memory_, 0, 0, nullptr);
+    copied = ::StretchBlt(rdp_memory_, 0, 0, rdp_size_.width, rdp_size_.height,
+                          screen, rdp_bounds_.left, rdp_bounds_.top, width,
+                          height, SRCCOPY | CAPTUREBLT);
+  }
   ::ReleaseDC(nullptr, screen);
   if (!copied || !::GdiFlush() || !IsBound()) return DXGI_ERROR_ACCESS_LOST;
   D3D11_MAPPED_SUBRESOURCE mapped{};
   mapped.pData = rdp_bits_;
-  mapped.RowPitch = static_cast<UINT>(rdp_width_ * 4);
-  ConvertToNv12(mapped, rdp_width_, rdp_height_, DXGI_MODE_ROTATION_IDENTITY, nv12);
+  mapped.RowPitch = static_cast<UINT>(rdp_size_.width * 4);
+  ConvertToNv12(mapped, rdp_size_.width, rdp_size_.height,
+                 DXGI_MODE_ROTATION_IDENTITY, nv12, size_);
   return S_OK;
 }
 
-HRESULT Capture::Open(const wchar_t* source, const wchar_t* target) {
+HRESULT Capture::Open(const wchar_t* source, const wchar_t* target,
+                      std::optional<FrameSize> limit) {
   source_ = source;
   target_ = target;
   rdp_ = ::GetSystemMetrics(SM_REMOTESESSION) != 0;
-  if (rdp_) return OpenRdp();
+  if (rdp_) return OpenRdp(limit);
   if (!HasActiveBinding(source, target)) return DXGI_ERROR_NOT_FOUND;
 
   HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory_));
@@ -269,6 +290,7 @@ HRESULT Capture::Open(const wchar_t* source, const wchar_t* target) {
       description_.Rotation > DXGI_MODE_ROTATION_ROTATE270) {
     return DXGI_ERROR_UNSUPPORTED;
   }
+  if (limit) size_ = FitFrame(width, height, *limit);
   const bool sideways = description_.Rotation == DXGI_MODE_ROTATION_ROTATE90 ||
                         description_.Rotation == DXGI_MODE_ROTATION_ROTATE270;
   staging_desc_.Width = static_cast<UINT>(sideways ? height : width);
@@ -360,7 +382,7 @@ HRESULT Capture::Read(std::vector<uint8_t>& nv12) {
     const auto& rect = description_.DesktopCoordinates;
     const bool draw_pointer = pointer_position_.Visible && !pointer_bytes_.empty();
     ConvertToNv12(mapped, rect.right - rect.left, rect.bottom - rect.top,
-                   description_.Rotation, nv12,
+                   description_.Rotation, nv12, size_,
                    draw_pointer ? &pointer_position_ : nullptr, &pointer_shape_,
                    pointer_bytes_.data());
     context_->Unmap(staging_.Get(), 0);

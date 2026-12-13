@@ -9,6 +9,7 @@ import 'package:baocode/link/link_host.dart';
 import 'package:baocode/link/qr_view.dart';
 import 'package:baocode/link/screen_viewing_authorization.dart';
 import 'package:baocode/settings/pages/mobile_page.dart';
+import 'package:baocode/settings/pages/settings_widgets.dart';
 import 'package:baocode/workspace/workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -20,95 +21,89 @@ import '../link/fake_link_platform.dart';
 final _pairCode = find.byType(QrView);
 
 void main() {
-  testWidgets(
-    'virtual display request requires local opt-in and reports the result',
-    (tester) async {
-      tester.view.physicalSize = const Size(780, 980);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      final host = LinkHost(
-        workspace: Workspace.mock(),
-        platform: FakeLinkPlatform(),
-        screenDisplays: const AlwaysStoppedAnimation(<ScreenViewingDisplay>[]),
-        startScreenCapture: (_, _) async =>
-            throw StateError('Unexpected capture'),
-      );
-      addTearDown(host.dispose);
-      await host.load();
-      await host.setEnabled(true);
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      const channel = MethodChannel('nexus/screen-displays');
-      final delivered = Completer<bool>();
-      var requests = 0;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'activateVirtualDisplay');
-        expect(call.arguments, isNull);
-        return ++requests == 1 ? false : delivered.future;
+  testWidgets('remote screen has its own section and no manual activation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(780, 980);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final host = LinkHost(
+      workspace: Workspace.mock(),
+      platform: FakeLinkPlatform(),
+      screenDisplays: const AlwaysStoppedAnimation(<ScreenViewingDisplay>[]),
+      startScreenCapture: (_, _, _) async =>
+          throw StateError('Unexpected capture'),
+      startScreenControl: (_, _, _) async =>
+          throw StateError('Unexpected control'),
+    );
+    addTearDown(host.dispose);
+    await host.load();
+    await host.setEnabled(true);
+    final shot = Platform.environment['NEXUS_REMOTE_SCREEN_SHOT'];
+    if (shot != null) {
+      await tester.runAsync(() async {
+        final font = FontLoader('Snapshot')
+          ..addFont(
+            File(r'C:\Windows\Fonts\msyh.ttc')
+                .readAsBytes()
+                .then(ByteData.sublistView),
+          );
+        await font.load();
+        await (FontLoader(
+          'codicon',
+        )..addFont(rootBundle.load('assets/codicons/codicon.ttf'))).load();
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final shot = Platform.environment['NEXUS_VIRTUAL_DISPLAY_SHOT'];
-      if (shot != null) {
-        await tester.runAsync(() async {
-          final font = FontLoader('Snapshot')
-            ..addFont(
-              File(r'C:\Windows\Fonts\msyh.ttc')
-                  .readAsBytes()
-                  .then(ByteData.sublistView),
-            );
-          await font.load();
-          await (FontLoader(
-            'codicon',
-          )..addFont(rootBundle.load('assets/codicons/codicon.ttf'))).load();
-        });
-      }
-      const frame = ValueKey('virtual-display-preview');
-      await tester.pumpWidget(
-        MaterialApp(
-          locale: const Locale('zh'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          theme: shot == null ? null : ThemeData(fontFamily: 'Snapshot'),
-          home: RepaintBoundary(
-            key: frame,
-            child: Scaffold(body: MobileSettingsPage(host: host)),
-          ),
+    }
+    const frame = ValueKey('virtual-display-preview');
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        theme: shot == null
+            ? null
+            : ThemeData(brightness: Brightness.dark, fontFamily: 'Snapshot'),
+        home: RepaintBoundary(
+          key: frame,
+          child: Scaffold(body: MobileSettingsPage(host: host)),
         ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final group = find.byWidgetPredicate(
+      (widget) => widget is SettingsGroup && widget.title == '远程屏幕与控制',
+    );
+    Finder row(String label) =>
+        find.descendant(of: group, matching: find.text(label));
+    expect(group, findsOneWidget);
+    expect(row('允许手机观看屏幕'), findsOneWidget);
+    expect(row('允许远程控制'), findsOneWidget);
+    expect(row('允许手机连接'), findsNothing);
+    expect(row('局域网发现'), findsNothing);
+    expect(find.text('请求启用'), findsNothing);
+    await tester.ensureVisible(row('允许手机观看屏幕'));
+    await tester.pumpAndSettle();
+    await tester.tap(row('允许远程控制'));
+    expect(host.screenControlEnabled, isFalse);
+    await tester.tap(row('允许手机观看屏幕'));
+    await tester.pumpAndSettle();
+    await tester.tap(row('允许远程控制'));
+    expect(host.screenViewingEnabled, isTrue);
+    expect(host.screenControlEnabled, isTrue);
+    expect(host.screenViewingAuthorization.current, isNull);
+    await tester.pumpAndSettle();
+    if (shot != null) {
+      final boundary = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(frame),
       );
-      await tester.pumpAndSettle();
-      final request = find.text('请求启用');
-      await tester.ensureVisible(request);
-      await tester.pumpAndSettle();
-      await tester.tap(request);
-      expect(requests, 0);
-
-      host.setScreenViewingEnabled(true);
-      await tester.pumpAndSettle();
-      await tester.tap(request);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('未能发送请求'), findsOneWidget);
-      await tester.tap(request);
-      await tester.pumpAndSettle();
-      await tester.tap(request);
-      expect(requests, 2);
-      delivered.complete(true);
-      await tester.pumpAndSettle();
-      expect(find.textContaining('已发送启用请求'), findsOneWidget);
-      expect(host.screenViewingAuthorization.current, isNull);
-      expect(tester.takeException(), isNull);
-      if (shot != null) {
-        final boundary = tester.renderObject<RenderRepaintBoundary>(
-          find.byKey(frame),
-        );
-        await tester.runAsync(() async {
-          final image = await boundary.toImage();
-          final bytes = await image.toByteData(format: ImageByteFormat.png);
-          File(shot).writeAsBytesSync(bytes!.buffer.asUint8List());
-          image.dispose();
-        });
-      }
-    },
-  );
+      await tester.runAsync(() async {
+        final image = await boundary.toImage();
+        final bytes = await image.toByteData(format: ImageByteFormat.png);
+        File(shot).writeAsBytesSync(bytes!.buffer.asUint8List());
+        image.dispose();
+      });
+    }
+  });
 
   testWidgets('port mapping saves without a restart while off', (tester) async {
     tester.view.physicalSize = const Size(900, 1200);

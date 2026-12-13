@@ -6,6 +6,7 @@
 #include <limits>
 #include <utility>
 
+#include "rdp_displays_win32.h"
 #include "screen_modes_win32.h"
 #include "screen_session_win32.h"
 
@@ -490,15 +491,28 @@ Controller::~Controller() {
 
 std::optional<Controller::Binding> Controller::BindDisplay(
     const std::wstring& source, const std::wstring& target) {
-  auto paths = screen_displays::ReadActivePaths();
-  if (!paths || !screen_displays::UniquePath(*paths, source, target)) {
-    return std::nullopt;
-  }
+  const bool remote = ::GetSystemMetrics(SM_REMOTESESSION) != 0;
+  std::vector<screen_displays::DisplayPath> paths;
   MonitorSearch search{source};
-  if (!::EnumDisplayMonitors(nullptr, nullptr, FindMonitor,
-                             reinterpret_cast<LPARAM>(&search)) ||
-      search.matches != 1) {
-    return std::nullopt;
+  if (remote) {
+    const auto displays = screen_displays::ReadRdpDisplays();
+    const auto found = std::find_if(displays.begin(), displays.end(),
+        [&](const auto& display) {
+          return screen_displays::SameName(display.source, source) &&
+                 display.target == target;
+        });
+    if (found == displays.end()) return std::nullopt;
+    search.monitor = found->monitor;
+    search.bounds = found->bounds;
+  } else {
+    auto active = screen_displays::ReadActivePaths();
+    if (!active || !screen_displays::UniquePath(*active, source, target) ||
+        !::EnumDisplayMonitors(nullptr, nullptr, FindMonitor,
+                              reinterpret_cast<LPARAM>(&search)) ||
+        search.matches != 1) {
+      return std::nullopt;
+    }
+    paths = std::move(*active);
   }
   const RECT desktop = VirtualBounds();
   const RECT& b = search.bounds;
@@ -510,11 +524,18 @@ std::optional<Controller::Binding> Controller::BindDisplay(
       b.bottom > desktop.bottom) {
     return std::nullopt;
   }
-  return Binding{source, target, std::move(*paths), search.monitor, b, desktop};
+  return Binding{source, target, std::move(paths), search.monitor, b, desktop, remote};
 }
 
 bool Controller::BindingIsCurrent() const {
   const Binding& binding = *binding_;
+  if (binding.remote != (::GetSystemMetrics(SM_REMOTESESSION) != 0)) return false;
+  if (binding.remote) {
+    const auto current = BindDisplay(binding.source, binding.target);
+    return current && current->remote && current->monitor == binding.monitor &&
+           ::EqualRect(&current->bounds, &binding.bounds) &&
+           ::EqualRect(&current->desktop, &binding.desktop);
+  }
   MONITORINFOEXW info{};
   info.cbSize = sizeof(info);
   const RECT desktop = VirtualBounds();

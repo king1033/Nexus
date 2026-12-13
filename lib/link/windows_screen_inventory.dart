@@ -7,11 +7,13 @@ import 'read_only_screen.dart';
 import 'screen_viewing_authorization.dart';
 
 class WindowsScreenDisplay extends ScreenViewingDisplay {
-  WindowsScreenDisplay._(String name, this.source, this.target, bool viewOnly)
-    : super(
-        name.isEmpty ? _number(source) : '$name · ${_number(source)}',
-        viewOnly: viewOnly,
-      );
+  WindowsScreenDisplay._(
+    String name,
+    this.source,
+    this.target, {
+    required super.viewOnly,
+    required super.isRdp,
+  }) : super(name.isEmpty ? _number(source) : '$name · ${_number(source)}');
 
   /// GDI source name, comparable with a DXGI output's DeviceName.
   final String source;
@@ -28,18 +30,8 @@ class WindowsScreenInventory extends ChangeNotifier
     implements ValueListenable<List<WindowsScreenDisplay>> {
   static const _channel = MethodChannel('nexus/screen-displays');
 
-  static Future<bool> activateVirtualDisplay() async {
-    try {
-      return await _channel.invokeMethod<bool>('activateVirtualDisplay') ==
-          true;
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
-
   List<WindowsScreenDisplay> _value = const [];
+  bool _confirmedHeadless = false;
   int _generation = 0;
   Future<void>? _refreshing;
   Stopwatch? _lastEmptyCheck;
@@ -49,6 +41,9 @@ class WindowsScreenInventory extends ChangeNotifier
 
   @override
   List<WindowsScreenDisplay> get value => _value;
+
+  /// The current native snapshot confirmed zero paths on an active console.
+  bool get confirmedHeadless => _confirmedHeadless;
 
   Future<void> start() async {
     _channel.setMethodCallHandler((call) async {
@@ -74,11 +69,10 @@ class WindowsScreenInventory extends ChangeNotifier
       if (call.method != 'topologyChanged') return;
       // Invalidate old grants immediately, not after the native query. Even
       // an identical reply is a new topology epoch after this signal.
-      if (_value.isNotEmpty) {
-        _value = const [];
-        notifyListeners();
-      }
+      final hadDisplays = _value.isNotEmpty;
+      _value = const [];
       unawaited(_refresh());
+      if (hadDisplays) notifyListeners();
     });
     await _refresh();
   }
@@ -128,6 +122,7 @@ class WindowsScreenInventory extends ChangeNotifier
   }
 
   Future<void> _refresh() async {
+    _confirmedHeadless = false;
     final pending = _readPaths(++_generation);
     _refreshing = pending;
     try {
@@ -139,8 +134,17 @@ class WindowsScreenInventory extends ChangeNotifier
 
   Future<void> _readPaths(int generation) async {
     List<WindowsScreenDisplay> next;
+    var confirmedHeadless = false;
     try {
-      next = _parse(await _channel.invokeMethod<Object?>('activePaths'));
+      final snapshot = await _channel.invokeMethod<Object?>('activePaths');
+      if (snapshot
+          case {'state': final String state, 'paths': final List<Object?> raw}
+          when const {'console', 'rdp', 'inactive', 'other'}.contains(state)) {
+        next = _parse(raw, isRdp: state == 'rdp');
+        confirmedHeadless = state == 'console' && raw.isEmpty;
+      } else {
+        throw const FormatException('Invalid display snapshot');
+      }
     } on PlatformException {
       next = const [];
     } on MissingPluginException {
@@ -149,6 +153,7 @@ class WindowsScreenInventory extends ChangeNotifier
       next = const [];
     }
     if (_disposed || generation != _generation) return;
+    _confirmedHeadless = confirmedHeadless;
     if (_value.isEmpty && next.isEmpty) return;
     _value = next;
     notifyListeners();
@@ -192,7 +197,7 @@ class WindowsScreenInventory extends ChangeNotifier
     ];
   }
 
-  static List<WindowsScreenDisplay> _parse(Object? raw) {
+  static List<WindowsScreenDisplay> _parse(Object? raw, {required bool isRdp}) {
     if (raw is! List) throw const FormatException('Expected display paths');
     final paths = <WindowsScreenDisplay>[];
     final sourceCounts = <String, int>{};
@@ -206,7 +211,13 @@ class WindowsScreenInventory extends ChangeNotifier
           }
           when source.isNotEmpty) {
         paths.add(
-          WindowsScreenDisplay._(name, source, target, row['viewOnly'] == true),
+          WindowsScreenDisplay._(
+            name,
+            source,
+            target,
+            viewOnly: row['viewOnly'] == true,
+            isRdp: isRdp,
+          ),
         );
         sourceCounts.update(
           source.toUpperCase(),
@@ -237,6 +248,7 @@ class WindowsScreenInventory extends ChangeNotifier
     _disposed = true;
     _channel.setMethodCallHandler(null);
     _value = const [];
+    _confirmedHeadless = false;
     if (_control case final control?) {
       unawaited(control.close().catchError((Object _) {}));
     }

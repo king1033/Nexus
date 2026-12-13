@@ -29,14 +29,20 @@ Future<void> _until(bool Function() ready) async {
 }
 
 class _Capture implements ReadOnlyScreenCapture {
+  @override
+  ScreenFrameSize size = (width: 640, height: 360);
+
   final closed = Completer<void>();
   int pulls = 0;
   int firstFlags = 3;
   Future<void>? closeGate;
+  Future<ReadOnlyScreenFrame?> Function()? read;
 
   @override
-  Future<ReadOnlyScreenFrame> nextFrame() async {
-    final flags = ++pulls == 1 ? firstFlags : 3;
+  Future<ReadOnlyScreenFrame?> nextFrame() async {
+    pulls++;
+    if (read case final override?) return override();
+    final flags = pulls == 1 ? firstFlags : 3;
     return ReadOnlyScreenFrame(
       Uint8List.fromList([0, 0, 0, 1, 0x65]),
       42,
@@ -61,8 +67,12 @@ class _Control implements ScreenControlSession {
   int closes = 0;
 
   @override
-  Future<void> send(Uint8List packet) async => packets.add(packet);
+  Future<void> send(Uint8List packet) async {
+    packets.add(packet);
+    await sendGate;
+  }
 
+  Future<void>? sendGate;
   Future<bool> Function(int, int)? switchMode;
 
   @override
@@ -83,6 +93,8 @@ void main() {
   late StartReadOnlyScreenCapture start;
   late ListScreenModes listModes;
   late StartScreenControl startControl;
+  late PrepareVirtualScreen prepare;
+  late bool confirmedHeadless;
 
   setUp(() async {
     platform = FakeLinkPlatform();
@@ -97,7 +109,7 @@ void main() {
         'current': true,
       },
     ];
-    start = (display, revoked) async {
+    start = (display, revoked, profile) async {
       expect(
         displays.value.any((target) => identical(target, display)),
         isTrue,
@@ -107,12 +119,17 @@ void main() {
       return capture;
     };
     startControl = (_, _, _) async => throw StateError('Unexpected control');
+    prepare = (_) async => null;
+    confirmedHeadless = false;
     host = LinkHost(
       workspace: Workspace.mock(),
       platform: platform,
       screenDisplays: displays,
-      startScreenCapture: (display, revoked) => start(display, revoked),
+      startScreenCapture: (display, revoked, profile) =>
+          start(display, revoked, profile),
       listScreenModes: (display) => listModes(display),
+      canPrepareVirtualDisplay: () => confirmedHeadless,
+      prepareVirtualDisplay: (isCurrent) => prepare(isCurrent),
       startScreenControl: (display, id, revoked) =>
           startControl(display, id, revoked),
     );
@@ -150,6 +167,250 @@ void main() {
         await peer.call(LinkMethods.state) as Map<String, Object?>,
       ).screen;
 
+  test('paired screen quality changes keep the same grant and update frame dimensions', () async {
+    final peer = await connect();
+    host.setScreenViewingEnabled(true);
+    final profiles = <ScreenCaptureProfile>[];
+    start = (display, _, profile) async {
+      expect(display, same(displays.value.single));
+      profiles.add(profile);
+      return (_Capture()
+        ..size = (
+          width: profile.maxWidth.clamp(2, 1920),
+          height: profile.maxHeight.clamp(2, 1080),
+        ));
+    };
+    final channel = await peer.openChannel(_stream, {
+      'maxW': 1280,
+      'maxH': 720,
+      'bitrateKbps': 3000,
+    }, _deadline);
+    expect(channel.handshake, containsPair('width', 1280));
+    expect(channel.handshake, containsPair('height', 720));
+    final grant = authorization.current;
+    final frames = <ByteData>[];
+    channel.incoming.listen((bytes) {
+      if (bytes.first == 1) frames.add(ByteData.sublistView(bytes));
+    }, onError: (Object _) {});
+    await _until(() => frames.isNotEmpty);
+    expect(frames.first.getUint16(10, Endian.little), 1280);
+    await channel.send(Uint8List.fromList([0x11, 0xff]));
+    await channel.send(
+      Uint8List.fromList([
+        0x11,
+        ...utf8.encode(
+          jsonEncode({
+            'maxWidth': 99999,
+            'maxHeight': 2160,
+            'fps': 'invalid',
+            'bitrateKbps': 6000,
+            'mode': 'control',
+            'displayId': 65535,
+          }),
+        ),
+      ]),
+    );
+    await _until(
+      () => frames.any((frame) => frame.getUint16(10, Endian.little) == 1920),
+    );
+    final next = frames.firstWhere(
+      (frame) => frame.getUint16(10, Endian.little) == 1920,
+    );
+    expect(next.getUint16(12, Endian.little), 1080);
+    expect(
+      next.getUint16(14, Endian.little),
+      frames.first.getUint16(14, Endian.little),
+    );
+    expect(next.getUint8(9), 3);
+    expect(profiles, [
+      (maxWidth: 1280, maxHeight: 720, fps: 15, bitrateKbps: 3000),
+      (maxWidth: 3840, maxHeight: 2160, fps: 15, bitrateKbps: 6000),
+    ]);
+    expect(authorization.current, same(grant));
+    await channel.close();
+  });
+
+  test(
+    'RDP preview advertises control when enabled and switches on request',
+    () async {
+      final display = ScreenViewingDisplay('RDP', isRdp: true);
+      displays.value = [display];
+      final peer = await connect();
+      host.setScreenViewingEnabled(true);
+      final input = _Control();
+      var starts = 0;
+      startControl = (target, id, _) async {
+        expect(target, same(display));
+        starts++;
+        return input;
+      };
+      final channel = await peer.openChannel(_stream, {'mode': 'preview'});
+      final ticket = authorization.current!;
+      final statuses = <Map<String, Object?>>[];
+      var frame = 0;
+      var controlFrame = 0;
+      channel.incoming.listen((packet) {
+        if (packet.first == 2) {
+          statuses.add(
+            jsonDecode(utf8.decode(packet.sublist(1))) as Map<String, Object?>,
+          );
+        } else if (packet.first == 1) {
+          frame = ByteData.sublistView(packet).getUint32(1, Endian.little);
+          if ((packet[9] & 4) != 0) controlFrame = frame;
+        }
+      }, onError: (Object _) {});
+      Future<void> mode(String value, [int? displayId]) => channel.send(
+        Uint8List.fromList([
+          0x11,
+          ...utf8.encode(jsonEncode({'mode': value, 'displayId': ?displayId})),
+        ]),
+      );
+      Future<void> ack(int seq) {
+        final packet = Uint8List(9)..[0] = 0x12;
+        ByteData.sublistView(packet).setUint32(1, seq, Endian.little);
+        return channel.send(packet);
+      }
+
+      expect(channel.handshake, containsPair('canControl', false));
+      await _until(() => frame > 0);
+      final beforeOptIn = frame;
+      await mode('control');
+      await _until(() => frame > beforeOptIn);
+      expect(starts, 0);
+      host.setScreenControlEnabled(true);
+      await _until(() => statuses.last['canControl'] == true);
+      expect(statuses.last['mode'], 'preview');
+      await mode('control', 65535);
+      final previewFrame = frame;
+      await _until(() => frame > previewFrame);
+      expect(starts, 0);
+      await ack(frame);
+      await mode('control', channel.handshake['activeDisplay'] as int);
+      await _until(() => controlFrame > 0);
+      expect(statuses.last['mode'], 'control');
+      expect(authorization.current, same(ticket));
+      final key = Uint8List.fromList([0x10, 5, 4, 0, 0, 0, 1, 0]);
+      await channel.send(key);
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(input.packets, isEmpty);
+      await ack(controlFrame);
+      await channel.send(key);
+      await _until(() => input.packets.length == 1);
+      await mode('preview');
+      await _until(() => statuses.last['mode'] == 'preview');
+      expect(statuses.last['canControl'], isTrue);
+      expect(input.closes, 1);
+      expect(ticket.control, isFalse);
+      input.termination.complete();
+      final previewAgain = frame;
+      await _until(() => frame > previewAgain);
+      expect(channel.isClosed, isFalse);
+      await channel.close();
+    },
+  );
+
+  test(
+    'a pointer burst does not end remote control or drop button edges',
+    () async {
+      final peer = await connect();
+      final input = _Control();
+      final blocked = Completer<void>();
+      input.sendGate = blocked.future;
+      addTearDown(() {
+        if (!blocked.isCompleted) blocked.complete();
+      });
+      startControl = (_, _, _) async => input;
+      host.setScreenViewingEnabled(true);
+      host.setScreenControlEnabled(true);
+      final channel = await peer.openChannel(_stream, {'mode': 'control'});
+      final ticket = authorization.current!;
+      var frame = 0;
+      channel.incoming.listen((packet) {
+        if (packet.first == 1) {
+          frame = ByteData.sublistView(packet).getUint32(1, Endian.little);
+        }
+      }, onError: (Object _) {});
+      await _until(() => frame > 0);
+      final ack = Uint8List(9)..[0] = 0x12;
+      ByteData.sublistView(ack).setUint32(1, frame, Endian.little);
+      await channel.send(ack);
+      final display = channel.handshake['activeDisplay'] as int;
+      final move = Uint8List(12)..setAll(0, [0x10, 1]);
+      ByteData.sublistView(move)
+        ..setUint16(2, display, Endian.little)
+        ..setFloat32(4, 0.5, Endian.little)
+        ..setFloat32(8, 0.5, Endian.little);
+      await channel.send(move);
+      await _until(() => input.packets.isNotEmpty);
+      Uint8List button(int down) {
+        final packet = Uint8List(14)..setAll(0, [0x10, 3, 0, 0, 0, down]);
+        ByteData.sublistView(packet)
+          ..setUint16(2, display, Endian.little)
+          ..setFloat32(6, -1, Endian.little)
+          ..setFloat32(10, -1, Endian.little);
+        return packet;
+      }
+
+      await channel.send(button(1));
+      for (var index = 0; index < 80; index++) {
+        await channel.send(move);
+      }
+      await channel.send(button(0));
+      expect(channel.isClosed, isFalse);
+      expect(authorization.current, same(ticket));
+      blocked.complete();
+      await _until(
+        () => input.packets.last[1] == 3 && input.packets.last[5] == 0,
+      );
+      expect(input.packets.where((p) => p[1] == 3).map((p) => p[5]), [1, 0]);
+      expect(input.packets.where((p) => p[1] == 1).length, lessThan(32));
+      expect(input.closes, 0);
+      await channel.close();
+    },
+  );
+
+  for (final path in [LinkPathKind.lan, LinkPathKind.relay]) {
+    test('video keeps flowing without frame ACKs on ${path.name}', () async {
+      platform.network.path = LinkPath(path);
+      final peer = await connect();
+      final input = _Control();
+      startControl = (_, _, _) async => input;
+      host.setScreenViewingEnabled(true);
+      host.setScreenControlEnabled(true);
+      final channel = await peer.openChannel(_stream, {'mode': 'control'});
+      final ticket = authorization.current!;
+      var lastFrame = 0;
+      channel.incoming.listen((packet) {
+        if (packet.first == 1) {
+          lastFrame = ByteData.sublistView(packet).getUint32(1, Endian.little);
+        }
+      }, onError: (Object _) {});
+      await _until(() => lastFrame >= 3);
+      final firstFrames = lastFrame;
+      // Wait beyond the old ACK timeout while the receiver consumes frames.
+      await Future<void>.delayed(const Duration(milliseconds: 5300));
+      expect(channel.isClosed, isFalse);
+      expect(authorization.current, same(ticket));
+      expect(lastFrame, greaterThan(firstFrames));
+
+      final key = Uint8List.fromList([0x10, 5, 4, 0, 0, 0, 1, 0]);
+      final ack = Uint8List(9)..[0] = 0x12;
+      ByteData.sublistView(ack).setUint32(1, 0xffffffff, Endian.little);
+      await channel.send(ack);
+      await channel.send(key);
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      expect(input.packets, isEmpty);
+      ByteData.sublistView(ack).setUint32(1, lastFrame, Endian.little);
+      await channel.send(ack);
+      await channel.send(key);
+      await _until(() => input.packets.length == 1);
+      await channel.close();
+      await ticket.ended.timeout(_deadline);
+      await captures.single.closed.future.timeout(_deadline);
+      expect(input.closes, 1);
+    });
+  }
+
   test('only paired peers see availability; default is off and opt-in pushes state', () async {
     final stranger = await connect(paired: false);
     await expectLater(
@@ -183,7 +444,7 @@ void main() {
       throwsA(_remote('disabled')),
     );
     await expectLater(
-      peer.openChannel(_stream, {'displayId': '1'}),
+      peer.openChannel(_stream, {'displayId': true}),
       throwsA(_remote('notFound')),
     );
     await expectLater(
@@ -195,8 +456,9 @@ void main() {
   });
 
   test(
-    'preview cannot forward input and control yields to local activity',
+    'RDP preview cannot forward input and control yields to local activity',
     () async {
+      displays.value = [ScreenViewingDisplay('RDP', isRdp: true)];
       final peer = await connect();
       final stranger = await connect(paired: false);
       final input = _Control();
@@ -218,12 +480,11 @@ void main() {
         throwsA(_remote(LinkErrors.unknown)),
       );
 
-      final previewOpen = peer.openChannel(_stream);
-      final previewTicket = await pending();
+      final preview = await peer.openChannel(_stream, const {}, _deadline);
+      final previewTicket = authorization.current!;
       expect(previewTicket.control, isFalse);
-      authorization.approve(previewTicket);
-      final preview = await previewOpen;
-      expect(preview.handshake, containsPair('canControl', false));
+      expect(preview.handshake, containsPair('canControl', true));
+      expect(preview.handshake, containsPair('mode', 'preview'));
       final key = Uint8List.fromList([0x10, 5, 4, 0, 0, 0, 1, 0]);
       final text = Uint8List.fromList([0x10, 6, 3, 0, 0xe4, 0xb8, 0xad]);
       final previewPackets = <Uint8List>[];
@@ -238,21 +499,14 @@ void main() {
       await captures.single.closed.future.timeout(_deadline);
       expect(starts, 0);
 
-      final denied = expectLater(
-        peer.openChannel(_stream, control),
-        throwsA(_remote('denied')),
-      );
-      final deniedTicket = await pending();
-      expect(deniedTicket.control, isTrue);
-      authorization.deny(deniedTicket);
-      await denied;
-      expect(starts, 0);
-
-      final opening = peer.openChannel(_stream, control);
-      final ticket = await pending();
-      expect(starts, 0);
-      authorization.approve(ticket);
-      final channel = await opening;
+      final phases = <ScreenViewingPhase>[];
+      authorization.addListener(() {
+        if (authorization.current case final session?) {
+          phases.add(session.phase);
+        }
+      });
+      final channel = await peer.openChannel(_stream, control, _deadline);
+      expect(phases, [ScreenViewingPhase.starting, ScreenViewingPhase.viewing]);
       expect(channel.handshake, containsPair('canControl', true));
       expect(starts, 1);
       expect(await peer.call(_status), containsPair('controlling', true));
@@ -312,7 +566,6 @@ void main() {
         throwsA(isA<LinkClosedException>()),
       );
       final ticket = await pending();
-      authorization.approve(ticket);
       await started.future.timeout(_deadline);
       await peer.close();
       await opening;
@@ -355,7 +608,6 @@ void main() {
       await expectLater(owner.call(read), throwsA(_remote('disabled')));
       final opening = owner.openChannel(_stream, {'mode': 'control'});
       final ticket = await pending();
-      authorization.approve(ticket);
       final channel = await opening;
       var frame = 0;
       channel.incoming.listen((packet) {
@@ -443,8 +695,8 @@ void main() {
       final changed = Completer<bool>();
       final modeCalls = <(int, int)>[];
       final original = start;
-      start = (display, revoked) async {
-        final capture = await original(display, revoked) as _Capture;
+      start = (display, revoked, profile) async {
+        final capture = await original(display, revoked, profile) as _Capture;
         if (captures.length == 2) capture.firstFlags = 0;
         return capture;
       };
@@ -453,16 +705,25 @@ void main() {
         if (w == 1024) return false;
         return changed.future;
       };
-      startControl = (_, _, _) async => controller;
+      final ready = Completer<ScreenControlSession>();
+      startControl = (_, _, _) => ready.future;
       host.setScreenViewingEnabled(true);
       host.setScreenControlEnabled(true);
       const method = LinkMethods.screenSetResolution;
       const size = {'width': 1280, 'height': 720};
       await expectLater(owner.call(method, size), throwsA(_remote('disabled')));
-      final opening = owner.openChannel(_stream, {'mode': 'control'});
-      final ticket = await pending();
-      await expectLater(owner.call(method, size), throwsA(_remote('disabled')));
-      authorization.approve(ticket);
+      final opening = owner.openChannel(_stream, {
+        'mode': 'control',
+      }, _deadline);
+      await pending();
+      try {
+        await expectLater(
+          owner.call(method, size),
+          throwsA(_remote('disabled')),
+        );
+      } finally {
+        ready.complete(controller);
+      }
       final channel = await opening;
       final displayId = channel.handshake['activeDisplay'];
       final frames = <int>[];
@@ -527,8 +788,8 @@ void main() {
       final replacing = Completer<void>();
       final replacement = Completer<ReadOnlyScreenCapture>();
       final original = start;
-      start = (display, revoked) {
-        if (captures.isEmpty) return original(display, revoked);
+      start = (display, revoked, profile) {
+        if (captures.isEmpty) return original(display, revoked, profile);
         replacing.complete();
         return replacement.future;
       };
@@ -537,7 +798,6 @@ void main() {
       host.setScreenControlEnabled(true);
       final opening = owner.openChannel(_stream, {'mode': 'control'});
       final ticket = await pending();
-      authorization.approve(ticket);
       final channel = await opening;
       var frames = 0;
       channel.incoming.listen((packet) {
@@ -565,12 +825,14 @@ void main() {
   );
 
   test(
-    'an RDP target exposes preview only and still requires consent',
+    'a read-only target opens opted-in preview and rejects control',
     () async {
       final peer = await connect();
       host.setScreenViewingEnabled(true);
       host.setScreenControlEnabled(true);
-      displays.value = [ScreenViewingDisplay('RDP', viewOnly: true)];
+      displays.value = [
+        ScreenViewingDisplay('Read-only fixture', viewOnly: true),
+      ];
       final status = await peer.call(_status) as Map<String, Object?>;
       expect(status['allowControl'], isFalse);
       expect((await capability(peer))!.permissionInput, isFalse);
@@ -583,18 +845,26 @@ void main() {
       expect(authorization.current, isNull);
       expect(captures, isEmpty);
 
-      final opened = expectLater(
-        peer.openChannel(_stream, {'displayId': id}),
-        throwsA(isA<LinkRemoteException>()),
-      );
-      final request = await pending();
-      expect(request.display, 'RDP');
+      final channel = await peer.openChannel(_stream, {
+        'displayId': id,
+      }, _deadline);
+      final request = authorization.current!;
+      expect(request.display, 'Read-only fixture');
       expect(request.control, isFalse);
-      expect(captures, isEmpty);
+      expect(channel.handshake, containsPair('canControl', false));
+      channel.incoming.listen(
+        (_) {},
+        onError: (Object error) {
+          expect(error, isA<LinkClosedException>());
+        },
+      );
       displays.value = [];
       await request.ended;
-      await opened;
-      displays.value = [ScreenViewingDisplay('RDP', viewOnly: true)];
+      await channel.done.timeout(_deadline);
+      await captures.single.closed.future.timeout(_deadline);
+      displays.value = [
+        ScreenViewingDisplay('Read-only fixture', viewOnly: true),
+      ];
       final recovered = await peer.call(_status) as Map<String, Object?>;
       expect(recovered['activeDisplay'], isNot(id));
       expect(authorization.current, isNull);
@@ -608,14 +878,230 @@ void main() {
       host.setScreenViewingEnabled(true);
       host.setScreenControlEnabled(true);
       displays.value = [];
+      var attempts = 0;
+      prepare = (_) async {
+        attempts++;
+        return null;
+      };
       for (final mode in ['preview', 'control']) {
         await expectLater(
           peer.openChannel(_stream, {'mode': mode}),
           throwsA(_remote('noDisplay')),
         );
       }
+      expect(attempts, 0);
       expect(authorization.current, isNull);
       expect(captures, isEmpty);
+    },
+  );
+
+  test(
+    'an eligible paired stream leases a display until capture closes',
+    () async {
+      final peer = await connect();
+      final stranger = await connect(paired: false);
+      final display = ScreenViewingDisplay('Managed display');
+      final starting = Completer<void>();
+      final assigned = Completer<void>();
+      final released = Completer<void>();
+      var attempts = 0;
+      displays.value = [];
+      confirmedHeadless = true;
+      prepare = (isCurrent) async {
+        expect(++attempts, 1);
+        expect(isCurrent(), isTrue);
+        starting.complete();
+        await assigned.future;
+        displays.value = [display];
+        return ScreenVirtualDisplayLease(display, ({required immediate}) async {
+          expect(immediate, isFalse);
+          expect(captures.single.closed.isCompleted, isTrue);
+          displays.value = [];
+          released.complete();
+        });
+      };
+      host.setScreenViewingEnabled(true);
+      expect((await peer.call(_status) as Map)['displays'], isEmpty);
+      await expectLater(
+        stranger.openChannel(_stream),
+        throwsA(_remote(LinkErrors.unknown)),
+      );
+      await expectLater(
+        peer.openChannel(_stream, {'displayId': 57}),
+        throwsA(_remote('noDisplay')),
+      );
+      expect(attempts, 0);
+
+      final opening = peer.openChannel(_stream, {
+        'display': 'active',
+      }, _deadline);
+      await starting.future.timeout(_deadline);
+      await expectLater(peer.openChannel(_stream), throwsA(_remote('busy')));
+      assigned.complete();
+      final channel = await opening;
+      final frame = await channel.incoming
+          .firstWhere((bytes) => bytes[0] == 0x01)
+          .timeout(_deadline);
+      expect(frame.sublist(16), [0, 0, 0, 1, 0x65]);
+      expect(authorization.current!.display, 'Managed display');
+      await channel.close();
+      await released.future.timeout(_deadline);
+      expect((await peer.call(_status) as Map)['displays'], isEmpty);
+    },
+  );
+
+  test('a competing output prevents a virtual display stream', () async {
+    final peer = await connect();
+    final managed = ScreenViewingDisplay('Managed');
+    final releases = <bool>[];
+    displays.value = [];
+    confirmedHeadless = true;
+    prepare = (_) async {
+      displays.value = [managed, ScreenViewingDisplay('Physical')];
+      return ScreenVirtualDisplayLease(managed, ({required immediate}) async {
+        releases.add(immediate);
+      });
+    };
+    host.setScreenViewingEnabled(true);
+    await expectLater(peer.openChannel(_stream), throwsA(_remote('noDisplay')));
+    expect(captures, isEmpty);
+    expect(releases, [true]);
+  });
+
+  test(
+    'a virtual display without a keyframe is released immediately',
+    () async {
+      final peer = await connect();
+      final managed = ScreenViewingDisplay('Managed');
+      final capture = _Capture()..read = (() async => null);
+      final releases = <bool>[];
+      displays.value = [];
+      confirmedHeadless = true;
+      prepare = (_) async {
+        displays.value = [managed];
+        return ScreenVirtualDisplayLease(managed, ({required immediate}) async {
+          expect(capture.closed.isCompleted, isTrue);
+          releases.add(immediate);
+        });
+      };
+      start = (_, _, _) async => capture;
+      host.setScreenViewingEnabled(true);
+      await expectLater(
+        peer.openChannel(_stream, const {}, const Duration(seconds: 8)),
+        throwsA(_remote('noDisplay')),
+      );
+      expect(capture.pulls, greaterThan(1));
+      expect(releases, [true]);
+      expect(authorization.current, isNull);
+    },
+  );
+
+  test('revoking an active virtual stream releases without a delay', () async {
+    final peer = await connect();
+    final managed = ScreenViewingDisplay('Managed');
+    final release = Completer<bool>();
+    displays.value = [];
+    confirmedHeadless = true;
+    prepare = (_) async {
+      displays.value = [managed];
+      return ScreenVirtualDisplayLease(managed, ({required immediate}) async {
+        expect(captures.single.closed.isCompleted, isTrue);
+        release.complete(immediate);
+      });
+    };
+    host.setScreenViewingEnabled(true);
+    final channel = await peer.openChannel(_stream, const {}, _deadline);
+    final frame = Completer<void>();
+    channel.incoming.listen((bytes) {
+      if (bytes[0] == 0x01 && !frame.isCompleted) frame.complete();
+    }, onError: (Object _) {});
+    await frame.future.timeout(_deadline);
+    host.setScreenViewingEnabled(false);
+    expect(await release.future.timeout(_deadline), isTrue);
+  });
+
+  test(
+    'disabling automatic display releases a lease that arrives late',
+    () async {
+      final peer = await connect();
+      final display = ScreenViewingDisplay('Late display');
+      final started = Completer<void>();
+      final continueAcquiring = Completer<void>();
+      var wasReleased = false;
+      displays.value = [];
+      confirmedHeadless = true;
+      prepare = (isCurrent) async {
+        started.complete();
+        await continueAcquiring.future;
+        expect(isCurrent(), isFalse);
+        return ScreenVirtualDisplayLease(display, ({required immediate}) async {
+          expect(immediate, isTrue);
+          wasReleased = true;
+        });
+      };
+      host.setScreenViewingEnabled(true);
+      final failure = expectLater(
+        peer.openChannel(_stream),
+        throwsA(_remote('cancelled')),
+      );
+      await started.future.timeout(_deadline);
+      await host.setAutomaticVirtualDisplay(false);
+      expect(platform.kept['automaticVirtualDisplay'], isFalse);
+      continueAcquiring.complete();
+      await failure;
+      expect(wasReleased, isTrue);
+      await expectLater(
+        peer.openChannel(_stream),
+        throwsA(_remote('noDisplay')),
+      );
+      expect(captures, isEmpty);
+    },
+  );
+
+  test(
+    'legacy preview selectors open the chosen display without approval',
+    () async {
+      final peer = await connect();
+      displays.value = [
+        ScreenViewingDisplay('Primary'),
+        ScreenViewingDisplay('Secondary'),
+      ];
+      host.setScreenViewingEnabled(true);
+      host.setScreenControlEnabled(true);
+      final status = await peer.call(_status) as Map<String, Object?>;
+      final available = status['displays'] as List<Object?>;
+      final first = (available.first as Map<String, Object?>)['id'];
+      final second = (available.last as Map<String, Object?>)['id'];
+      for (final (params, name, id) in [
+        ({'display': 'active'}, 'Primary', first),
+        ({'displayId': '$second'}, 'Secondary', second),
+      ]) {
+        final modes = await peer.call(LinkMethods.screenListModes, {
+          'displayId': params.values.single,
+        }) as Map<String, Object?>;
+        expect(modes['displayId'], id);
+        final channel = await peer.openChannel(_stream, params, _deadline);
+        final request = authorization.current!;
+        expect(request.display, name);
+        expect(request.control, isFalse);
+        expect(authorization.isAllowed(request), isTrue);
+        expect(captures, hasLength(id == first ? 1 : 2));
+        expect(channel.handshake, containsPair('activeDisplay', id));
+        final activeModes = await peer.call(LinkMethods.screenListModes, {
+          'displayId': 'active',
+        }) as Map<String, Object?>;
+        expect(activeModes['displayId'], id);
+        await channel.close();
+        await request.ended;
+        await captures.last.closed.future;
+      }
+      for (final invalid in ['active', '$second']) {
+        await expectLater(
+          peer.openChannel(_stream, {'mode': 'control', 'displayId': invalid}),
+          throwsA(_remote('notFound')),
+        );
+      }
+      expect(authorization.current, isNull);
     },
   );
 
@@ -643,7 +1129,7 @@ void main() {
       modes,
     );
     await expectLater(
-      peer.call(LinkMethods.screenListModes, {'displayId': '1'}),
+      peer.call(LinkMethods.screenListModes, {'displayId': 'unknown'}),
       throwsA(_remote('notFound')),
     );
     await expectLater(
@@ -694,94 +1180,103 @@ void main() {
     },
   );
 
-  test(
-    'approval precedes capture, JSON precedes video, and stop closes once',
-    () async {
-      final peer = await connect();
-      host.setScreenViewingEnabled(true);
-      final selected = ScreenViewingDisplay('Fixture display 2');
-      displays.value = [...displays.value, selected];
-      final originalStart = start;
-      start = (display, revoked) {
-        expect(display, same(selected));
-        return originalStart(display, revoked);
-      };
-      final status = await peer.call(_status) as Map<String, Object?>;
-      final targets = (status['displays'] as List).cast<Map<String, Object?>>();
-      final displayId = targets.last['id'] as int;
-      expect(status['activeDisplay'], isNot(displayId));
-      final opening = peer.openChannel(_stream, {
-        'mode': 'preview',
-        'displayId': displayId,
-      }, _deadline);
-      final request = await pending();
+  test('opted-in preview starts without a prompt, sends status first and stops on opt-out', () async {
+    final peer = await connect();
+    host.setScreenViewingEnabled(true);
+    final selected = ScreenViewingDisplay('Fixture display 2');
+    displays.value = [...displays.value, selected];
+    final entered = Completer<void>();
+    final ready = Completer<void>();
+    final phases = <ScreenViewingPhase>[];
+    authorization.addListener(() {
+      if (authorization.current case final request?) phases.add(request.phase);
+    });
+    final originalStart = start;
+    start = (display, revoked, profile) async {
+      expect(display, same(selected));
+      entered.complete();
+      await ready.future;
+      return originalStart(display, revoked, profile);
+    };
+    final status = await peer.call(_status) as Map<String, Object?>;
+    final targets = (status['displays'] as List).cast<Map<String, Object?>>();
+    final displayId = targets.last['id'] as int;
+    expect(status['activeDisplay'], isNot(displayId));
+    final opening = peer.openChannel(_stream, {
+      'mode': 'preview',
+      'displayId': displayId,
+    }, _deadline);
+    final request = await pending();
+    try {
       expect(request.display, 'Fixture display 2');
+      expect(phases, [ScreenViewingPhase.starting]);
+      expect(authorization.isAllowed(request), isTrue);
+      await entered.future.timeout(_deadline);
       expect(captures, isEmpty);
       await expectLater(peer.openChannel(_stream), throwsA(_remote('busy')));
-      authorization.approve(request);
-      final channel = await opening;
-      expect(channel.handshake, containsPair('codec', 'h264'));
-      expect(channel.handshake, containsPair('canControl', false));
-      expect(channel.handshake, containsPair('activeDisplay', displayId));
-      final packets = <Uint8List>[];
-      final errors = <Object>[];
-      channel.incoming.listen(packets.add, onError: errors.add);
-      await _until(() => packets.length == 3);
-      expect(packets.first.first, 2);
-      expect(packets.skip(1).map((p) => p.first), [1, 1]);
-      final header = ByteData.sublistView(packets[1]);
-      expect(header.getUint32(1, Endian.little), 1);
-      expect(header.getUint32(5, Endian.little), 42);
-      expect(header.getUint8(9), 3);
-      expect(header.getUint16(10, Endian.little), 640);
-      expect(header.getUint16(12, Endian.little), 360);
-      expect(header.getUint16(14, Endian.little), displayId);
-      expect((await capability(peer))!.viewing, isTrue);
-      expect(
-        await peer.call(_status),
-        containsPair('activeDisplay', displayId),
-      );
-      final invalid = Uint8List(9)..[0] = 0x12;
-      ByteData.sublistView(invalid).setUint32(1, 99, Endian.little);
-      await channel.send(invalid);
-      await Future<void>.delayed(const Duration(milliseconds: 175));
-      expect(captures.single.pulls, 2);
-      final ack = Uint8List(9)..[0] = 0x12;
-      ByteData.sublistView(ack).setUint32(1, 1, Endian.little);
-      await channel.send(ack);
-      await _until(() => packets.length == 4);
-      expect(captures.single.pulls, 3);
-      expect(errors, isEmpty);
-      host.setScreenViewingEnabled(false);
-      await channel.done.timeout(_deadline);
-      expect(errors, [isA<LinkClosedException>()]);
-      await captures.single.closed.future.timeout(_deadline);
-      expect(authorization.current, isNull);
-      expect((await capability(peer))!.viewing, isFalse);
-    },
-  );
+    } finally {
+      // Release the fixture even when a pre-start assertion fails.
+      ready.complete();
+      if (request.phase == ScreenViewingPhase.pending) {
+        authorization.deny(request);
+        await opening.then<void>((_) {}, onError: (Object _) {});
+      }
+    }
+    final channel = await opening;
+    expect(phases, [ScreenViewingPhase.starting, ScreenViewingPhase.viewing]);
+    expect(channel.handshake, containsPair('codec', 'h264'));
+    expect(channel.handshake, containsPair('canControl', false));
+    expect(channel.handshake, containsPair('activeDisplay', displayId));
+    final packets = <Uint8List>[];
+    final errors = <Object>[];
+    channel.incoming.listen(packets.add, onError: errors.add);
+    await _until(() => packets.length >= 3);
+    expect(packets.take(3).map((p) => p.first), [2, 1, 1]);
+    final header = ByteData.sublistView(packets[1]);
+    expect(header.getUint32(1, Endian.little), 1);
+    expect(header.getUint32(5, Endian.little), 42);
+    expect(header.getUint8(9), 3);
+    expect(header.getUint16(10, Endian.little), 640);
+    expect(header.getUint16(12, Endian.little), 360);
+    expect(header.getUint16(14, Endian.little), displayId);
+    expect((await capability(peer))!.viewing, isTrue);
+    expect(await peer.call(_status), containsPair('activeDisplay', displayId));
+    expect(errors, isEmpty);
+    host.setScreenViewingEnabled(false);
+    await channel.done.timeout(_deadline);
+    expect(errors, [isA<LinkClosedException>()]);
+    await captures.single.closed.future.timeout(_deadline);
+    expect(authorization.current, isNull);
+    expect((await capability(peer))!.viewing, isFalse);
+  });
 
   test(
-    'decline and media-stream timeout revoke without closing ordinary RPC',
+    'turning control off ends the session and leaves preview enabled',
     () async {
       final peer = await connect();
+      final input = _Control();
+      startControl = (_, _, _) async => input;
       host.setScreenViewingEnabled(true);
-      final declined = expectLater(
-        peer.openChannel(_stream),
-        throwsA(_remote('denied')),
-      );
-      authorization.deny(await pending());
-      await declined;
-      final cancelled = expectLater(
-        peer.openChannel(_stream, const {}, const Duration(milliseconds: 300)),
-        throwsA(isA<TimeoutException>()),
-      );
-      final ticket = await pending();
-      await cancelled;
+      host.setScreenControlEnabled(true);
+      const control = {'mode': 'control'};
+      final stream = await peer.openChannel(_stream, control, _deadline);
+      stream.incoming.listen((_) {}, onError: (Object _) {});
+      final ticket = authorization.current!;
+      host.setScreenControlEnabled(false);
       await ticket.ended.timeout(_deadline);
+      await stream.done.timeout(_deadline);
+      await captures.single.closed.future.timeout(_deadline);
+      expect(input.closes, 1);
       expect(authorization.current, isNull);
       expect((await capability(peer))!.enabled, isTrue);
-      expect(captures, isEmpty);
+      await expectLater(
+        peer.openChannel(_stream, control),
+        throwsA(_remote('disabled')),
+      );
+      final preview = await peer.openChannel(_stream, const {}, _deadline);
+      expect(preview.handshake, containsPair('canControl', false));
+      await preview.close();
+      await captures.last.closed.future.timeout(_deadline);
     },
   );
 
@@ -792,7 +1287,7 @@ void main() {
       host.setScreenViewingEnabled(true);
       final startup = Completer<ReadOnlyScreenCapture>();
       final entered = Completer<void>();
-      start = (_, _) {
+      start = (_, _, _) {
         entered.complete();
         return startup.future;
       };
@@ -800,8 +1295,6 @@ void main() {
         peer.openChannel(_stream),
         throwsA(_remote('cancelled')),
       );
-      final request = await pending();
-      authorization.approve(request);
       await entered.future.timeout(_deadline);
       displays.value = [ScreenViewingDisplay('Fixture display')];
       await cancelled.timeout(_deadline);
@@ -816,9 +1309,7 @@ void main() {
   test('exit revokes a live preview and waits for capture cleanup', () async {
     final peer = await connect();
     host.setScreenViewingEnabled(true);
-    final opening = peer.openChannel(_stream);
-    authorization.approve(await pending());
-    final channel = await opening;
+    final channel = await peer.openChannel(_stream, const {}, _deadline);
     final streamErrors = <Object>[];
     channel.incoming.listen((_) {}, onError: streamErrors.add);
     final capture = captures.single;
@@ -844,7 +1335,7 @@ void main() {
     host.setScreenViewingEnabled(true);
     final startup = Completer<ReadOnlyScreenCapture>();
     final entered = Completer<void>();
-    start = (_, _) {
+    start = (_, _, _) {
       entered.complete();
       return startup.future;
     };
@@ -852,8 +1343,6 @@ void main() {
       peer.openChannel(_stream),
       throwsA(_remote('cancelled')),
     );
-    final ticket = await pending();
-    authorization.approve(ticket);
     await entered.future.timeout(_deadline);
     var finished = false;
     final quit = host.prepareForExit().then((_) => finished = true);
@@ -866,25 +1355,20 @@ void main() {
     expect(capture.pulls, 0);
   });
 
-  test('capture startup failure permits a new approval', () async {
+  test('capture startup failure permits a fresh preview', () async {
     final peer = await connect();
     host.setScreenViewingEnabled(true);
-    start = (_, _) async => throw StateError('fixture startup error');
-    final failed = expectLater(
-      peer.openChannel(_stream),
+    final originalStart = start;
+    start = (_, _, _) async => throw StateError('fixture startup error');
+    await expectLater(
+      peer.openChannel(_stream, const {}, _deadline),
       throwsA(_remote('unavailable')),
     );
-    final first = await pending();
-    authorization.approve(first);
-    await failed;
     expect(authorization.current, isNull);
-    final denied = expectLater(
-      peer.openChannel(_stream),
-      throwsA(_remote('denied')),
-    );
-    final second = await pending();
-    expect(second, isNot(same(first)));
-    authorization.deny(second);
-    await denied;
+    start = originalStart;
+    final channel = await peer.openChannel(_stream, const {}, _deadline);
+    expect(authorization.current!.phase, ScreenViewingPhase.viewing);
+    await channel.close();
+    await captures.single.closed.future.timeout(_deadline);
   });
 }

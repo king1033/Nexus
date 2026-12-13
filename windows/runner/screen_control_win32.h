@@ -46,6 +46,7 @@ class Controller {
     HMONITOR monitor;
     RECT bounds;
     RECT desktop;
+    bool remote;
   };
 
   static thread_local Controller* hook_owner_;

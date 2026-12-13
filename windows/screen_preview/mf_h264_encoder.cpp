@@ -12,7 +12,6 @@ namespace {
 
 using Microsoft::WRL::ComPtr;
 
-constexpr UINT32 kBitrate = 1000000;
 constexpr uint8_t kIdr = 1;
 constexpr uint8_t kConfig = 2;
 
@@ -23,14 +22,15 @@ void SetCodecUInt(ICodecAPI* codec, const GUID& key, ULONG value) {
   codec->SetValue(&key, &setting);
 }
 
-HRESULT MakeVideoType(REFGUID subtype, IMFMediaType** type) {
+HRESULT MakeVideoType(REFGUID subtype, FrameSize size, int fps,
+                      IMFMediaType** type) {
   ComPtr<IMFMediaType> media;
   HRESULT hr = MFCreateMediaType(&media);
   if (FAILED(hr) || FAILED(hr = media->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video)) ||
       FAILED(hr = media->SetGUID(MF_MT_SUBTYPE, subtype)) ||
       FAILED(hr = media->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive)) ||
-      FAILED(hr = MFSetAttributeSize(media.Get(), MF_MT_FRAME_SIZE, kWidth, kHeight)) ||
-      FAILED(hr = MFSetAttributeRatio(media.Get(), MF_MT_FRAME_RATE, kFps, 1)) ||
+      FAILED(hr = MFSetAttributeSize(media.Get(), MF_MT_FRAME_SIZE, size.width, size.height)) ||
+      FAILED(hr = MFSetAttributeRatio(media.Get(), MF_MT_FRAME_RATE, fps, 1)) ||
       FAILED(hr = MFSetAttributeRatio(media.Get(), MF_MT_PIXEL_ASPECT_RATIO, 1, 1))) {
     return hr;
   }
@@ -85,7 +85,10 @@ uint8_t InspectAnnexB(const std::vector<uint8_t>& data, std::vector<uint8_t>& sp
 
 }  // namespace
 
-HRESULT Encoder::Open() {
+HRESULT Encoder::Open(FrameSize size, int fps, int bitrate_kbps) {
+  size_ = size;
+  fps_ = fps;
+  const auto bitrate = static_cast<UINT32>(bitrate_kbps) * 1000;
   // Select the inbox synchronous encoder. Driver MFTs can buffer asynchronously
   // or require a proprietary surface, neither of which the pull pipe needs.
   HRESULT hr = CoCreateInstance(CLSID_CMSH264EncoderMFT, nullptr,
@@ -102,12 +105,12 @@ HRESULT Encoder::Open() {
   SetCodecUInt(codec.Get(), CODECAPI_AVEncCommonRateControlMode,
                eAVEncCommonRateControlMode_CBR);
   SetCodecUInt(codec.Get(), CODECAPI_AVEncNumWorkerThreads, 1);
-  SetCodecUInt(codec.Get(), CODECAPI_AVEncMPVGOPSize, 2 * kFps);
+  SetCodecUInt(codec.Get(), CODECAPI_AVEncMPVGOPSize, 2 * fps);
 
   ComPtr<IMFMediaType> output;
-  hr = MakeVideoType(MFVideoFormat_H264, &output);
+  hr = MakeVideoType(MFVideoFormat_H264, size, fps, &output);
   if (FAILED(hr)) return hr;
-  hr = output->SetUINT32(MF_MT_AVG_BITRATE, kBitrate);
+  hr = output->SetUINT32(MF_MT_AVG_BITRATE, bitrate);
   if (FAILED(hr)) return hr;
   hr = output->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Base);
   if (FAILED(hr)) return hr;
@@ -115,10 +118,12 @@ HRESULT Encoder::Open() {
   if (FAILED(hr)) return hr;
 
   ComPtr<IMFMediaType> input;
-  hr = MakeVideoType(MFVideoFormat_NV12, &input);
+  hr = MakeVideoType(MFVideoFormat_NV12, size, fps, &input);
   if (FAILED(hr)) return hr;
   hr = encoder_->SetInputType(0, input.Get(), 0);
   if (FAILED(hr)) return hr;
+
+  SetCodecUInt(codec.Get(), CODECAPI_AVEncCommonMeanBitRate, bitrate);
 
   // Some MFT versions expose parameter sets on the media type before they
   // appear in the stream. Keep them available for the first IDR.
@@ -143,7 +148,7 @@ HRESULT Encoder::Open() {
 }
 
 HRESULT Encoder::Submit(const std::vector<uint8_t>& nv12, int64_t timestamp_ms) {
-  if (nv12.size() != kNv12Size) return E_INVALIDARG;
+  if (nv12.size() != size_.nv12_bytes()) return E_INVALIDARG;
   ComPtr<IMFSample> sample;
   HRESULT hr = MFCreateSample(&sample);
   if (FAILED(hr)) return hr;
@@ -158,7 +163,7 @@ HRESULT Encoder::Submit(const std::vector<uint8_t>& nv12, int64_t timestamp_ms) 
   if (FAILED(hr) || FAILED(hr = buffer->SetCurrentLength(static_cast<DWORD>(nv12.size()))) ||
       FAILED(hr = sample->AddBuffer(buffer.Get())) ||
       FAILED(hr = sample->SetSampleTime(timestamp_ms * 10000)) ||
-      FAILED(hr = sample->SetSampleDuration(10000000 / kFps))) {
+      FAILED(hr = sample->SetSampleDuration(10000000 / fps_))) {
     return hr;
   }
   return encoder_->ProcessInput(0, sample.Get(), 0);
@@ -172,7 +177,7 @@ HRESULT Encoder::Read(EncodedFrame& frame) {
     HRESULT hr = MFCreateSample(&sample);
     if (FAILED(hr)) return hr;
     ComPtr<IMFMediaBuffer> output;
-    hr = MFCreateMemoryBuffer(std::max<DWORD>(output_info_.cbSize, kWidth * kHeight), &output);
+    hr = MFCreateMemoryBuffer(std::max<DWORD>(output_info_.cbSize, static_cast<DWORD>(size_.pixels())), &output);
     if (FAILED(hr)) return hr;
     hr = sample->AddBuffer(output.Get());
     if (FAILED(hr)) return hr;

@@ -6,7 +6,6 @@
 #include "screen_modes_win32.h"
 #include "screen_session_win32.h"
 #include "utils.h"
-#include "../virtual_display/activation.h"
 
 namespace {
 using flutter::EncodableList;
@@ -28,6 +27,19 @@ std::optional<int64_t> ReadInt(const EncodableValue* value) {
 bool IsDisplayIdentity(const std::string* value) {
   return value && !value->empty() && value->size() <= 1024 &&
          value->find('\0') == std::string::npos;
+}
+
+bool IsActiveConsoleSession() {
+  DWORD session = 0;
+  return ::ProcessIdToSessionId(::GetCurrentProcessId(), &session) &&
+         session != 0 && session == ::WTSGetActiveConsoleSessionId();
+}
+
+EncodableValue DisplaySnapshot(const char* state, EncodableList paths = {}) {
+  return EncodableValue(EncodableMap{
+      {EncodableValue("state"), EncodableValue(state)},
+      {EncodableValue("paths"), EncodableValue(std::move(paths))},
+  });
 }
 }  // namespace
 
@@ -51,27 +63,12 @@ ScreenDisplayChannel::ScreenDisplayChannel(flutter::BinaryMessenger* messenger,
       [this](const flutter::MethodCall<EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
         const auto* args = std::get_if<EncodableMap>(call.arguments());
-        if (call.method_name() == "activateVirtualDisplay") {
-          DWORD session = 0;
-          bool accepted = false;
-          if ((!call.arguments() || call.arguments()->IsNull()) &&
-              ::ProcessIdToSessionId(::GetCurrentProcessId(), &session) &&
-              session && session == ::WTSGetActiveConsoleSessionId() &&
-              screen_displays::IsSharingDesktopActive()) {
-            const auto sid = virtual_display::CurrentUserSid();
-            accepted = !sid.empty() && virtual_display::SignalActivation(
-                virtual_display::ActivationName(sid));
-          }
-          result->Success(EncodableValue(accepted));
-          return;
-        }
         if (call.method_name() == "startControl") {
           const auto session = ReadInt(Find(args, "session"));
           const auto display = ReadInt(Find(args, "displayId"));
           const auto* source = std::get_if<std::string>(Find(args, "source"));
           const auto* target = std::get_if<std::string>(Find(args, "target"));
           const bool started = monitor_notifications_ && session_notifications_ &&
-              !::GetSystemMetrics(SM_REMOTESESSION) &&
               screen_displays::IsSharingDesktopActive() && session && display &&
               *display >= 1 && *display <= UINT16_MAX &&
               IsDisplayIdentity(source) && IsDisplayIdentity(target) &&
@@ -175,7 +172,7 @@ ScreenDisplayChannel::ScreenDisplayChannel(flutter::BinaryMessenger* messenger,
           return;
         }
         if (!screen_displays::IsSharingDesktopActive()) {
-          result->Success(EncodableValue(EncodableList{}));
+          result->Success(DisplaySnapshot("inactive"));
           return;
         }
         if (::GetSystemMetrics(SM_REMOTESESSION)) {
@@ -185,12 +182,12 @@ ScreenDisplayChannel::ScreenDisplayChannel(flutter::BinaryMessenger* messenger,
                 {EncodableValue("source"), EncodableValue(Utf8FromUtf16(path.source.c_str()))},
                 {EncodableValue("target"), EncodableValue(Utf8FromUtf16(path.target.c_str()))},
                 {EncodableValue("name"), EncodableValue("RDP")},
-                {EncodableValue("viewOnly"), EncodableValue(true)},
             });
           }
-          result->Success(EncodableValue(std::move(output)));
+          result->Success(DisplaySnapshot("rdp", std::move(output)));
           return;
         }
+        const bool was_console = IsActiveConsoleSession();
         const auto paths = screen_displays::ReadActivePaths();
         if (!paths) {
           result->Error("unavailable", "Cannot enumerate active displays");
@@ -207,7 +204,14 @@ ScreenDisplayChannel::ScreenDisplayChannel(flutter::BinaryMessenger* messenger,
                EncodableValue(Utf8FromUtf16(path.name.c_str()))},
           });
         }
-        result->Success(EncodableValue(std::move(output)));
+        if (!screen_displays::IsSharingDesktopActive()) {
+          result->Success(DisplaySnapshot("inactive"));
+          return;
+        }
+        const bool is_console = was_console && IsActiveConsoleSession() &&
+                                !::GetSystemMetrics(SM_REMOTESESSION);
+        result->Success(DisplaySnapshot(is_console ? "console" : "other",
+                                        std::move(output)));
       });
 }
 

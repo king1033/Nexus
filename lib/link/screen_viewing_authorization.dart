@@ -7,21 +7,29 @@ enum ScreenViewingPhase { pending, starting, viewing }
 /// One display in the local capture provider's current inventory. The provider
 /// must replace the object if the target changes, even if its label is reused.
 class ScreenViewingDisplay {
-  ScreenViewingDisplay(this.label, {this.viewOnly = false});
+  ScreenViewingDisplay(this.label, {this.viewOnly = false, this.isRdp = false});
 
   final String label;
   final bool viewOnly;
+  final bool isRdp;
 }
 
 /// A single use grant, identified by this object rather than by device name.
 class ScreenViewingRequest {
-  ScreenViewingRequest._(this.device, this.display, this.control, this._isValid)
-    : _deadline = DateTime.now().add(ScreenViewingAuthorization._timeout);
+  ScreenViewingRequest._(
+    this.device,
+    this.display,
+    this._control,
+    this._isValid,
+    this._canControl,
+  ) : _deadline = DateTime.now().add(ScreenViewingAuthorization._timeout);
 
   final String device;
   final String display;
-  final bool control;
+  bool _control;
+  bool get control => _control;
   final bool Function() _isValid;
+  final bool Function()? _canControl;
   final DateTime _deadline;
   final _decision = Completer<bool>();
   final _ended = Completer<void>();
@@ -100,17 +108,25 @@ class ScreenViewingAuthorization extends ChangeNotifier {
     required String display,
     required bool Function() isValid,
     bool control = false,
+    bool Function()? canControl,
+    bool autoApprove = false,
   }) {
     if (_disposed || _current != null || !isValid()) return null;
+    if (control && canControl?.call() == false) return null;
     if (device.trim().isEmpty || display.trim().isEmpty) return null;
     final request = _current = ScreenViewingRequest._(
       device,
       display,
       control,
       isValid,
+      canControl,
     );
     _expiry = Timer(_timeout, () => invalidate(request));
-    notifyListeners();
+    if (autoApprove) {
+      approve(request);
+    } else {
+      notifyListeners();
+    }
     return request;
   }
 
@@ -118,7 +134,22 @@ class ScreenViewingAuthorization extends ChangeNotifier {
       identical(request, _current) &&
       (request.phase == ScreenViewingPhase.viewing ||
           DateTime.now().isBefore(request._deadline)) &&
-      request._isValid();
+      request._isValid() &&
+      (!request.control || request._canControl?.call() != false);
+
+  /// Changes the mode of the same connection and display grant.
+  bool setControl(ScreenViewingRequest request, bool value) {
+    if (request.phase != ScreenViewingPhase.viewing ||
+        !isAllowed(request) ||
+        (value && request._canControl?.call() != true)) {
+      return false;
+    }
+    if (request.control == value) return true;
+    request._control = value;
+    if (!value) _clearClipboard(false);
+    notifyListeners();
+    return true;
+  }
 
   /// Check again before starting capture and before sending anything.
   bool isAllowed(ScreenViewingRequest request) =>

@@ -8,16 +8,21 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace screen_preview {
 
-inline constexpr int kWidth = 640;
-inline constexpr int kHeight = 360;
-inline constexpr int kFps = 15;
-inline constexpr size_t kNv12Size = kWidth * kHeight * 3 / 2;
-inline constexpr size_t kMaxPayload = 512 * 1024;
+struct FrameSize {
+  int width = 640;
+  int height = 360;
+  size_t pixels() const { return static_cast<size_t>(width) * height; }
+  size_t nv12_bytes() const { return pixels() * 3 / 2; }
+};
+
+FrameSize FitFrame(int width, int height, FrameSize limit);
+inline constexpr size_t kMaxPayload = 4 * 1024 * 1024;
 
 class Capture {
  public:
@@ -26,14 +31,16 @@ class Capture {
   Capture(const Capture&) = delete;
   Capture& operator=(const Capture&) = delete;
 
-  HRESULT Open(const wchar_t* source, const wchar_t* target);
+  HRESULT Open(const wchar_t* source, const wchar_t* target,
+               std::optional<FrameSize> limit = std::nullopt);
+  FrameSize size() const { return size_; }
   bool IsBound() const;
   // An empty result indicates that neither the desktop nor the pointer changed.
   HRESULT Read(std::vector<uint8_t>& nv12);
 
  private:
   bool UpdatePointer(const DXGI_OUTDUPL_FRAME_INFO& info);
-  HRESULT OpenRdp();
+  HRESULT OpenRdp(std::optional<FrameSize> limit);
   HRESULT ReadRdp(std::vector<uint8_t>& nv12);
 
   HDC rdp_memory_ = nullptr;
@@ -41,8 +48,8 @@ class Capture {
   HGDIOBJ rdp_original_ = nullptr;
   void* rdp_bits_ = nullptr;
   RECT rdp_bounds_{};
-  int rdp_width_ = 0;
-  int rdp_height_ = 0;
+  FrameSize size_;
+  FrameSize rdp_size_;
   bool rdp_ = false;
   std::wstring source_;
   std::wstring target_;
@@ -67,13 +74,15 @@ struct EncodedFrame {
 
 class Encoder {
  public:
-  HRESULT Open();
+  HRESULT Open(FrameSize size, int fps, int bitrate_kbps);
   HRESULT Submit(const std::vector<uint8_t>& nv12, int64_t timestamp_ms);
   // An empty payload indicates that the encoder needs another input frame.
   HRESULT Read(EncodedFrame& frame);
 
  private:
   Microsoft::WRL::ComPtr<IMFTransform> encoder_;
+  FrameSize size_;
+  int fps_ = 15;
   MFT_OUTPUT_STREAM_INFO output_info_{};
   std::vector<uint8_t> sps_;
   std::vector<uint8_t> pps_;

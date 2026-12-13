@@ -23,6 +23,10 @@ void main() {
       workspace: Workspace.mock(),
       platform: platform,
       screenDisplays: displays,
+      startScreenCapture: (_, _, _) async =>
+          throw StateError('Unexpected capture'),
+      startScreenControl: (_, _, _) async =>
+          throw StateError('Unexpected control'),
     );
     await host.load();
     phone = LinkIdentity.generate();
@@ -52,13 +56,24 @@ void main() {
       'token': encodeKey(offer.token),
     });
     await peer.call(LinkMethods.confirm);
+    expect(
+      host.requestScreenViewing(incoming, display: display),
+      isNull,
+      reason: 'Pairing alone grants no access',
+    );
+    host.setScreenViewingEnabled(true);
+    host.setScreenControlEnabled(true);
     return (peer, incoming);
   }
 
   ScreenViewingRequest? request(
     LinkConnection incoming, {
     ScreenViewingDisplay? target,
-  }) => host.requestScreenViewing(incoming, display: target ?? display);
+  }) => host.requestScreenViewing(
+    incoming,
+    display: target ?? display,
+    control: true,
+  );
 
   test(
     'only the paired incoming connection and known target can request',
@@ -79,59 +94,48 @@ void main() {
         request(incoming, target: ScreenViewingDisplay(display.label)),
         isNull,
       );
-      for (final method in ['screenStatus', 'screenStream']) {
-        await expectLater(
-          peer.call(method),
-          throwsA(
-            isA<LinkRemoteException>().having(
-              (error) => error.code,
-              'code',
-              'unknown',
-            ),
-          ),
-        );
-      }
       expect(authorization.current, isNull);
       final ticket = request(incoming)!;
       expect(ticket.device, 'Fixture phone');
       expect(ticket.display, 'Display 2');
-      expect(authorization.isAllowed(ticket), isFalse);
+      expect(ticket.phase, ScreenViewingPhase.starting);
+      expect(authorization.isAllowed(ticket), isTrue);
       expect(request(incoming), isNull);
-      authorization.deny(ticket);
-      expect(await ticket.decision, isFalse);
+      authorization.invalidate(ticket);
+      await ticket.ended;
     },
   );
 
-  test('closing the transport revokes before a late approval and requires new consent', () async {
-    final (peer, incoming) = await pair();
-    final pending = request(incoming)!;
-    // The transport closes immediately; LinkPeer's done callback may not yet run.
-    peer.connection.close();
-    authorization.approve(pending);
-    expect(await pending.decision, isFalse);
-    await pending.ended;
-    expect(request(incoming), isNull);
+  test(
+    'closing the transport invalidates the current grant before reconnect',
+    () async {
+      final (peer, incoming) = await pair();
+      final pending = request(incoming)!;
+      // The transport closes immediately; LinkPeer's done callback may not yet run.
+      peer.connection.close();
+      expect(authorization.isAllowed(pending), isFalse);
+      await pending.ended;
+      expect(request(incoming), isNull);
 
-    final (freshPeer, freshIncoming) = await connect();
-    await freshPeer.call(LinkMethods.hello);
-    final fresh = request(freshIncoming)!;
-    authorization.approve(pending);
-    expect(authorization.current, same(fresh));
-    expect(authorization.isAllowed(fresh), isFalse);
-    authorization.approve(fresh);
-    expect(authorization.markViewing(fresh), isTrue);
-    await freshPeer.close();
-    await fresh.ended.timeout(const Duration(seconds: 1));
-    expect(authorization.isAllowed(fresh), isFalse);
-    expect(authorization.current, isNull);
-  });
+      final (freshPeer, freshIncoming) = await connect();
+      await freshPeer.call(LinkMethods.hello);
+      final fresh = request(freshIncoming)!;
+      authorization.invalidate(pending);
+      expect(authorization.current, same(fresh));
+      expect(authorization.isAllowed(fresh), isTrue);
+      expect(authorization.markViewing(fresh), isTrue);
+      await freshPeer.close();
+      await fresh.ended.timeout(const Duration(seconds: 1));
+      expect(authorization.isAllowed(fresh), isFalse);
+      expect(authorization.current, isNull);
+    },
+  );
 
   test(
     'a replacement link for the same phone supersedes the active grant',
     () async {
       final (_, incoming) = await pair();
       final old = request(incoming)!;
-      authorization.approve(old);
       expect(authorization.markViewing(old), isTrue);
 
       final (replacement, newIncoming) = await connect();
@@ -141,11 +145,11 @@ void main() {
       expect(request(incoming), isNull);
       final fresh = request(newIncoming)!;
       expect(authorization.isAllowed(old), isFalse);
-      expect(authorization.isAllowed(fresh), isFalse);
+      expect(authorization.isAllowed(fresh), isTrue);
       expect(host.phones, hasLength(1));
       authorization.invalidate(old);
       expect(authorization.current, same(fresh));
-      authorization.deny(fresh);
+      authorization.invalidate(fresh);
     },
   );
 
@@ -159,15 +163,13 @@ void main() {
       expect(authorization.current, same(pending));
       displays.value = [extra];
       expect(authorization.current, isNull);
-      authorization.approve(pending);
-      expect(await pending.decision, isFalse);
+      expect(authorization.isAllowed(pending), isFalse);
       expect(request(incoming), isNull);
 
       final replacement = ScreenViewingDisplay(display.label);
       displays.value = [replacement];
       expect(request(incoming), isNull);
       final fresh = request(incoming, target: replacement)!;
-      authorization.approve(fresh);
       expect(authorization.markViewing(fresh), isTrue);
       displays.value = [ScreenViewingDisplay(display.label)];
       expect(authorization.current, isNull);
@@ -183,7 +185,6 @@ void main() {
       () async {
         final (peer, incoming) = await pair();
         final ticket = request(incoming)!;
-        authorization.approve(ticket);
         expect(authorization.markViewing(ticket), isTrue);
         if (fromPhone) {
           await peer.call(LinkMethods.unpair);
@@ -203,7 +204,6 @@ void main() {
   test('endpoint rebind revokes while keeping the phone paired', () async {
     final (_, incoming) = await pair();
     final ticket = request(incoming)!;
-    authorization.approve(ticket);
     expect(authorization.markViewing(ticket), isTrue);
     await host.setPortmap(false);
     await ticket.ended.timeout(const Duration(seconds: 1));
@@ -212,7 +212,7 @@ void main() {
     final (next, afterRebind) = await connect();
     await next.call(LinkMethods.hello);
     final fresh = request(afterRebind)!;
-    expect(authorization.isAllowed(fresh), isFalse);
-    authorization.deny(fresh);
+    expect(authorization.isAllowed(fresh), isTrue);
+    authorization.invalidate(fresh);
   });
 }

@@ -54,12 +54,12 @@ bool FramePixels() {
   std::vector<uint8_t> frame;
   DXGI_OUTDUPL_POINTER_POSITION pointer{{-1, 1}, TRUE};
   const auto render = [&](const DXGI_OUTDUPL_POINTER_POSITION* position) {
-    ConvertToNv12(mapped, 8, 4, DXGI_MODE_ROTATION_ROTATE90, frame, position,
+    ConvertToNv12(mapped, 8, 4, DXGI_MODE_ROTATION_ROTATE90, frame, FrameSize{}, position,
                   &shape, pointer_bytes.data());
   };
-  const auto y = [&](int x, int row) { return frame[row * kWidth + x]; };
+  const auto y = [&](int x, int row) { return frame[row * FrameSize{}.width + x]; };
   render(&pointer);
-  if (frame.size() != kNv12Size || y(0, 0) != 16 || y(0, 100) != 235 ||
+  if (frame.size() != FrameSize{}.nv12_bytes() || y(0, 0) != 16 || y(0, 100) != 235 ||
       y(79, 100) != 235 || y(80, 100) != 71) return false;
   pointer.Position = {7, 3};
   render(&pointer);

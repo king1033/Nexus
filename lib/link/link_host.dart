@@ -228,6 +228,8 @@ class LinkHost extends ChangeNotifier {
     StartReadOnlyScreenCapture? startScreenCapture,
     ListScreenModes? listScreenModes,
     StartScreenControl? startScreenControl,
+    bool Function()? canPrepareVirtualDisplay,
+    PrepareVirtualScreen? prepareVirtualDisplay,
     this.filesOf = hostFilesOf,
     this.reachHost = reachProjectHost,
     this.pathSettle = const Duration(seconds: 15),
@@ -243,6 +245,8 @@ class LinkHost extends ChangeNotifier {
         startScreenCapture,
         listModes: listScreenModes,
         startControl: startScreenControl,
+        canPrepareVirtualDisplay: canPrepareVirtualDisplay,
+        prepareVirtualDisplay: prepareVirtualDisplay,
       );
       screenViewingAuthorization.addListener(_screenChanged);
       displays.addListener(_screenChanged);
@@ -258,6 +262,16 @@ class LinkHost extends ChangeNotifier {
   bool get screenViewingEnabled => _screen?.enabled ?? false;
   bool get supportsScreenControl => _screen?.supportsControl ?? false;
   bool get screenControlEnabled => _screen?.controlEnabled ?? false;
+  bool _automaticVirtualDisplay = true;
+  bool get automaticVirtualDisplay => _automaticVirtualDisplay;
+
+  Future<void> setAutomaticVirtualDisplay(bool value) async {
+    if (_disposed || value == _automaticVirtualDisplay) return;
+    _automaticVirtualDisplay = value;
+    _screen?.setAutomaticVirtualDisplay(value);
+    notifyListeners();
+    await _save();
+  }
 
   void setScreenControlEnabled(bool value) {
     final screen = _screen;
@@ -297,18 +311,15 @@ class LinkHost extends ChangeNotifier {
   final ValueListenable<List<ScreenViewingDisplay>>? screenDisplays;
   final Future<void> Function()? _refreshScreenDisplays;
 
-  /// Requests local consent for an exact incoming connection and display.
-  /// Neither the display label nor a device ID is a grant.
+  /// Binds one session to an exact paired connection and display.
+  /// The matching local opt-in authorizes the session.
   ScreenViewingRequest? requestScreenViewing(
     LinkConnection incoming, {
     required ScreenViewingDisplay display,
     bool control = false,
   }) {
     final displays = screenDisplays;
-    if (displays == null ||
-        (control && (!screenControlEnabled || display.viewOnly))) {
-      return null;
-    }
+    if (displays == null || (control && display.viewOnly)) return null;
     final connection = _connections
         .where((c) => identical(c.peer.connection, incoming))
         .firstOrNull;
@@ -316,8 +327,8 @@ class LinkHost extends ChangeNotifier {
     if (connection == null || phone == null) return null;
 
     bool isValid() =>
+        screenViewingEnabled &&
         _isPairedConnection(connection) &&
-        (!control || screenControlEnabled) &&
         displays.value.any((target) => identical(target, display));
 
     final request = screenViewingAuthorization.request(
@@ -325,6 +336,8 @@ class LinkHost extends ChangeNotifier {
       display: display.label,
       isValid: isValid,
       control: control,
+      canControl: () => screenControlEnabled && !display.viewOnly,
+      autoApprove: true,
     );
     if (request == null ||
         !identical(screenViewingAuthorization.current, request)) {
@@ -548,6 +561,8 @@ class LinkHost extends ChangeNotifier {
     _enabled = json['enabled'] == true;
     _discoverable = json['discoverable'] != false;
     _portmap = json['portmap'] != false;
+    _automaticVirtualDisplay = json['automaticVirtualDisplay'] != false;
+    _screen?.setAutomaticVirtualDisplay(_automaticVirtualDisplay);
     _pinnedRelays = _relayList(json['pinnedRelays']);
     if (_pinnedRelays.isEmpty && json['pinnedRelay'] is String) {
       _pinnedRelays = _relayList([json['pinnedRelay']]);
@@ -614,6 +629,7 @@ class LinkHost extends ChangeNotifier {
     'pinnedRelay': ?_pinnedRelays.firstOrNull,
     'linkPort': _linkPort,
     'portmap': _portmap,
+    if (!_automaticVirtualDisplay) 'automaticVirtualDisplay': false,
     'phones': [for (final phone in _phones.values) phone.toJson()],
     if (_legacy.isNotEmpty)
       'legacyPhones': [for (final phone in _legacy) phone.toJson()],
@@ -1198,23 +1214,13 @@ class LinkHost extends ChangeNotifier {
             'Unknown channel',
           );
         }
-        // A phone can open a stream without a preceding status query. A
-        // display may have become ready since the last topology notification.
-        if (_refreshScreenDisplays case final refresh?
-            when screen.enabled && screen.displays.value.isEmpty) {
-          await refresh();
-          if (channel.isClosed || !_isPairedConnection(connection)) {
-            throw const LinkRemoteException(
-              'cancelled',
-              'Screen request is no longer connected',
-            );
-          }
-        }
         return screen.open(
           params,
           channel,
           (display, control) =>
               requestScreenViewing(link, display: display, control: control),
+          isPaired: () => _isPairedConnection(connection),
+          refreshDisplays: _refreshScreenDisplays,
         );
       };
     }

@@ -12,7 +12,7 @@ import '../../l10n/l10n.dart';
 import '../../link/link_host.dart';
 import '../../link/phone_downloads.dart';
 import '../../link/qr_view.dart';
-import '../../link/windows_screen_inventory.dart';
+import '../../link/screen_viewing_authorization.dart';
 import '../../theme/codicons.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
 import 'settings_dropdown.dart';
@@ -42,8 +42,6 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
   /// The relays' settings shown: folded at first, as few change them.
   bool _relaysOpen = false;
   bool _changingPortmap = false;
-  bool _activatingVirtualDisplay = false;
-  bool? _virtualDisplayRequested;
 
   /// Custom picked to add, its address not yet given; and what is wrong
   /// with the address typed.
@@ -111,20 +109,6 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     } finally {
       if (mounted) setState(() => _changingPortmap = false);
     }
-  }
-
-  Future<void> _activateVirtualDisplay() async {
-    if (_activatingVirtualDisplay || !_host.screenViewingEnabled) return;
-    setState(() {
-      _activatingVirtualDisplay = true;
-      _virtualDisplayRequested = null;
-    });
-    final accepted = await WindowsScreenInventory.activateVirtualDisplay();
-    if (!mounted) return;
-    setState(() {
-      _activatingVirtualDisplay = false;
-      _virtualDisplayRequested = accepted;
-    });
   }
 
   /// A relay's URL as shown: its host (and port, when one is given).
@@ -206,44 +190,6 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
               value: host.enabled,
               onChanged: (value) => unawaited(host.setEnabled(value)),
             ),
-            if (host.supportsScreenViewing)
-              SettingsSwitchRow(
-                label: l10n.mobileScreenViewing,
-                description: l10n.mobileScreenViewingDescription,
-                value: host.screenViewingEnabled,
-                enabled: host.enabled,
-                onChanged: host.setScreenViewingEnabled,
-              ),
-            if (host.supportsScreenControl)
-              SettingsSwitchRow(
-                label: l10n.mobileScreenControl,
-                description: l10n.mobileScreenControlDescription,
-                value: host.screenControlEnabled,
-                enabled: host.screenViewingEnabled,
-                onChanged: host.setScreenControlEnabled,
-              ),
-            if (host.supportsScreenViewing)
-              SettingsRow(
-                label: l10n.mobileVirtualDisplay,
-                description: l10n.mobileVirtualDisplayDescription,
-                trailing: IdeButton(
-                  label: l10n.mobileVirtualDisplayActivate,
-                  secondary: true,
-                  onPressed:
-                      host.screenViewingEnabled && !_activatingVirtualDisplay
-                      ? () => unawaited(_activateVirtualDisplay())
-                      : null,
-                ),
-                below: [
-                  if (_virtualDisplayRequested case final accepted?)
-                    Text(
-                      accepted
-                          ? l10n.mobileVirtualDisplayRequested
-                          : l10n.mobileVirtualDisplayUnavailable,
-                      style: SettingsText.description,
-                    ),
-                ],
-              ),
             SettingsSwitchRow(
               label: l10n.mobileDiscoverable,
               description: l10n.mobileDiscoverableDescription,
@@ -282,6 +228,57 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
             ],
           ],
         ),
+        if (host.supportsScreenViewing)
+          SettingsGroup(
+            title: l10n.mobileRemoteScreen,
+            description: l10n.mobileRemoteScreenDescription,
+            children: [
+              SettingsSwitchRow(
+                label: l10n.mobileScreenViewing,
+                description: l10n.mobileScreenViewingDescription,
+                value: host.screenViewingEnabled,
+                enabled: host.enabled,
+                onChanged: host.setScreenViewingEnabled,
+              ),
+              if (host.supportsScreenControl)
+                SettingsSwitchRow(
+                  label: l10n.mobileScreenControl,
+                  description: l10n.mobileScreenControlDescription,
+                  value: host.screenControlEnabled,
+                  enabled: host.screenViewingEnabled,
+                  onChanged: host.setScreenControlEnabled,
+                ),
+              ListenableBuilder(
+                listenable: host.screenViewingAuthorization,
+                builder: (context, _) {
+                  final authorization = host.screenViewingAuthorization;
+                  final request = authorization.current;
+                  if (request == null ||
+                      request.phase == ScreenViewingPhase.pending) {
+                    return const SizedBox.shrink();
+                  }
+                  final label = switch ((request.control, request.phase)) {
+                    (false, ScreenViewingPhase.starting) =>
+                      l10n.screenViewingStartingTitle,
+                    (true, ScreenViewingPhase.starting) =>
+                      l10n.screenControlStartingTitle,
+                    (false, _) => l10n.screenViewingActiveTitle,
+                    (true, _) => l10n.screenControlActiveTitle,
+                  };
+                  return SettingsRow(
+                    label: label,
+                    trailing: IdeButton(
+                      label: request.control
+                          ? l10n.screenControlStop
+                          : l10n.screenViewingStop,
+                      secondary: true,
+                      onPressed: () => authorization.invalidate(request),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
         SettingsGroup(title: l10n.mobilePair, children: [_pairing(context)]),
         SettingsGroup(
           title: l10n.mobilePhones,

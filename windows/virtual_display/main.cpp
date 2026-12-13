@@ -19,6 +19,62 @@ namespace {
 HANDLE stop_event = nullptr;
 HANDLE restored_event = nullptr;
 
+void StopAndWaitForRestore() {
+  ::SetEvent(stop_event);
+  ::WaitForSingleObject(restored_event, 3500);
+}
+
+LRESULT CALLBACK SessionWindowProc(HWND window, UINT message, WPARAM wparam,
+                                   LPARAM lparam) {
+  switch (message) {
+    case WM_QUERYENDSESSION:
+      return TRUE;
+    case WM_ENDSESSION:
+      if (wparam) StopAndWaitForRestore();
+      return 0;
+    default:
+      return ::DefWindowProcW(window, message, wparam, lparam);
+  }
+}
+
+DWORD WINAPI WatchSessionEnd(void* ready_event) {
+  const HINSTANCE module = ::GetModuleHandleW(nullptr);
+  constexpr wchar_t window_class[] = L"NexusVirtualDisplaySessionEnd";
+  WNDCLASSW registration{};
+  registration.lpfnWndProc = SessionWindowProc;
+  registration.hInstance = module;
+  registration.lpszClassName = window_class;
+  if (!::RegisterClassW(&registration)) return 1;
+
+  // Session-end messages are sent to top-level windows. Keep this one hidden.
+  if (!::CreateWindowExW(0, window_class, L"", WS_POPUP, 0, 0, 0, 0,
+                         nullptr, nullptr, module, nullptr)) {
+    return 1;
+  }
+  ::SetEvent(ready_event);
+  MSG message{};
+  while (::GetMessageW(&message, nullptr, 0, 0) > 0) {
+    ::DispatchMessageW(&message);
+  }
+  return 0;
+}
+
+bool StartSessionEndWatcher() {
+  HANDLE ready = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (!ready) return false;
+  HANDLE thread = ::CreateThread(nullptr, 0, WatchSessionEnd, ready, 0, nullptr);
+  if (!thread) {
+    ::CloseHandle(ready);
+    return false;
+  }
+  const HANDLE startup[] = {ready, thread};
+  const DWORD wait = ::WaitForMultipleObjects(2, startup, FALSE, 5000);
+  ::CloseHandle(thread);
+  // If startup is still in flight, leave the event valid until process exit.
+  if (wait == WAIT_OBJECT_0 || wait == WAIT_OBJECT_0 + 1) ::CloseHandle(ready);
+  return wait == WAIT_OBJECT_0;
+}
+
 BOOL WINAPI OnConsoleControl(DWORD event) {
   switch (event) {
     case CTRL_C_EVENT:
@@ -26,8 +82,7 @@ BOOL WINAPI OnConsoleControl(DWORD event) {
       ::SetEvent(stop_event);
       return TRUE;
     case CTRL_CLOSE_EVENT:
-      ::SetEvent(stop_event);
-      ::WaitForSingleObject(restored_event, 3500);
+      StopAndWaitForRestore();
       return TRUE;
     default:
       return FALSE;
@@ -214,8 +269,8 @@ int wmain(int argc, wchar_t** argv) {
     return 3;
   }
 
-  // Keep the handles alive until process exit, including during a console-close
-  // callback. A separate machine-wide mutex serializes concurrent helpers.
+  // Keep the lease handles alive for console and session-end callbacks until
+  // process exit. A machine-wide mutex serializes concurrent helpers.
   HANDLE lock = ::CreateMutexW(nullptr, TRUE, L"Global\\NexusVirtualDisplayLease");
   if (!lock || ::GetLastError() == ERROR_ALREADY_EXISTS) {
     std::fputs("Cannot acquire the virtual display lease.\n", stderr);
@@ -223,7 +278,9 @@ int wmain(int argc, wchar_t** argv) {
   }
   stop_event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
   restored_event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
-  if (!stop_event || !restored_event || !::SetConsoleCtrlHandler(OnConsoleControl, TRUE)) {
+  if (!stop_event || !restored_event ||
+      !::SetConsoleCtrlHandler(OnConsoleControl, TRUE) ||
+      !StartSessionEndWatcher()) {
     std::fputs("Cannot register virtual display cleanup.\n", stderr);
     return 4;
   }

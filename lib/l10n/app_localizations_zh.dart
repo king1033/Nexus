@@ -8980,7 +8980,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get screenViewingRequestTitle => '屏幕观看请求';
 
   @override
-  String get screenViewingStartingTitle => '已允许观看，正在启动';
+  String get screenViewingStartingTitle => '正在启动屏幕共享…';
 
   @override
   String get screenViewingActiveTitle => '正在共享屏幕';
@@ -9008,41 +9008,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get screenViewingStop => '停止观看';
 
   @override
-  String get mobileScreenViewing => '允许请求观看屏幕';
+  String get mobileRemoteScreen => '远程屏幕与控制';
+
+  @override
+  String get mobileRemoteScreenDescription => '通过端到端加密通道，在已配对的手机上实时查看或操作这台电脑。';
+
+  @override
+  String get mobileScreenViewing => '允许手机观看屏幕';
 
   @override
   String get mobileScreenViewingDescription =>
-      '已配对手机可请求观看一个显示器，每次都须在本机批准。重启 Nexus 后自动关闭。';
+      '开启后，已配对的手机可直接观看屏幕，无需逐次确认。共享时可在本机停止。重启 Nexus 后自动关闭。';
 
   @override
-  String get mobileScreenControl => '允许请求远程控制';
+  String get mobileScreenControl => '允许远程控制';
 
   @override
   String get mobileScreenControlDescription =>
-      '已配对手机可请求使用键鼠。每次都须在本机单独批准，重启 Nexus 后自动关闭。';
-
-  @override
-  String get mobileVirtualDisplay => '虚拟显示器';
-
-  @override
-  String get mobileVirtualDisplayDescription =>
-      '使用当前 Windows 账号打开管理员控制台，运行 Nexus 虚拟显示工具的 arm 命令，再在 60 秒内从这里请求启用。';
-
-  @override
-  String get mobileVirtualDisplayActivate => '请求启用';
-
-  @override
-  String get mobileVirtualDisplayRequested => '已发送启用请求，请在管理员工具弹出的窗口中确认。';
-
-  @override
-  String get mobileVirtualDisplayUnavailable =>
-      '未能发送请求，请确认工具正在当前 Windows 会话中等待。';
+      '开启后，已配对的手机可直接使用键鼠，无需逐次确认。可在本机停止远程控制。重启 Nexus 后自动关闭。';
 
   @override
   String get screenControlRequestTitle => '远程控制请求';
 
   @override
-  String get screenControlStartingTitle => '已允许远程控制，正在启动';
+  String get screenControlStartingTitle => '正在启动远程控制…';
 
   @override
   String get screenControlActiveTitle => '正在共享屏幕和键鼠控制';

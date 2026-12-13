@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:bao_link/bao_link.dart';
 import 'package:baocode/link/link_host.dart';
 import 'package:baocode/link/read_only_screen.dart';
+import 'package:baocode/link/screen_viewing_authorization.dart';
 import 'package:baocode/link/windows_screen_inventory.dart';
 import 'package:baocode/workspace/workspace.dart';
 import 'package:flutter/services.dart';
@@ -26,6 +27,9 @@ Map<String, Object?> _path(
 };
 
 class _PreviewCapture implements ReadOnlyScreenCapture {
+  @override
+  ScreenFrameSize get size => (width: 640, height: 360);
+
   final closed = Completer<void>();
 
   @override
@@ -45,12 +49,17 @@ void main() {
   late WindowsScreenInventory inventory;
   late FutureOr<Object?> Function() enumerate;
 
+  Future<Object?> activePaths() async {
+    final result = await enumerate();
+    return result is List ? {'state': 'console', 'paths': result} : result;
+  }
+
   setUp(() {
     inventory = WindowsScreenInventory();
     enumerate = () => [_path(1, 'internal'), _path(2, 'external')];
     messenger.setMockMethodCallHandler(_channel, (call) async {
       expect(call.method, 'activePaths');
-      return enumerate();
+      return activePaths();
     });
   });
 
@@ -74,7 +83,7 @@ void main() {
       final display = inventory.value.last;
       final reply = Completer<Object?>();
       messenger.setMockMethodCallHandler(_channel, (call) async {
-        if (call.method == 'activePaths') return enumerate();
+        if (call.method == 'activePaths') return activePaths();
         expect(call.method, 'listModes');
         expect(call.arguments, {
           'source': display.source,
@@ -227,6 +236,51 @@ void main() {
     },
   );
 
+  test('only a successful empty console snapshot confirms headless', () async {
+    expect(inventory.confirmedHeadless, isFalse);
+    enumerate = () => [];
+    await inventory.start();
+    expect(inventory.confirmedHeadless, isTrue);
+
+    for (final snapshot in <Object?>[
+      {'state': 'rdp', 'paths': []},
+      {'state': 'inactive', 'paths': []},
+      {'state': 'other', 'paths': []},
+      {'state': 'unrecognized', 'paths': []},
+      {'state': 'console', 'paths': null},
+      [_path(1, '')],
+      [_path(1, 'mirrored'), _path(1, 'clone')],
+    ]) {
+      enumerate = () => snapshot;
+      await changed();
+      await flush();
+      expect(inventory.value, isEmpty);
+      expect(inventory.confirmedHeadless, isFalse, reason: '$snapshot');
+    }
+  });
+
+  test(
+    'a topology change immediately invalidates an empty console proof',
+    () async {
+      enumerate = () => [];
+      await inventory.start();
+      expect(inventory.confirmedHeadless, isTrue);
+
+      final old = Completer<Object?>();
+      enumerate = () => old.future;
+      await changed();
+      expect(inventory.value, isEmpty);
+      expect(inventory.confirmedHeadless, isFalse);
+
+      enumerate = () => {'state': 'rdp', 'paths': []};
+      await changed();
+      await flush();
+      old.complete([]);
+      await flush();
+      expect(inventory.confirmedHeadless, isFalse);
+    },
+  );
+
   test(
     'old native replies cannot restore a display after a newer change',
     () async {
@@ -295,8 +349,8 @@ void main() {
   for (final disconnect in [false, true]) {
     test(
       disconnect
-          ? 'a phone that disconnects during display refresh cannot prompt'
-          : 'a local virtual output requires a new grant after an empty desktop',
+          ? 'a phone that disconnects during display refresh cannot capture'
+          : 'a recovered local virtual output starts preview and revokes on removal',
       () async {
         var queries = 0;
         enumerate = () {
@@ -305,15 +359,17 @@ void main() {
         };
         await inventory.start();
         final platform = FakeLinkPlatform();
-        var captures = 0;
+        final captures = <_PreviewCapture>[];
         final host = LinkHost(
           workspace: Workspace.mock(),
           platform: platform,
           screenDisplays: inventory,
           refreshScreenDisplays: inventory.refreshIfEmpty,
-          startScreenCapture: (_, _) async {
-            captures++;
-            throw StateError('Unexpected capture');
+          startScreenCapture: (display, _, _) async {
+            expect(display, same(inventory.value.single));
+            final capture = _PreviewCapture();
+            captures.add(capture);
+            return capture;
           },
         );
         addTearDown(host.dispose);
@@ -344,33 +400,31 @@ void main() {
           if (!requested.isCompleted) requested.complete();
           return reply.future;
         };
-        final rejected = expectLater(
-          peer.openChannel(LinkMethods.screenStream, {'mode': 'preview'}),
-          throwsA(
-            disconnect
-                ? isA<LinkClosedException>()
-                : isA<LinkRemoteException>().having(
-                    (e) => e.code,
-                    'code',
-                    'denied',
-                  ),
-          ),
-        );
-        await Future.any([requested.future, rejected])
-            .timeout(const Duration(seconds: 2));
+        const deadline = Duration(seconds: 3);
+        final opening = peer.openChannel(LinkMethods.screenStream, {
+          'mode': 'preview',
+        }, deadline);
+        opening.ignore();
+        await requested.future.timeout(deadline);
         expect(authorization.current, isNull);
         if (disconnect) {
-          final prompts = <Object>[];
+          final sessions = <ScreenViewingRequest>[];
           authorization.addListener(() {
-            if (authorization.current case final request?) prompts.add(request);
+            if (authorization.current case final request?) {
+              sessions.add(request);
+            }
           });
+          final rejected = expectLater(
+            opening,
+            throwsA(isA<LinkClosedException>()),
+          );
           await peer.close();
           await rejected;
           reply.complete([_path(7, 'local-virtual-target')]);
           await flush();
           expect(inventory.value, hasLength(1));
-          expect(prompts, isEmpty);
-          expect(captures, 0);
+          expect(sessions, isEmpty);
+          expect(captures, isEmpty);
           return;
         }
         final statusWhileRefreshing = status();
@@ -386,19 +440,24 @@ void main() {
         ]);
         expect(recovered.toString(), isNot(contains('local-virtual-target')));
 
-        await flush();
+        final stream = await opening;
         final request = authorization.current!;
         expect(request.display, 'Virtual display · DISPLAY7');
-        expect(authorization.isAllowed(request), isFalse);
-        expect(captures, 0);
+        expect(request.phase, ScreenViewingPhase.viewing);
+        expect(stream.handshake, containsPair('activeDisplay', id));
+        stream.incoming.listen(
+          (_) {},
+          onError: (Object error) {
+            expect(error, isA<LinkClosedException>());
+          },
+        );
 
         enumerate = () => [];
         await changed();
-        await rejected;
-        await flush();
+        await stream.done.timeout(deadline);
+        await captures.single.closed.future.timeout(deadline);
         expect(authorization.current, isNull);
         expect((await status())['displays'], isEmpty);
-        expect(captures, 0);
       },
     );
   }
@@ -410,10 +469,13 @@ void main() {
       workspace: Workspace.mock(),
       platform: platform,
       screenDisplays: inventory,
+      startScreenCapture: (_, _, _) async =>
+          throw StateError('Unexpected capture'),
     );
     addTearDown(host.dispose);
     await host.load();
     final offer = (await host.beginPairing())!;
+    host.setScreenViewingEnabled(true);
     final phone = platform.phone(LinkIdentity.generate());
     addTearDown(phone.close);
     final peer = await LinkPeer.connect(
@@ -428,17 +490,16 @@ void main() {
     await peer.call(LinkMethods.confirm);
 
     final old = inventory.value.last;
-    final pending = host.requestScreenViewing(incoming, display: old)!;
+    final grant = host.requestScreenViewing(incoming, display: old)!;
     final authorization = host.screenViewingAuthorization;
-    authorization.approve(pending);
-    expect(authorization.markViewing(pending), isTrue);
+    expect(authorization.markViewing(grant), isTrue);
 
     final replacement = Completer<Object?>();
     enumerate = () => replacement.future;
     await changed();
     expect(authorization.current, isNull);
-    expect(authorization.isAllowed(pending), isFalse);
-    await pending.ended;
+    expect(authorization.isAllowed(grant), isFalse);
+    await grant.ended;
     expect(host.requestScreenViewing(incoming, display: old), isNull);
 
     replacement.complete([_path(2, 'external')]);
@@ -448,16 +509,14 @@ void main() {
     expect(next, isNot(same(old)));
     expect(host.requestScreenViewing(incoming, display: old), isNull);
     final fresh = host.requestScreenViewing(incoming, display: next)!;
-    expect(authorization.isAllowed(fresh), isFalse);
-    authorization.deny(fresh);
+    expect(authorization.isAllowed(fresh), isTrue);
+    authorization.invalidate(fresh);
   });
 
   test('RDP reconnect requires a fresh grant for the same display', () async {
     const deadline = Duration(seconds: 3);
-    final paths = [
-      {..._path(1, 'rdp-target', name: 'RDP'), 'viewOnly': true},
-    ];
-    enumerate = () => paths;
+    final paths = [_path(1, 'rdp:target', name: 'RDP')];
+    enumerate = () => {'state': 'rdp', 'paths': paths};
     await inventory.start();
     final platform = FakeLinkPlatform();
     final captures = <_PreviewCapture>[];
@@ -465,9 +524,10 @@ void main() {
       workspace: Workspace.mock(),
       platform: platform,
       screenDisplays: inventory,
-      startScreenCapture: (display, _) async {
+      startScreenCapture: (display, _, _) async {
         expect(display, same(inventory.value.single));
-        expect(display.viewOnly, isTrue);
+        expect(display.isRdp, isTrue);
+        expect(display.viewOnly, isFalse);
         final capture = _PreviewCapture();
         captures.add(capture);
         return capture;
@@ -490,34 +550,12 @@ void main() {
     final authorization = host.screenViewingAuthorization;
     Future<Map<String, Object?>> status() async =>
         await peer.call(LinkMethods.screenStatus) as Map<String, Object?>;
-    Future<LinkChannel> open(Object? id, {required int started}) async {
-      final requested = Completer<void>();
-      void onRequest() {
-        if (authorization.current != null && !requested.isCompleted) {
-          requested.complete();
-        }
-      }
-
-      authorization.addListener(onRequest);
-      final opening = peer.openChannel(LinkMethods.screenStream, {
-        'displayId': id,
-      });
-      try {
-        await requested.future.timeout(deadline);
-      } finally {
-        authorization.removeListener(onRequest);
-      }
-      final ticket = authorization.current!;
-      expect(ticket.control, isFalse);
-      expect(authorization.isAllowed(ticket), isFalse);
-      expect(captures, hasLength(started));
-      authorization.approve(ticket);
-      return opening;
-    }
+    Future<LinkChannel> open(Object? id) async =>
+        peer.openChannel(LinkMethods.screenStream, {'displayId': id}, deadline);
 
     final oldId = (await status())['activeDisplay'];
     expect(oldId, isA<int>());
-    final oldStream = await open(oldId, started: 0);
+    final oldStream = await open(oldId);
     final frame = Completer<void>();
     oldStream.incoming.listen((packet) {
       if (packet.first == 1 && !frame.isCompleted) frame.complete();
@@ -535,14 +573,42 @@ void main() {
     await captures.single.closed.future.timeout(deadline);
     expect((await status())['displays'], isEmpty);
 
-    enumerate = () => paths;
+    enumerate = () => {'state': 'rdp', 'paths': paths};
     await changed();
     await flush();
-    disconnected.complete([]);
+    disconnected.complete({'state': 'inactive', 'paths': []});
     await flush();
     final newId = (await status())['activeDisplay'];
     expect(newId, isA<int>());
     expect(newId, isNot(oldId));
+    await expectLater(
+      peer.openChannel(LinkMethods.screenStream, {'displayId': 65535}),
+      throwsA(
+        isA<LinkRemoteException>().having((e) => e.code, 'code', 'notFound'),
+      ),
+    );
+    expect(authorization.current, isNull);
+    final newStream = await open('$oldId');
+    expect(newStream.handshake, containsPair('activeDisplay', newId));
+    expect(captures, hasLength(2));
+    final newGrant = authorization.current!;
+    expect(newGrant, isNot(same(oldGrant)));
+    final newFrame = Completer<void>();
+    newStream.incoming.listen((packet) {
+      if (packet.first == 1 && !newFrame.isCompleted) newFrame.complete();
+    }, onError: (Object error) => expect(error, isA<LinkClosedException>()));
+    await newFrame.future.timeout(deadline);
+    await newStream.close();
+    await newGrant.ended.timeout(deadline);
+    await captures.last.closed.future.timeout(deadline);
+
+    enumerate = () => {
+      'state': 'rdp',
+      'paths': [...paths, _path(2, 'rdp:second-target', name: 'RDP 2')],
+    };
+    await changed();
+    await flush();
+    expect((await status())['displays'], hasLength(2));
     await expectLater(
       peer.openChannel(LinkMethods.screenStream, {'displayId': oldId}),
       throwsA(
@@ -550,9 +616,5 @@ void main() {
       ),
     );
     expect(authorization.current, isNull);
-    final newStream = await open(newId, started: 1);
-    expect(newStream.handshake, containsPair('activeDisplay', newId));
-    expect(captures, hasLength(2));
-    await newStream.close();
   });
 }

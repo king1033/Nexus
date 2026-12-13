@@ -195,6 +195,11 @@ UINT FakeSend(UINT count, INPUT* inputs, int) {
 LRESULT FakeNext(HHOOK, int, WPARAM, LPARAM) { return 0; }
 }  // namespace
 
+DPI_AWARENESS_CONTEXT FakeDpiContext(DPI_AWARENESS_CONTEXT) {
+  return DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2;
+}
+
+#define SetThreadDpiAwarenessContext FakeDpiContext
 #define GetDisplayConfigBufferSizes FakeDisplaySizes
 #define QueryDisplayConfig FakeDisplayPaths
 #define DisplayConfigGetDeviceInfo FakeDeviceInfo
@@ -447,9 +452,6 @@ void TestRefusalsAndDriverFailures() {
   assert(control.SetResolution(1, kSmallWidth, kSmallHeight) == Resolution::kRefused);
   assert(changes.empty());
   test_ticks += 3000;
-  remote_session = true;
-  assert(control.SetResolution(1, kSmallWidth, kSmallHeight) == Resolution::kRefused);
-  remote_session = false;
   assert(changes.empty());
   test_status = DISP_CHANGE_BADMODE;
   assert(control.SetResolution(1, kSmallWidth, kSmallHeight) == Resolution::kRefused);
@@ -766,7 +768,53 @@ void TestDesktopAvailability() {
   session_state = WTSActive;
 }
 
+void TestActiveRdpInput() {
+  using Controller = screen_control::Controller;
+  using Status = Controller::InputResult;
+  std::vector<std::pair<int64_t, bool>> yields;
+  std::vector<int64_t> ended;
+  Controller control(
+      [&](auto id, auto active) { yields.emplace_back(id, active); },
+      [&](auto id) { ended.push_back(id); });
+  remote_session = true;
+  const auto target = L"rdp:" + std::to_wstring(reinterpret_cast<UINT_PTR>(test_monitor)) +
+                      L":-100:0:0:100";
+  assert(!control.Start(1, 7, L"source", L"target"));
+  assert(!control.Start(2, 7, L"other-source", target));
+  assert(control.Start(3, 7, L"source", target));
+  test_inputs.clear();
+  assert(control.Send(3, Pointer(1, 7, 0.0f, 1.0f)) == Status::kOk);
+  assert(test_inputs.size() == 1 && test_inputs.back().mi.dx == 109 &&
+         test_inputs.back().mi.dy == 65208);
+  const std::vector<uint8_t> key{16, 5, 4, 0, 0, 0, 1, 0};
+  assert(control.Send(3, key) == Status::kOk);
+  assert(test_inputs.size() == 2 && test_inputs.back().type == INPUT_KEYBOARD);
+  assert(control.SetResolution(3, 800, 600) == Controller::ResolutionResult::kRefused);
+  KBDLLHOOKSTRUCT local{};
+  local.vkCode = 'C';
+  keyboard_hook(HC_ACTION, WM_KEYDOWN, reinterpret_cast<LPARAM>(&local));
+  timer(nullptr, WM_TIMER, 1, 0);
+  assert((yields == std::vector<std::pair<int64_t, bool>>{{3, true}}));
+  const auto count = test_inputs.size();
+  assert(control.Send(3, Pointer(1, 7, 0.0f, 1.0f)) == Status::kOk);
+  assert(test_inputs.size() == count);
+  session_state = WTSDisconnected;
+  timer(nullptr, WM_TIMER, 1, 0);
+  assert(ended == std::vector<int64_t>{3});
+  assert(control.Send(3, key) == Status::kStale);
+  assert(!control.Start(4, 7, L"source", target));
+  session_state = WTSActive;
+  test_bounds.right = -1;
+  assert(!control.Start(5, 7, L"source", target));
+  test_bounds.right = 0;
+  assert(control.Start(6, 8, L"source", target));
+  remote_session = false;
+  assert(control.Send(6, key) == Status::kUnavailable);
+  test_inputs.clear();
+}
+
 int main() {
+  TestActiveRdpInput();
   TestInput();
   TestCaptureSessionQuery();
   TestSessionDisconnect();

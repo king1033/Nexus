@@ -306,6 +306,8 @@ Future<void> main(List<String> arguments) async {
           workspace: workspace,
           screenDisplays: screenDisplays,
           refreshScreenDisplays: screenDisplays?.refreshIfEmpty,
+          canPrepareVirtualDisplay: () =>
+              screenDisplays?.confirmedHeadless == true,
           listScreenModes: screenDisplays?.listModes,
           startScreenControl: screenDisplays?.startControl,
           startScreenCapture: screenDisplays == null

@@ -15351,7 +15351,7 @@ abstract class AppLocalizations {
   /// No description provided for @screenViewingStartingTitle.
   ///
   /// In en, this message translates to:
-  /// **'Screen viewing approved · starting'**
+  /// **'Starting screen sharing…'**
   String get screenViewingStartingTitle;
 
   /// No description provided for @screenViewingActiveTitle.
@@ -15396,59 +15396,41 @@ abstract class AppLocalizations {
   /// **'Stop viewing'**
   String get screenViewingStop;
 
+  /// No description provided for @mobileRemoteScreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote Screen and Control'**
+  String get mobileRemoteScreen;
+
+  /// No description provided for @mobileRemoteScreenDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'View or control this computer from a paired phone over an end-to-end encrypted connection.'**
+  String get mobileRemoteScreenDescription;
+
   /// No description provided for @mobileScreenViewing.
   ///
   /// In en, this message translates to:
-  /// **'Allow Screen Viewing Requests'**
+  /// **'Allow Phones to View the Screen'**
   String get mobileScreenViewing;
 
   /// No description provided for @mobileScreenViewingDescription.
   ///
   /// In en, this message translates to:
-  /// **'Paired phones can ask to view one display. Approve each request here. Turns off when Nexus restarts.'**
+  /// **'Paired phones can start viewing without per-session approval. Stop sharing anytime on this computer. Turns off when Nexus restarts.'**
   String get mobileScreenViewingDescription;
 
   /// No description provided for @mobileScreenControl.
   ///
   /// In en, this message translates to:
-  /// **'Allow Remote Control Requests'**
+  /// **'Allow Remote Control'**
   String get mobileScreenControl;
 
   /// No description provided for @mobileScreenControlDescription.
   ///
   /// In en, this message translates to:
-  /// **'Paired phones can ask to use the keyboard and mouse. Approve each request separately on this computer. Turns off when Nexus restarts.'**
+  /// **'Paired phones can use the keyboard and mouse without per-session approval. Stop remote control anytime on this computer. Turns off when Nexus restarts.'**
   String get mobileScreenControlDescription;
-
-  /// No description provided for @mobileVirtualDisplay.
-  ///
-  /// In en, this message translates to:
-  /// **'Virtual Display'**
-  String get mobileVirtualDisplay;
-
-  /// No description provided for @mobileVirtualDisplayDescription.
-  ///
-  /// In en, this message translates to:
-  /// **'Run the Nexus virtual display tool in an administrator console under your Windows account. Use its arm command, then request activation here within 60 seconds.'**
-  String get mobileVirtualDisplayDescription;
-
-  /// No description provided for @mobileVirtualDisplayActivate.
-  ///
-  /// In en, this message translates to:
-  /// **'Request Activation'**
-  String get mobileVirtualDisplayActivate;
-
-  /// No description provided for @mobileVirtualDisplayRequested.
-  ///
-  /// In en, this message translates to:
-  /// **'Activation requested. Confirm it in the administrator tool’s prompt.'**
-  String get mobileVirtualDisplayRequested;
-
-  /// No description provided for @mobileVirtualDisplayUnavailable.
-  ///
-  /// In en, this message translates to:
-  /// **'No request was delivered. Check that the tool is waiting in this Windows session.'**
-  String get mobileVirtualDisplayUnavailable;
 
   /// No description provided for @screenControlRequestTitle.
   ///
@@ -15459,7 +15441,7 @@ abstract class AppLocalizations {
   /// No description provided for @screenControlStartingTitle.
   ///
   /// In en, this message translates to:
-  /// **'Starting approved remote control'**
+  /// **'Starting remote control…'**
   String get screenControlStartingTitle;
 
   /// No description provided for @screenControlActiveTitle.

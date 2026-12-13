@@ -60,6 +60,11 @@ BOOL FakeStretchBlt(HDC dest, int x, int y, int width, int height, HDC source,
   if (disconnect_during_copy) test_wts_state = WTSDisconnected;
   return !fail_copy && ::PatBlt(dest, x, y, width, height, WHITENESS);
 }
+BOOL FakeBitBlt(HDC dest, int x, int y, int width, int height, HDC source,
+                int left, int top, DWORD op) {
+  return FakeStretchBlt(dest, x, y, width, height, source, left, top, width,
+                        height, op);
+}
 }  // namespace
 
 #define GetSystemMetrics FakeMetric
@@ -74,6 +79,7 @@ BOOL FakeStretchBlt(HDC dest, int x, int y, int width, int height, HDC source,
 #define GetDC FakeGetDC
 #define ReleaseDC FakeReleaseDC
 #define StretchBlt FakeStretchBlt
+#define BitBlt FakeBitBlt
 #include "../../../windows/screen_preview/dxgi_capture.cpp"
 
 int main() {
@@ -88,7 +94,7 @@ int main() {
   assert(SUCCEEDED(capture.Open(display.source.c_str(), display.target.c_str())));
   std::vector<uint8_t> frame;
   assert(SUCCEEDED(capture.Read(frame)));
-  assert(frame.size() == screen_preview::kNv12Size);
+  assert(frame.size() == capture.size().nv12_bytes());
   assert(frame.front() == 235 && frame.back() == 128 && copies == 1);
 
   fail_copy = true;

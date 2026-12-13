@@ -12,6 +12,7 @@ struct RdpDisplay {
   std::wstring source;
   std::wstring target;
   RECT bounds;
+  HMONITOR monitor;
 };
 
 inline BOOL CALLBACK CollectRdpDisplay(HMONITOR monitor, HDC, LPRECT,
@@ -30,7 +31,7 @@ inline BOOL CALLBACK CollectRdpDisplay(HMONITOR monitor, HDC, LPRECT,
   for (const LONG edge : {rect.left, rect.top, rect.right, rect.bottom}) {
     target += L":" + std::to_wstring(edge);
   }
-  displays.push_back({info.szDevice, std::move(target), rect});
+  displays.push_back({info.szDevice, std::move(target), rect, monitor});
   return TRUE;
 }
 

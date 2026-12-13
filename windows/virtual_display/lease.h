@@ -12,6 +12,10 @@ struct Device {
   bool started;
 };
 
+inline bool IsDisabled(const Device& device) {
+  return device.disabled && !device.started;
+}
+
 enum class LeaseResult {
   kRestored,
   kUnavailable,
@@ -27,8 +31,7 @@ LeaseResult RunLease(Backend& backend, uint32_t seconds,
                      std::optional<uint32_t> armed_node = std::nullopt) {
   const auto initial = backend.Read();
   if (!initial || (armed_node && initial->node != *armed_node) ||
-      !initial->disabled || initial->started ||
-      !backend.SessionActive() || !backend.Wait(0)) {
+      !IsDisabled(*initial) || !backend.SessionActive() || !backend.Wait(0)) {
     return LeaseResult::kUnavailable;
   }
   if (!backend.Enable(initial->node)) return LeaseResult::kEnableFailed;

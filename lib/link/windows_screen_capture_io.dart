@@ -11,21 +11,39 @@ import 'windows_screen_inventory.dart';
 Future<ReadOnlyScreenCapture> startWindowsScreenCapture(
   ScreenViewingDisplay display,
   Future<void> revoked,
+  ScreenCaptureProfile profile,
 ) async {
   if (!Platform.isWindows || display is! WindowsScreenDisplay) {
     throw UnsupportedError('Windows screen capture');
   }
   final process = await Process.start(
     p.join(p.dirname(Platform.resolvedExecutable), 'nexus-screen-preview.exe'),
-    [display.source, display.target],
+    [
+      display.source,
+      display.target,
+      '${profile.maxWidth}',
+      '${profile.maxHeight}',
+      '${profile.fps}',
+      '${profile.bitrateKbps}',
+    ],
   );
   final capture = _Capture(process);
   unawaited(revoked.then((_) => capture.close()));
   try {
-    final ready = await capture.read(4).timeout(const Duration(seconds: 7));
-    if (String.fromCharCodes(ready) != 'NSP1') {
+    final ready = await capture.read(12).timeout(const Duration(seconds: 7));
+    final header = ByteData.sublistView(ready);
+    final width = header.getUint32(4, Endian.little);
+    final height = header.getUint32(8, Endian.little);
+    if (String.fromCharCodes(ready.take(4)) != 'NSP2' ||
+        width < 2 ||
+        width > profile.maxWidth ||
+        width.isOdd ||
+        height < 2 ||
+        height > profile.maxHeight ||
+        height.isOdd) {
       throw const FormatException('Invalid capture header');
     }
+    capture.size = (width: width, height: height);
     return capture;
   } on Object {
     await capture.close();
@@ -38,6 +56,9 @@ class _Capture implements ReadOnlyScreenCapture {
     unawaited(_process.stderr.drain<void>());
     unawaited(_process.stdin.done.then<void>((_) {}, onError: (Object _) {}));
   }
+
+  @override
+  late final ScreenFrameSize size;
 
   final Process _process;
   final StreamIterator<List<int>> _output;

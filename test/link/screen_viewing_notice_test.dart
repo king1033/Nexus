@@ -5,7 +5,6 @@ import 'package:baocode/ide/ide_switch.dart';
 import 'package:baocode/l10n/app_localizations.dart';
 import 'package:baocode/link/link_host.dart';
 import 'package:baocode/link/screen_viewing_authorization.dart';
-import 'package:baocode/link/screen_viewing_notice.dart';
 import 'package:baocode/main.dart';
 import 'package:baocode/settings/app_locale.dart';
 import 'package:baocode/settings/app_settings.dart';
@@ -18,37 +17,20 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_link_platform.dart';
 
-final _allow = find.text('Allow this time');
-final _deny = find.text('Deny');
-final _stop = find.text('Stop viewing');
-final _active = find.text('Screen viewing is active');
-final _starting = find.text('Screen viewing approved · starting');
-
 ScreenViewingRequest _request(
   ScreenViewingAuthorization authorization, {
   String device = 'Test phone',
   String display = 'Display 2 (1920 × 1080)',
   bool Function()? isValid,
   bool control = false,
+  bool autoApprove = false,
 }) => authorization.request(
   device: device,
   display: display,
   isValid: isValid ?? () => true,
   control: control,
+  autoApprove: autoApprove,
 )!;
-
-Future<ScreenViewingAuthorization> _pumpNotice(WidgetTester tester) async {
-  final authorization = ScreenViewingAuthorization();
-  addTearDown(authorization.dispose);
-  await tester.pumpWidget(
-    MaterialApp(
-      builder: (context, child) =>
-          ScreenViewingNotice(authorization: authorization, child: child!),
-      home: const Scaffold(body: Center(child: Text('Workspace'))),
-    ),
-  );
-  return authorization;
-}
 
 void main() {
   test(
@@ -72,12 +54,11 @@ void main() {
     },
   );
 
-  testWidgets('denial and expiration leave no permission to start', (
+  testWidgets('denied or expired tickets cannot authorize a replacement', (
     tester,
   ) async {
-    final authorization = await _pumpNotice(tester);
-    expect(_allow, findsNothing);
-    expect(find.text('Workspace'), findsOneWidget);
+    final authorization = ScreenViewingAuthorization();
+    addTearDown(authorization.dispose);
     expect(
       authorization.request(
         device: 'Phone',
@@ -86,19 +67,7 @@ void main() {
       ),
       isNull,
     );
-    expect(
-      authorization.request(device: 'Phone', display: ' ', isValid: () => true),
-      isNull,
-    );
-
     final denied = _request(authorization);
-    await tester.pump();
-    expect(find.text('Device: Test phone'), findsOneWidget);
-    expect(find.text('Display: Display 2 (1920 × 1080)'), findsOneWidget);
-    expect(
-      find.text('Viewing only. The device cannot control this computer.'),
-      findsOneWidget,
-    );
     expect(authorization.isAllowed(denied), isFalse);
     expect(authorization.markViewing(denied), isFalse);
     expect(
@@ -109,120 +78,40 @@ void main() {
       ),
       isNull,
     );
-    await tester.tap(_deny);
-    await tester.pump();
+    authorization.deny(denied);
     expect(await denied.decision, isFalse);
-    await denied.ended;
-    expect(_allow, findsNothing);
-
     final expired = _request(authorization);
-    await tester.pump();
-    final oldAllow = tester
-        .widget<TextButton>(
-          find.ancestor(of: _allow, matching: find.byType(TextButton)),
-        )
-        .onPressed!;
     await tester.pump(const Duration(seconds: 30));
-    expect(_allow, findsNothing);
     final replacement = _request(authorization);
-    oldAllow();
+    authorization.approve(expired);
+    authorization.invalidate(expired);
     expect(await expired.decision, isFalse);
     expect(authorization.current, same(replacement));
-    expect(authorization.isAllowed(replacement), isFalse);
     authorization.deny(replacement);
   });
 
-  testWidgets('connection loss blocks even a click before the UI refreshes', (
-    tester,
-  ) async {
-    final authorization = await _pumpNotice(tester);
+  test('an invalidated or disconnected ticket cannot become active', () async {
+    final authorization = ScreenViewingAuthorization();
+    addTearDown(authorization.dispose);
     var connected = true;
     final disconnected = _request(authorization, isValid: () => connected);
-    await tester.pump();
     connected = false;
-    await tester.tap(_allow);
-    await tester.pump();
-    expect(await disconnected.decision, isFalse);
-    expect(authorization.isAllowed(disconnected), isFalse);
-    expect(_allow, findsNothing);
-    final fresh = _request(authorization);
     authorization.approve(disconnected);
-    authorization.invalidate(disconnected);
-    expect(authorization.current, same(fresh));
-    expect(authorization.isAllowed(fresh), isFalse);
-    authorization.invalidate(fresh);
+    expect(await disconnected.decision, isFalse);
+    final starting = _request(authorization, autoApprove: true);
+    authorization.invalidate(starting);
+    expect(authorization.markViewing(starting), isFalse);
+    await starting.ended;
+    connected = true;
+    final changing = _request(
+      authorization,
+      isValid: () => connected,
+      autoApprove: true,
+    );
+    connected = false;
+    expect(authorization.markViewing(changing), isFalse);
+    await changing.ended;
   });
-
-  testWidgets(
-    'one approval, then active only after confirmed start, then stop',
-    (tester) async {
-      final authorization = await _pumpNotice(tester);
-      final request = _request(authorization);
-      await tester.pump();
-      await tester.tap(_allow);
-      await tester.tap(_allow); // Still the old button, before the next frame.
-      await tester.pump();
-      expect(await request.decision, isTrue);
-      expect(authorization.isAllowed(request), isTrue);
-      expect(_starting, findsOneWidget);
-      expect(_active, findsNothing);
-      expect(_allow, findsNothing);
-      expect(_stop, findsOneWidget);
-
-      expect(authorization.markViewing(request), isTrue);
-      await tester.pump(const Duration(seconds: 31));
-      expect(_active, findsOneWidget);
-      final staleStop = tester
-          .widget<TextButton>(
-            find.ancestor(of: _stop, matching: find.byType(TextButton)),
-          )
-          .onPressed!;
-      await tester.tap(_stop);
-      await tester.pump();
-      await request.ended;
-      expect(authorization.isAllowed(request), isFalse);
-      expect(_active, findsNothing);
-      expect(_stop, findsNothing);
-      final next = _request(authorization);
-      staleStop();
-      expect(authorization.current, same(next));
-      authorization.deny(next);
-    },
-  );
-
-  testWidgets(
-    'stop while starting prevents a late startup from becoming active',
-    (tester) async {
-      final authorization = await _pumpNotice(tester);
-      final request = _request(authorization);
-      await tester.pump();
-      await tester.tap(_allow);
-      await tester.pump();
-      await tester.tap(_stop);
-      await tester.pump();
-      await request.ended;
-      expect(authorization.markViewing(request), isFalse);
-      expect(_active, findsNothing);
-      expect(_starting, findsNothing);
-    },
-  );
-
-  testWidgets(
-    'a failed validity check during startup ends the previous grant',
-    (tester) async {
-      final authorization = await _pumpNotice(tester);
-      var displayPresent = true;
-      final request = _request(authorization, isValid: () => displayPresent);
-      await tester.pump();
-      await tester.tap(_allow);
-      displayPresent = false;
-      expect(authorization.markViewing(request), isFalse);
-      await request.ended;
-      await tester.pump();
-      expect(_active, findsNothing);
-      expect(_starting, findsNothing);
-    },
-  );
 
   testWidgets(
     'mobile settings requires local opt-in and keeps screen viewing off by default',
@@ -237,7 +126,7 @@ void main() {
         workspace: Workspace.mock(),
         platform: FakeLinkPlatform(),
         screenDisplays: displays,
-        startScreenCapture: (_, _) async =>
+        startScreenCapture: (_, _, _) async =>
             throw StateError('No request expected'),
         startScreenControl: (_, _, _) async =>
             throw StateError('No request expected'),
@@ -262,14 +151,14 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final label = find.text('允许请求观看屏幕');
+      final label = find.text('允许手机观看屏幕');
       final toggle = find.byWidgetPredicate(
-        (widget) => widget is IdeSwitch && widget.semanticLabel == '允许请求观看屏幕',
+        (widget) => widget is IdeSwitch && widget.semanticLabel == '允许手机观看屏幕',
       );
       IdeSwitch control() => tester.widget<IdeSwitch>(toggle);
       IdeSwitch remoteInput() => tester.widget<IdeSwitch>(
         find.byWidgetPredicate(
-          (widget) => widget is IdeSwitch && widget.semanticLabel == '允许请求远程控制',
+          (widget) => widget is IdeSwitch && widget.semanticLabel == '允许远程控制',
         ),
       );
       expect(remoteInput().enabled, isFalse);
@@ -288,12 +177,27 @@ void main() {
       expect(control().value, isTrue);
       expect(remoteInput().enabled, isTrue);
       expect(remoteInput().value, isFalse);
-      await tester.tap(find.text('允许请求远程控制'));
+      await tester.tap(find.text('允许远程控制'));
       await tester.pumpAndSettle();
       expect(remoteInput().value, isTrue);
       if (shots != null) {
         await _shot(tester, boundary, '$shots/mobile-opt-in-on.png');
       }
+      final authorization = host.screenViewingAuthorization;
+      final request = _request(authorization, control: true, autoApprove: true);
+      await tester.pumpAndSettle();
+      expect(find.text('正在启动远程控制…'), findsOneWidget);
+      expect(authorization.markViewing(request), isTrue);
+      await tester.pumpAndSettle();
+      expect(find.text('正在共享屏幕和键鼠控制'), findsOneWidget);
+      if (shots != null) {
+        await _shot(tester, boundary, '$shots/mobile-sharing-zh.png');
+      }
+      await tester.tap(find.text('停止远程控制').hitTestable());
+      await request.ended;
+      await tester.pumpAndSettle();
+      expect(find.text('停止远程控制'), findsNothing);
+      expect(host.screenControlEnabled, isTrue);
       await tester.tap(find.text('允许手机连接'));
       await tester.pumpAndSettle();
       expect(host.screenViewingEnabled, isFalse);
@@ -306,7 +210,7 @@ void main() {
   );
 
   testWidgets(
-    'the Windows workbench shows Chinese consent and stop above a dialog',
+    'the Windows workbench omits the sharing overlay and shows clipboard consent',
     (tester) async {
       final shots = Platform.environment['NEXUS_CONSENT_SHOTS'];
       if (shots != null) await _loadFonts(tester);
@@ -338,13 +242,17 @@ void main() {
         authorization,
         device: '测试手机',
         display: '副显示器（1920 × 1080）',
+        autoApprove: true,
       );
       await tester.pumpAndSettle();
-      expect(waiting, findsOneWidget);
-      expect(find.text('申请设备：测试手机'), findsOneWidget);
-      if (shots != null) await _shot(tester, boundary, '$shots/pending-zh.png');
-      await tester.tap(find.text('允许本次观看'));
-      await tester.pumpAndSettle();
+      expect(waiting, findsNothing);
+      expect(find.text('允许本次观看'), findsNothing);
+      expect(find.text('正在启动屏幕共享…'), findsNothing);
+      expect(find.text('申请设备：测试手机'), findsNothing);
+      expect(find.text('停止观看'), findsNothing);
+      if (shots != null) {
+        await _shot(tester, boundary, '$shots/starting-zh.png');
+      }
       expect(running, findsNothing);
       expect(authorization.markViewing(request), isTrue);
       final route = Navigator.of(tester.element(find.byType(Scaffold).first));
@@ -356,9 +264,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('本机对话框'), findsOneWidget);
-      expect(running, findsOneWidget);
+      expect(running, findsNothing);
       if (shots != null) await _shot(tester, boundary, '$shots/active-zh.png');
-      await tester.tap(find.text('停止观看').hitTestable());
+      authorization.invalidate(request);
       await tester.pumpAndSettle();
       await request.ended;
       expect(running, findsNothing);
@@ -368,18 +276,18 @@ void main() {
         device: '测试手机',
         display: '副显示器（1920 × 1080）',
         control: true,
+        autoApprove: true,
       );
       await tester.pumpAndSettle();
-      expect(find.text('远程控制请求'), findsOneWidget);
-      expect(find.text('允许本次观看'), findsNothing);
+      expect(find.text('正在启动远程控制…'), findsNothing);
+      expect(find.text('允许本次远程控制'), findsNothing);
+      expect(find.text('停止远程控制'), findsNothing);
       if (shots != null) {
-        await _shot(tester, boundary, '$shots/control-pending-zh.png');
+        await _shot(tester, boundary, '$shots/control-starting-zh.png');
       }
-      await tester.tap(find.text('允许本次远程控制').hitTestable());
-      await tester.pumpAndSettle();
       expect(authorization.markViewing(input), isTrue);
       await tester.pumpAndSettle();
-      expect(find.text('正在共享屏幕和键鼠控制'), findsOneWidget);
+      expect(find.text('正在共享屏幕和键鼠控制'), findsNothing);
       if (shots != null) {
         await _shot(tester, boundary, '$shots/control-active-zh.png');
       }
@@ -413,7 +321,7 @@ void main() {
       await tester.pump(const Duration(seconds: 20));
       expect(await expiring.decision, isFalse);
       expect(find.text('允许这台设备读取当前剪贴板文本？'), findsNothing);
-      await tester.tap(find.text('停止远程控制').hitTestable());
+      authorization.invalidate(input);
       await tester.pumpAndSettle();
       await input.ended;
       route.pop();

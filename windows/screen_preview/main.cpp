@@ -8,7 +8,16 @@ namespace {
 
 using namespace screen_preview;
 using Clock = std::chrono::steady_clock;
-constexpr auto kFrameInterval = std::chrono::milliseconds((1000 + kFps - 1) / kFps);
+// The two-argument diagnostic invocation keeps the original helper protocol.
+int ReadInt(const wchar_t* text, int min, int max) {
+  int value = 0;
+  for (; *text; ++text) {
+    if (*text < L'0' || *text > L'9') return 0;
+    value = value * 10 + (*text - L'0');
+    if (value > max) return 0;
+  }
+  return value >= min ? value : 0;
+}
 
 int Fail(const char* operation, HRESULT hr) {
   std::fprintf(stderr, "nexus-screen-preview: %s (0x%08lX)\n", operation,
@@ -29,18 +38,30 @@ void AppendU32(std::vector<uint8_t>& record, uint32_t value) {
 }
 
 int Run(HANDLE input, HANDLE output, const wchar_t* source,
-        const wchar_t* target) {
+        const wchar_t* target, std::optional<FrameSize> limit, int fps,
+        int bitrate_kbps) {
   Capture capture;
-  HRESULT hr = capture.Open(source, target);
+  HRESULT hr = capture.Open(source, target, limit);
   if (FAILED(hr)) return Fail("open selected display", hr);
   Encoder encoder;
-  hr = encoder.Open();
+  hr = encoder.Open(capture.size(), fps, bitrate_kbps);
   if (FAILED(hr)) return Fail("open H.264 encoder", hr);
 
   if (!capture.IsBound()) {
     return Fail("display binding changed", DXGI_ERROR_ACCESS_LOST);
   }
-  if (!WriteBytes(output, "NSP1", 4)) return Fail("write ready marker", E_FAIL);
+  if (!WriteBytes(output, limit ? "NSP2" : "NSP1", 4)) {
+    return Fail("write ready marker", E_FAIL);
+  }
+  if (limit) {
+    std::vector<uint8_t> size;
+    AppendU32(size, capture.size().width);
+    AppendU32(size, capture.size().height);
+    if (!WriteBytes(output, size.data(), static_cast<DWORD>(size.size()))) {
+      return Fail("write frame dimensions", E_FAIL);
+    }
+  }
+  const auto frame_interval = std::chrono::milliseconds((1000 + fps - 1) / fps);
   const auto start = Clock::now();
   auto next_frame = start;
   EncodedFrame frame;
@@ -95,15 +116,28 @@ int Run(HANDLE input, HANDLE output, const wchar_t* source,
     if (!WriteBytes(output, record.data(), static_cast<DWORD>(record.size()))) {
       return Fail("write frame record", E_FAIL);
     }
-    next_frame = Clock::now() + kFrameInterval;
+    next_frame = Clock::now() + frame_interval;
   }
 }
 
 }  // namespace
 
 int wmain(int argc, wchar_t* argv[]) {
-  if (argc != 3 || !*argv[1] || !*argv[2]) {
+  if ((argc != 3 && argc != 7) || !*argv[1] || !*argv[2]) {
     return Fail("expected a GDI source and a monitor interface path", E_INVALIDARG);
+  }
+  std::optional<FrameSize> limit;
+  int fps = 15;
+  int bitrate_kbps = 1000;
+  if (argc == 7) {
+    const int width = ReadInt(argv[3], 320, 3840);
+    const int height = ReadInt(argv[4], 240, 2160);
+    fps = ReadInt(argv[5], 1, 60);
+    bitrate_kbps = ReadInt(argv[6], 150, 12000);
+    if (!width || !height || !fps || !bitrate_kbps) {
+      return Fail("invalid capture profile", E_INVALIDARG);
+    }
+    limit = FrameSize{width, height};
   }
   const HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
   const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -116,7 +150,7 @@ int wmain(int argc, wchar_t* argv[]) {
   HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (FAILED(hr)) return Fail("initialize COM", hr);
   hr = MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET);
-  const int result = SUCCEEDED(hr) ? Run(input, output, argv[1], argv[2])
+  const int result = SUCCEEDED(hr) ? Run(input, output, argv[1], argv[2], limit, fps, bitrate_kbps)
                                    : Fail("initialize Media Foundation", hr);
   if (SUCCEEDED(hr)) MFShutdown();
   CoUninitialize();
