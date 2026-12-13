@@ -21,16 +21,16 @@
 
 <main class="page install-guide">
   <h1>下载 Nexus</h1>
-  <p class="meta"><span>Windows x64</span><span>v2.0.12</span></p>
-  <p>在发布页的 <strong>Assets</strong> 下下载 <code>Nexus-2.0.12-setup.exe</code>。</p>
+  <p class="meta"><span>Windows x64</span><span>v2.0.13</span></p>
+  <p>在发布页的 <strong>Assets</strong> 下下载 <code>Nexus-2.0.13-setup.exe</code>。</p>
   <div class="get">
-    <a class="button primary" href="https://github.com/king1033/Nexus/releases/tag/v2.0.12">去 GitHub 下载</a>
-    <a href="/zh/changelog#v2.0.12">查看版本更新</a>
+    <a class="button primary" href="https://github.com/king1033/Nexus/releases/tag/v2.0.13">去 GitHub 下载</a>
+    <a href="/zh/changelog#v2.0.13">查看版本更新</a>
   </div>
 
   <h2>校验安装包</h2>
   <p>在下载目录打开 PowerShell，运行以下命令。</p>
-  <pre><code>$installer = '.\Nexus-2.0.12-setup.exe'
+  <pre><code>$installer = '.\Nexus-2.0.13-setup.exe'
 Get-FileHash -LiteralPath $installer -Algorithm SHA256
 Get-AuthenticodeSignature -LiteralPath $installer | Select-Object Status, SignerCertificate</code></pre>
   <p>将安装包的 SHA-256 和 Authenticode 签名状态与该版本的发布说明逐项比对。有一项不一致就停止安装。<code>NotSigned</code> 表示安装包未签名。哈希一致只验证文件与发布说明中的记录一致，不验证发布者身份。</p>
