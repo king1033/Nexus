@@ -30,12 +30,11 @@ BaoCode 的 20 张历史截图保留在 [shots/](shots/) 顶层，供历史查�
 
 旧 README 截图工具需要显式运行 `node site/_source/serve.mjs --legacy-shots`。该模式读取 `site/` 并提供 `/__shots`，默认预览下该地址返回 404。[截图工具](_source/readme-shots.mjs)
 
-`9be7492` 收尾了旧源码目录迁移，并将历史页和更新日志生成器的语言链接改为站内路径。复核时 14 份构建产物与迁移前的验收结果一致，四个产品页面可访问，旧截图模式的入口及 12 个引用资源可访问，更新日志生成测试通过。
+## GitHub Pages 项目站点
 
-### GitHub Pages 项目站点
+[公开站点](https://king1033.github.io/Nexus/) 使用 GitHub Actions 作为 Pages 发布来源。官网的源码和产物范围见上文。
 
-运行 `node site/_source/build.mjs --base-path=/Nexus` 生成适用于 `/Nexus/` 的静态产物，发布目录为 `build/site/`。这个构建将下载页和更新日志输出为目录首页，并为站内链接与静态资源添加 `/Nexus` 前缀。GitHub Pages 使用平台提供的响应头。
-
-仓库套餐支持 Pages 时，在 GitHub 仓库 **Settings → Pages** 选择 **GitHub Actions** 作为发布来源。在 **Actions → Deploy Nexus website** 手动运行 `main`，工作流将部署 `build/site/`，运行记录会提供上线地址。该站点可公开访问，下载入口指向 GitHub Releases。
-
-默认预览命令使用根路径构建。Flutter Web 入口不在官网或当前客户端交付范围内。
+1. 同步双语下载页的版本号、正式版链接、安装包文件名和校验命令，并补齐对应的双语日志条目与版本锚点。根 [README](../README.md#构建与安装) 和 [安装指南](../docs/release.md#安装与升级) 使用相同版本。
+2. 本地预览并目检变更页面，再运行 `node site/_source/build.mjs --base-path=/Nexus` 验证 Pages 产物，核对站内资源、双语导航和版本锚点。项目站点构建会为站内路径添加 `/Nexus` 前缀，将下载页和更新日志输出为目录首页。默认预览服务使用不带前缀的构建。
+3. 确认远端 `main` 包含已验证的官网改动。获部署授权后，在 [Deploy Nexus website](../.github/workflows/pages.yml) 手动运行 `main`。核对本次运行的源码 SHA、构建和部署结果。
+4. 从未登录的公开入口检查双语首页、下载页和更新日志。核对下载按钮指向目标正式版，更新链接可跳到对应版本，旧版日志锚点仍可访问。将部署提交、运行链接和线上核对结果记入 [路线图](../ROADMAP.md)。

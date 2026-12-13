@@ -1,6 +1,6 @@
 # Nexus 安装包
 
-Nexus 通过 GitHub Releases 提供 Windows x64 安装包。Release 的版本状态和仓库可见性分别管理。下方私有发布流程记录了 v2.0.12 首次交付采用的步骤。
+Nexus 通过公开的 GitHub Releases 交付 Windows x64 安装包。安装、候选构建和发布操作见下文，双语官网的同步和部署见 [官网维护说明](../site/README.md#github-pages-项目站点)。
 
 ## 安装与升级
 
@@ -47,19 +47,22 @@ dart run tool/build_windows.dart --skip-build --remote-built --bundle-remote --a
 
 手机设置已移除手动激活入口。隔离预验使用上述管理员工具的 `lease` 命令。
 
-## 创建私有预发布草稿
+## 公开发布 Windows 安装包
 
-1. 核对仓库为私有、已满足 [合并与发布门禁](../workflows/development-workflow.md#合并与发布门禁)，并确认将要上传的 EXE 与验收记录的 SHA-256 一致。记录 `Get-AuthenticodeSignature` 返回的签名状态，未签名记为 `NotSigned`。
-2. 查验目标标签。若标签已存在，确认它最终指向候选包的原构建提交，指向其他提交则暂停。若标签尚不存在，创建草稿时使用原构建的完整 SHA 作为目标。
-3. 获授权后，用 GitHub CLI 的 `gh release create` 指定目标仓库、版本标签、已验收 EXE 和发布说明，使用 `--draft --prerelease --latest=false`。标签尚不存在时用 `--target` 指定原构建的完整 SHA。复用现有标签时用 `--verify-tag` 确认远端标签存在。发布说明应包含改动、验收范围、CI 运行链接、构建 SHA、EXE 的 SHA-256 和签名状态。
-4. 通过 GitHub 的 Release 元数据核对 `draft`、`prerelease`、目标标签和附件上传状态。标签尚不存在时查验 `target_commitish` 与构建 SHA 一致，并检查远端标签仍未创建。用草稿页面的附件下载入口或 GitHub 的附件 API 重新下载 EXE，与已验收包比对 SHA-256。在路线图记录草稿、原构建提交、校验结果和本机证据入口。
+### 创建预发布草稿
 
-## 发布预发布版本
+1. 核对目标仓库及其公开状态、当前 Latest、目标标签与同名 Release（包括草稿）。确认 [合并与发布门禁](../workflows/development-workflow.md#合并与发布门禁) 中的主线检查和候选适用性。上传的 EXE 需匹配实机验收记录中的 SHA-256 和 Authenticode 状态。
+2. 按授权用 `gh release create` 创建草稿，指定目标仓库、版本标签、验收通过的 EXE 和发布说明，并使用 `--draft --prerelease --latest=false`。新标签用 `--target` 指向原构建的完整 SHA。若标签已存在，先核对其最终指向同一构建提交，再用 `--verify-tag`。发现标签或 Release 已由其他构建占用时暂停。
+3. 发布说明列出改动、实测及未测范围、CI 运行链接、完整构建 SHA、EXE 文件名、大小、SHA-256、签名状态、对应源码及许可证入口。确认草稿的目标和附件元数据，从草稿回下载 EXE 并比对 SHA-256。记录 Release ID 和附件 ID。
 
-获得实际发布的独立授权后，从已校验的草稿发布，并保持仓库原有可见性。确认 GitHub 元数据中 `draft` 为 `false`、`prerelease` 为 `true`，标签最终指向原构建提交，仓库仍为私有。从发布页下载实际附件并核对 SHA-256，记录发布地址和校验结果，保留已验证的旧包及其校验记录作为恢复入口。
+### 发布预发布版本
 
-## 转为私有正式版
+获得公开发布授权后，发布已校验的草稿并保留预发布标记。确认 `draft=false`、`prerelease=true`、标签指向原构建提交，Latest 仍指向原正式版。从未登录的公开入口回下载 EXE，复核 SHA-256 和 Authenticode 状态。保留上一正式版及其校验记录作为回退下载入口。
 
-1. **转换前核对。** 确认仓库仍为私有，已有预发布满足 [发布门禁](../workflows/development-workflow.md#合并与发布门禁)。核对标签指向原构建提交，附件是同一份已验收的 EXE。若提交、哈希或签名与验收记录不符，暂停转换。
-2. **在现有 Release 上编辑。** 获授权后，在指定版本的发布页选择 **Edit**，取消预发布标记，更新发布说明中的版本状态，再选择 **Update release**。保留原构建 SHA、SHA-256、签名状态和实测范围，区分随包服务端与已实连目标。发布说明提供与该 EXE 对应的源码及适用的许可证声明入口。不要移动标签、重传同一文件或更改仓库可见性，是否设为 **Latest** 单独决定。
-3. **转换后复核。** 确认 `draft=false`、`prerelease=false`、仓库仍为私有，标签和附件 ID 未变。用有权限的账号从正式版回下载 EXE，对照验收记录核对 SHA-256 与 Authenticode 状态，并在路线图登记结果。若需要签名、重新构建或更换安装包，先按新产物重新验收，不覆盖既有验收记录。
+### 转为正式版
+
+1. 核对当前 `main` 的 Windows checks、候选适用性、标签和验收件。获得转正式版的授权并明确哪个版本应为 Latest。
+2. 编辑现有 Release，取消预发布标记并更新发布说明中的版本状态。沿用原标签、附件和验收信息。使用 GitHub CLI 时，以 `gh release edit` 的 `--prerelease=false` 转为正式版，并按授权明确 Latest 设置。
+3. 通过 GitHub 核对 `draft=false`、`prerelease=false`、标签指向、附件 ID 和 `/releases/latest` 的实际结果。通过未登录入口再次下载 EXE，核对 SHA-256 与 Authenticode 状态，将结果记入 [路线图](../ROADMAP.md)。
+
+正式版下载入口和双语更新日志的同步、部署及核验见 [官网维护说明](../site/README.md#github-pages-项目站点)。
