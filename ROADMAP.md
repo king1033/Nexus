@@ -12,11 +12,10 @@ Nexus GitHub 仓库已公开，双语官网已通过 GitHub Pages 上线。Windo
 
 BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://github.com/baocode-dev/baocode/commit/e71fe9fce1f5ba0734212461e0f0edcdaff6007f)。初始下载目录与该提交的受跟踪文件一致。同步操作见 [README](README.md#同步-baocode-上游)。
 
-## 后续事项
-
-- **Windows `2.0.13+46` 候选包验收。** 本地 `2.0.12+45` 预验包已通过干净安装、同版本覆盖和卸载。固定 CI 安装包的 SHA-256 后，在干净环境复跑安装、从正式版跨版本升级、卸载及包内实际交付的手机远控功能。[候选包验收流程](workflows/development-workflow.md#windows-候选包验收)
-
 ## 最近完成
+
+- 2026-12-13 18:13 **Windows x64 `v2.0.13`（`2.0.13+46`）公开预发布。** 本地和 GitHub 的 `main` 快进至原构建提交 `2078c6a73828172e24a672cc54f47983284bfbd2`，主线 Windows checks 通过，候选分支保留。公开版本标签指向同一提交。未登录回下载的 EXE 与实机验收件逐字节一致，58,569,291 字节，Authenticode `NotSigned`，SHA-256 `50805fbcb83907b2323e42667ad716814134d3ec9aef8168467d900afa1f299b`。GitHub Latest 为正式版 `v2.0.12`。[公开预发布](https://github.com/king1033/Nexus/releases/tag/v2.0.13) · [主线 Windows checks](https://github.com/king1033/Nexus/actions/runs/49095782365) · [CI 安装包](https://github.com/king1033/Nexus/actions/runs/49083024560)
+- 2026-12-13 17:46 **Windows `2.0.13+46` 固定 CI 安装包完成实机验收。** Windows Sandbox 实测当前用户干净安装、从 `2.0.12+45` 升级、运行中卸载保护、卸载保留数据、编辑保存重开及双协议定位。Edge 双扩展在同一配置中各自只读取本组测试页，标签移出后旧标签访问被拒绝，卸载 Nexus 后 BaoCode 冷启动、协议与浏览器工具仍可用。组名和颜色的其余边界由 5 项扩展自动化测试覆盖。两款应用的设置目录分开，默认会话目录共用本机 Claude 历史。Windows x64 SSH 环回首次部署并读文件通过，七平台随包文件哈希全部核对。BaoCode Android 实测配对、出画、点击、打字保存和移动数据下重连，桌面观察到旧采集进程结束后启动新进程。浏览器模型为环回夹具，其他架构仅核对随包文件。[候选分支 Windows checks](https://github.com/king1033/Nexus/actions/runs/49082845214) · [候选包验收流程](workflows/development-workflow.md#windows-候选包验收)
 
 - 2026-12-13 14:28 **RDP 断线接回本机控制台验证、Nexus RDP 自动接回、正式虚拟显示驱动、自动虚拟屏正式接入四项均按用户决定验收通过并结项。** NAS 副本实测 RDP 断开后保留会话，接回 API 未调用。Nexus 自动接回仍未实现，正式驱动尚未落实，自动虚拟屏仅验证了现有开流和租约逻辑及 Titan 隔离场景。[验收范围与限制](docs/plans/2026-12-02-baocode-full-port.md#6c--rdp-接回与自动虚拟屏验收结项)
 
