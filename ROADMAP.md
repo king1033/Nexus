@@ -4,7 +4,7 @@
 
 ## 当前阶段
 
-Nexus GitHub 仓库已公开，双语官网已通过 GitHub Pages 上线。Windows x64 正式版 v2.0.12（`2.0.12+45`）可公开下载，仍为 Latest。正式包构建提交为 `db45904`，Windows Sandbox 固定包复验与正式附件回下载校验均通过。本轮移植预验基线为 `2914598`。[双语官网](https://king1033.github.io/Nexus/) · [正式版](https://github.com/king1033/Nexus/releases/tag/v2.0.12) · [最近验证](#最近验证) · [移植台账](docs/plans/2026-12-02-baocode-full-port.md#7c--本地候选提交与产物)
+Nexus GitHub 仓库已公开，双语官网已通过 GitHub Pages 上线。Windows x64 正式版 `v2.0.13`（`2.0.13+46`）已公开下载，GitHub Latest 指向该版本。正式包构建提交为 `2078c6a`，Windows Sandbox 实机验收与公开下载校验均通过。双语官网下载入口已同步到 `v2.0.13`。[双语官网](https://king1033.github.io/Nexus/) · [最新正式版](https://github.com/king1033/Nexus/releases/latest) · [最近完成](#最近完成) · [移植台账](docs/plans/2026-12-02-baocode-full-port.md#7c--本地候选提交与产物)
 
 2026-12-06 23:59 核对 Git 工作树登记，仅保留项目根目录。正式候选从根目录检出的 `sync/baocode-2.0.12` 接续，归并时的分支顶端为 `79ae442`。已有本地预验包的构建提交为 `2914598`。旧集成树的本机证据及构建产物已独立备份。
 
@@ -14,7 +14,9 @@ BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://githu
 
 ## 最近完成
 
-- 2026-12-13 18:13 **Windows x64 `v2.0.13`（`2.0.13+46`）公开预发布。** 本地和 GitHub 的 `main` 快进至原构建提交 `2078c6a73828172e24a672cc54f47983284bfbd2`，主线 Windows checks 通过，候选分支保留。公开版本标签指向同一提交。未登录回下载的 EXE 与实机验收件逐字节一致，58,569,291 字节，Authenticode `NotSigned`，SHA-256 `50805fbcb83907b2323e42667ad716814134d3ec9aef8168467d900afa1f299b`。GitHub Latest 为正式版 `v2.0.12`。[公开预发布](https://github.com/king1033/Nexus/releases/tag/v2.0.13) · [主线 Windows checks](https://github.com/king1033/Nexus/actions/runs/49095782365) · [CI 安装包](https://github.com/king1033/Nexus/actions/runs/49083024560)
+- 2026-12-13 18:47 **双语官网的 `v2.0.13` 下载入口已上线。** GitHub Pages 从 `main` 提交 `b72eed6db5f78074144575f6db3b89972420a7e3` 构建并部署。未登录核对两种语言的首页、下载页和更新日志共 6 个页面，下载按钮指向正式版，版本更新链接到达对应日志锚点。[部署记录](https://github.com/king1033/Nexus/actions/runs/49100080108) · [中文下载](https://king1033.github.io/Nexus/zh/download/) · [英文下载](https://king1033.github.io/Nexus/download/)
+- 2026-12-13 18:27 **Windows x64 `v2.0.13`（`2.0.13+46`）转为公开正式版并设为 GitHub Latest。** `main` 的 Windows checks 在路线图提交 `256a769` 上通过。Release `480288351` 沿用原附件 `874077954`，标签指向原构建 `2078c6a73828172e24a672cc54f47983284bfbd2`。未登录回下载文件与实机验收件逐字节一致，58,569,291 字节，Authenticode `NotSigned`，SHA-256 `50805fbcb83907b2323e42667ad716814134d3ec9aef8168467d900afa1f299b`。[公开正式版](https://github.com/king1033/Nexus/releases/tag/v2.0.13) · [主线 Windows checks](https://github.com/king1033/Nexus/actions/runs/49097249619)
+- 2026-12-13 18:13 **Windows x64 `v2.0.13`（`2.0.13+46`）公开预发布。** 本地和 GitHub 的 `main` 快进至原构建提交 `2078c6a73828172e24a672cc54f47983284bfbd2`，主线 Windows checks 通过，候选分支保留。公开版本标签指向同一提交。未登录回下载的 EXE 与实机验收件逐字节一致。当时 GitHub Latest 为正式版 `v2.0.12`。[构建提交 Windows checks](https://github.com/king1033/Nexus/actions/runs/49095782365) · [CI 安装包](https://github.com/king1033/Nexus/actions/runs/49083024560)
 - 2026-12-13 17:46 **Windows `2.0.13+46` 固定 CI 安装包完成实机验收。** Windows Sandbox 实测当前用户干净安装、从 `2.0.12+45` 升级、运行中卸载保护、卸载保留数据、编辑保存重开及双协议定位。Edge 双扩展在同一配置中各自只读取本组测试页，标签移出后旧标签访问被拒绝，卸载 Nexus 后 BaoCode 冷启动、协议与浏览器工具仍可用。组名和颜色的其余边界由 5 项扩展自动化测试覆盖。两款应用的设置目录分开，默认会话目录共用本机 Claude 历史。Windows x64 SSH 环回首次部署并读文件通过，七平台随包文件哈希全部核对。BaoCode Android 实测配对、出画、点击、打字保存和移动数据下重连，桌面观察到旧采集进程结束后启动新进程。浏览器模型为环回夹具，其他架构仅核对随包文件。[候选分支 Windows checks](https://github.com/king1033/Nexus/actions/runs/49082845214) · [候选包验收流程](workflows/development-workflow.md#windows-候选包验收)
 
 - 2026-12-13 14:28 **RDP 断线接回本机控制台验证、Nexus RDP 自动接回、正式虚拟显示驱动、自动虚拟屏正式接入四项均按用户决定验收通过并结项。** NAS 副本实测 RDP 断开后保留会话，接回 API 未调用。Nexus 自动接回仍未实现，正式驱动尚未落实，自动虚拟屏仅验证了现有开流和租约逻辑及 Titan 隔离场景。[验收范围与限制](docs/plans/2026-12-02-baocode-full-port.md#6c--rdp-接回与自动虚拟屏验收结项)
