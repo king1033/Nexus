@@ -45,7 +45,7 @@ dart run tool/build_windows.dart --skip-build --remote-built --bundle-remote --a
 
 本机虚拟显示预验工具由 Windows 工程的 `nexus-virtual-display` 目标构建，供隔离环境中的管理员使用。`lease <device-instance-id> <seconds>` 只接受指定实例的已安装且禁用的 `Root\MttVDD` 显示设备，以及活动的本机控制台。租期为 1 到 3,600 秒。租期结束、按下 Ctrl+C 或检测到会话失效时，工具尝试将该设备设为跨重启禁用。强制终止进程或驱动拒绝禁用时，需要用设备管理器核对状态。驱动安装留待实机验收。RDP 断开后，由用户通过 Windows 恢复会话。
 
-也可以在同一 Windows 账号的管理员控制台运行 `arm <device-instance-id> <seconds>`，然后在 60 秒内从 Nexus 的手机设置点击「请求启用」。工具弹出管理员确认窗口，须在 30 秒内确认，随后再次检查设备实例和会话。等待期间，同账号同会话的本机进程可以发出弹窗请求。设备启用以管理员确认及控制台结果为准。
+手机设置已移除手动激活入口。隔离预验使用上述管理员工具的 `lease` 命令。
 
 ## 创建私有预发布草稿
 
