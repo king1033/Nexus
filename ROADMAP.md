@@ -4,13 +4,17 @@
 
 ## 当前阶段
 
-Nexus GitHub 仓库已公开，双语官网已通过 GitHub Pages 上线。Windows x64 正式版 `v2.0.13`（`2.0.13+46`）已公开下载，GitHub Latest 指向该版本。正式包构建提交为 `2078c6a`，Windows Sandbox 实机验收与公开下载校验均通过。双语官网下载入口已同步到 `v2.0.13`。[双语官网](https://king1033.github.io/Nexus/) · [最新正式版](https://github.com/king1033/Nexus/releases/latest) · [最近完成](#最近完成) · [移植台账](docs/plans/2026-12-02-baocode-full-port.md#7c--本地候选提交与产物)
+Nexus 已完成 Windows x64 `v2.0.13`（`2.0.13+46`）的公开发布。GitHub Latest 与双语官网下载入口均指向该版本，正式包构建提交为 `2078c6a`，已通过 Windows Sandbox 实机验收和公开下载校验。[最新正式版](https://github.com/king1033/Nexus/releases/latest) · [双语官网](https://king1033.github.io/Nexus/) · [发布与验收记录](#最近完成)
 
-2026-12-06 23:59 核对 Git 工作树登记，仅保留项目根目录。正式候选从根目录检出的 `sync/baocode-2.0.12` 接续，归并时的分支顶端为 `79ae442`。已有本地预验包的构建提交为 `2914598`。旧集成树的本机证据及构建产物已独立备份。
+本轮发布及官网更新已归并到 `main`。本地和 GitHub 均仅保留 `main`，项目根目录是唯一登记的工作树。旧同步分支的提交历史已纳入 `main`，归并提交 `3dd845c` 的 Windows checks 已通过。[主线 Windows checks](https://github.com/king1033/Nexus/actions/runs/49101614297)
+
+2026-12-13 19:15 完成既有仓库的初始化自检。核对根目录文档、兼容入口、相对链接及锚点、命令入口、受 Git 跟踪的项目目录和本地忽略规则，未发现缺失或模板占位符。沿用现有仓库及 Git 历史。
 
 ## 上游基线
 
-BaoCode `main` 提交 [`e71fe9fce1f5ba0734212461e0f0edcdaff6007f`](https://github.com/baocode-dev/baocode/commit/e71fe9fce1f5ba0734212461e0f0edcdaff6007f)。初始下载目录与该提交的受跟踪文件一致。同步操作见 [README](README.md#同步-baocode-上游)。
+- **初始引入**。Nexus 最初导入 BaoCode `2.0.9+42`，初始下载目录与 BaoCode `main` 提交 `e71fe9fce1f5ba0734212461e0f0edcdaff6007f` 的受跟踪文件一致。[初始上游提交](https://github.com/baocode-dev/baocode/commit/e71fe9fce1f5ba0734212461e0f0edcdaff6007f)
+- **整轮移植核对范围**。从初始提交经 BaoCode `v2.0.12` 核对至固定的 `main` 截点 `70af725c73980ed3be46ca9c5ab6dd76142fbe3c`。各项实际纳入范围、Nexus 适配与保留取舍以移植台账为准。[上游比较范围](docs/plans/2026-12-02-baocode-full-port.md#上游来源)
+- **手机远控专项对照**。后续对齐另参考 BaoCode 提交 `725b1d68d29c02c63a6eadd23484cce031d74ebd` 的远程屏幕设置、串流及 Windows 采集与键鼠控制。该提交仅用于这条链路的对照。下一轮同步从台账记录的范围逐项核对。[专项上游提交](https://github.com/baocode-dev/baocode/commit/725b1d68d29c02c63a6eadd23484cce031d74ebd) · [同步说明](README.md#同步-baocode-上游)
 
 ## 最近完成
 
