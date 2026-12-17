@@ -23,6 +23,9 @@ migrate_working_dir/
 .claude/settings.local.json
 .tmp/
 
+# Local acceptance archives. The archive index is tracked separately.
+/docs/archive/acceptance-artifacts/
+
 # Working notes, written while a branch is being prepared.
 .pr-body.md
 

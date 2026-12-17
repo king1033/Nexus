@@ -226,13 +226,14 @@ void main() {
       expect(list.single.logo, isNull);
     });
 
-    test('the list baocode.dev serves is whole: each entry shown, its logo '
+    test('the saved BaoCode list is whole: each entry shown, its logo '
         'there, its id its own', () {
-      final text = File('site/featured/upstreams.json').readAsStringSync();
+      final text = File('test/fixtures/featured_upstreams/upstreams.json')
+          .readAsStringSync();
       final raw = (jsonDecode(text) as Map)['upstreams'] as List;
       final list = FeaturedUpstream.parseList(
         text,
-        logoDirectory: 'site/featured',
+        logoDirectory: 'test/fixtures/featured_upstreams',
       );
       expect(list, hasLength(raw.length));
       expect(list.map((u) => u.id).toSet(), hasLength(list.length));

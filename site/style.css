@@ -175,7 +175,7 @@ tbody td:first-child { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .qr { transition: none; } }
 .hashes code { overflow-wrap: anywhere; }
 
-/* The changelog (tool/build_changelog.dart): a version a section. */
+/* Changelog sections, one per release. */
 .release { margin-top: 56px; padding-top: 4px; }
 .release h2 { margin: 0 0 14px; font-size: 24px; }
 .release h2 a { color: var(--head); text-decoration: none; }

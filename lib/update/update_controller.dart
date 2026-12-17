@@ -32,8 +32,8 @@ class UpdateController {
   /// Opens a file in the app the system opens it with: the install's log.
   final Future<void> Function(String path)? openFile;
 
-  /// [version]'s notes on the site's changelog (tool/build_changelog.dart
-  /// makes it), the Chinese page for [languageCode] `zh`.
+  /// [version]'s notes on the upstream BaoCode site, using its Chinese
+  /// changelog when [languageCode] starts with `zh`.
   static Uri changelogUrl(AppVersion version, String languageCode) => Uri.parse(
     'https://baocode.dev/${languageCode.startsWith('zh') ? 'zh/' : ''}'
     'changelog#v${version.marketing}',

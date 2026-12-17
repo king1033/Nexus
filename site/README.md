@@ -26,9 +26,7 @@ node site/_source/serve.mjs
 
 [`_source/build.mjs`](_source/build.mjs) 输出上述六个页面及必需的脚本、样式、图标、首屏截图与通用响应头。新增公用静态素材时，在构建清单中显式添加。
 
-BaoCode 的 20 张历史截图保留在 [shots/](shots/) 顶层，供历史查阅。旧页面、数据 feed 和旧下载路由随仓库保留，供兼容流程使用。默认预览读取 `build/site/`。
-
-旧 README 截图工具需要显式运行 `node site/_source/serve.mjs --legacy-shots`。该模式读取 `site/` 并提供 `/__shots`，默认预览下该地址返回 404。[截图工具](_source/readme-shots.mjs)
+默认预览读取 `build/site/`。
 
 ## GitHub Pages 项目站点
 

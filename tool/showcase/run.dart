@@ -8,7 +8,7 @@
 //   dart run tool/showcase/run.dart --locale zh     one language
 //   dart run tool/showcase/run.dart --no-build      the app as last built
 //   dart run tool/showcase/run.dart --no-video      pictures only
-//   dart run tool/showcase/run.dart --publish       into site/shots/<lang>/
+//   dart run tool/showcase/run.dart --publish       into build/showcase/export/<lang>/
 //   dart run tool/showcase/run.dart --convert-only  the last run's, made again
 //
 // macOS only: the pictures are of the macOS window.
@@ -95,7 +95,7 @@ Future<void> main(List<String> args) async {
     if (!play) {
       await _convert(
         p.join(out, locale),
-        publish ? p.join(repo, 'site', 'shots', locale) : null,
+        publish ? p.join(cache, 'export', locale) : null,
       );
       continue;
     }
@@ -122,7 +122,7 @@ Future<void> main(List<String> args) async {
     }
     await _convert(
       p.join(out, locale),
-      publish ? p.join(repo, 'site', 'shots', locale) : null,
+      publish ? p.join(cache, 'export', locale) : null,
     );
   }
   exit(failed ? 1 : 0);
@@ -133,11 +133,8 @@ const _notBuilt = [
   '/build',
   '/.git',
   '/site',
-  '/site-worker',
   '/docs',
   '/test',
-  '/release-notes',
-  '/.wrangler',
   '.dart_tool',
   'target',
 ];

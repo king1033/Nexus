@@ -41,7 +41,7 @@ def write_windows_icons():
 
 def write_web_icons():
     web = ROOT / 'web'
-    favicon, demo, icon_192, icon_512 = brand_frames((32, 128, 192, 512))
+    favicon, icon_192, icon_512 = brand_frames((32, 192, 512))
     favicon.save(web / 'favicon.png', optimize=True)
     icon_192.save(ROOT / 'site/icon.png', optimize=True)
     for size, icon in [(192, icon_192), (512, icon_512)]:
@@ -57,7 +57,6 @@ def write_web_icons():
 
     site_assets = ROOT / 'site/assets'
     (site_assets / 'logo.svg').write_bytes((BRAND / 'nexus-icon.svg').read_bytes())
-    demo.save(site_assets / 'app_icon.png', optimize=True)
 
 
 def main():

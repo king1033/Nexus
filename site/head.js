@@ -3,9 +3,7 @@
 // The visitor's language: the page in it, if this one is in the other.
 // Chinese for those whose system puts Chinese before English, English for
 // anyone else; the language they last picked (the header's link) over
-// both. Every page is at /<page> and /zh/<page> but for /import and
-// /activate, which the app opens in its own language. Search engines are
-// left on the page they asked for, to list each.
+// both. Search engines stay on the requested language page.
 (() => {
   const script = document.currentScript;
   const basePath = script?.hasAttribute('data-nexus-page')
@@ -17,7 +15,6 @@
     const link = event.target.closest?.('a.lang[hreflang]');
     if (link) try { localStorage.setItem('baocode.lang', link.hreflang); } catch {}
   }, true);
-  if (/^\/(zh\/)?(import|activate)(\.html)?$/.test(path)) return;
   if (navigator.webdriver || /bot|crawl|spider|slurp|preview|facebookexternalhit/i.test(navigator.userAgent)) return;
   let picked = null;
   try { picked = localStorage.getItem('baocode.lang'); } catch {}
@@ -82,20 +79,4 @@
     onChange(f) { listeners.add(f); },
   };
   apply(false);
-})();
-
-// A visitor who may be a listed channel's has the places a channel changes
-// (the brand, the home page's title and subtitle) hidden until site.js has
-// filled them in, so ours never flash first; and channels.json is asked
-// for already. Never hidden for long, whatever happens.
-(() => {
-  if (document.currentScript?.hasAttribute('data-nexus-page')) return;
-  let kept = null;
-  try { kept = JSON.parse(localStorage.getItem('baocode.attribution')); } catch {}
-  // A channel kept, or one in the address, replacing whatever is.
-  if (kept?.source !== 'channel' && location.search.length < 2) return;
-  const root = document.documentElement;
-  root.classList.add('channel-pending');
-  window.channelsJson = fetch('/channels.json').then((res) => res.json()).catch(() => null);
-  setTimeout(() => root.classList.remove('channel-pending'), 2000);
 })();

@@ -396,7 +396,7 @@ void main() {
         id: 'ymeng',
         name: 'YMeng CC',
         url: Uri.https('ymeng.cc'),
-        logo: 'site/featured/ymeng.png',
+        logo: 'test/fixtures/featured_upstreams/ymeng.png',
         hosts: const ['api.ymeng.cc'],
       ),
     ];
@@ -424,7 +424,7 @@ void main() {
         for (final logo in logos)
           if (logo.image case FileImage(:final file)) file.path,
       ],
-      ['site/featured/ymeng.png'],
+      ['test/fixtures/featured_upstreams/ymeng.png'],
     );
     expect(find.byIcon(Codicons.globe), findsOneWidget);
   });
