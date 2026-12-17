@@ -53,7 +53,7 @@ Nexus/
 [6] 同步下载入口与官网部署（双语页面、README、安装指南）
 ```
 
-完整步骤、授权门禁和证据要求见 [AI 开发工作流](workflows/development-workflow.md)。上游变更按同一流程移植，并额外复核 Nexus 标识、安装入口和数据隔离。
+完整步骤、授权门禁和证据要求见 [AI 开发工作流](workflows/development-workflow.md)。上游移植用阶段台账维护逐项状态与验收证据，路线图维护阶段摘要和上游截点。[上游移植与台账](workflows/development-workflow.md#上游移植与台账)
 
 ## 文档入口
 

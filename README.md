@@ -50,7 +50,7 @@ dart run tool/build_windows.dart --arch x64 --bundle-remote
 
 ## 同步 BaoCode 上游
 
-BaoCode 的源码来源与基线见 [路线图](ROADMAP.md#上游基线)。Nexus 使用独立的 Git 历史。同步时按已记录的上游基线对照并移植变更，复核 Nexus 自有的标识、安装入口和数据隔离。
+Nexus 使用独立的 Git 历史。同步前从路线图确认上游基线，按固定比较范围逐项核对，使用移植台账关联提交、施工任务和验收证据。同步后复核 Nexus 自有的标识、安装入口和数据隔离。[上游基线](ROADMAP.md#上游基线) · [移植工作流](workflows/development-workflow.md#上游移植与台账) · [台账示例](docs/plans/2026-12-02-baocode-full-port.md)
 
 ## 品牌素材
 
