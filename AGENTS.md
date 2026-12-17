@@ -72,6 +72,7 @@ Nexus/
 - **上游维护**　按记录的 BaoCode 基线移植变更。Dart 根包沿用 `baocode` 包名。优先在应用展示、Windows 标识和发布入口实现产品差异，保留上游 GPL-3.0 许可证及第三方声明，根 README 使用简体中文。同步后复核安装、数据隔离、更新源和浏览器身份。[同步说明](README.md#同步-baocode-上游)
 - **文档目录**　现行文档从 `docs/` 进入，新增阶段方案放在 `docs/plans/`。`docs/archive/` 中的上游记录仅供追溯。项目专属 AI 流程从 `workflows/` 进入。
 - **构建与验收**　同一工作区内串行运行 Flutter 测试和构建。Windows 交付须验证 Release、Inno Setup 安装包和最终安装包的关键入口。[AI 开发工作流](workflows/development-workflow.md#windows-候选包验收)
+- **项目文件清理**　测试和夹具按项目输入核对。缓存、交付包与验收证据按用途和可恢复性处理。[项目文件清理](workflows/development-workflow.md#项目文件清理)
 
 ## 项目红线
 
