@@ -1,18 +1,19 @@
 # BaoCode 下一轮同步工作台账
 
-**状态：已完成范围评估，施工待开始。** 首轮按第 1 至 3 批推进。第 4、5 批跟踪后续适配，第 6 批列出恢复条件。
+**状态：已完成范围评估，施工待开始。** 2026-12-19 完成增量评估，保留原 6 批方案。首轮按第 1 至 3 批推进，第 4、5 批跟踪后续适配，第 6 批列出恢复条件。
 
 ## 上游来源
 
-- 固定范围从 `70af725c73980ed3be46ca9c5ab6dd76142fbe3c` 到 `6bcca7c233f4af9979b87860dc8233137b988107`，共 105 条提交，其中 18 条为合并提交。提交序号按 Compare 顺序。C-023 和 C-097 分别是上游 v2.0.13 与 v2.0.14，C-098 至 C-105 为后续提交。[上游比较](https://github.com/baocode-dev/baocode/compare/70af725c73980ed3be46ca9c5ab6dd76142fbe3c...6bcca7c233f4af9979b87860dc8233137b988107)
-- Nexus 核对基线为 `45c170e961397e10ff57d466de9876ee3d7df9f4`。上一轮整轮核对截点为 `70af725c`，`725b1d68` 仅作为手机远控专项对照。Nexus 与 BaoCode 各自定版。[上游基线](../../ROADMAP.md#上游基线) · [上一轮台账](2026-12-02-baocode-full-port.md#上游来源)
+- 固定范围从 `70af725c73980ed3be46ca9c5ab6dd76142fbe3c` 到 `1be35ce1ecf48ba534255c69ca4199bb5d698bdb`，共 123 条提交，其中 19 条为合并提交。提交序号按 Compare 顺序。C-023 和 C-097 分别是上游 v2.0.13 与 v2.0.14，C-098 至 C-123 为后续提交。截至 2026-12-19，最新正式版仍为 v2.0.14。[上游比较](https://github.com/baocode-dev/baocode/compare/70af725c73980ed3be46ca9c5ab6dd76142fbe3c...1be35ce1ecf48ba534255c69ca4199bb5d698bdb) · [正式版](https://github.com/baocode-dev/baocode/releases/tag/v2.0.14)
+- 原评估截点为 `6bcca7c233f4af9979b87860dc8233137b988107`，共 105 条提交。本次新增 C-106 至 C-123 共 18 条，其中 1 条合并提交；原编号不变。[原比较](https://github.com/baocode-dev/baocode/compare/70af725c73980ed3be46ca9c5ab6dd76142fbe3c...6bcca7c233f4af9979b87860dc8233137b988107) · [增量比较](https://github.com/baocode-dev/baocode/compare/6bcca7c233f4af9979b87860dc8233137b988107...1be35ce1ecf48ba534255c69ca4199bb5d698bdb)
+- Nexus 当前核对基线为 `8a7930111ee68a814fa935b3f0413198f4106ea2`，原评估基线为 `45c170e961397e10ff57d466de9876ee3d7df9f4`。期间的文档和旧发布链路清理未完成本轮移植任务。上一轮整轮核对截点仍为 `70af725c`，`725b1d68` 仅作为手机远控专项对照。Nexus 与 BaoCode 各自定版。[上游基线](../../ROADMAP.md#上游基线) · [上一轮台账](2026-12-02-baocode-full-port.md#上游来源)
 
 ## 执行与验收
 
-- 首轮 14 条上游提交及 Nexus 版本一致性修复，随后跟踪 28 条功能或可靠性改动和 15 条产品适配。11 条暂缓，37 条按不移植、归并或成对无净变化结项。
+- 共 40 项施工任务，其中首轮（第 1 至 3 批）15 项，覆盖 16 条上游提交及 Nexus 版本一致性修复；第 4 批 10 项，跟踪 33 条功能或可靠性改动；第 5 批 7 项，跟踪 22 条产品适配；第 6 批 8 项，14 条提交以暂缓为主要处置；其余 38 条按不移植、归并或跳过处理。提交数量按主要处置去向统计，跨任务引用和部分暂缓范围不重复计数。
 - `C` 指上游提交，`T` 指施工任务，`V` 指验收任务。提交条目反链至所属施工批次，可按编号定位。状态优先原位更新，带日期的进展与验收结果追加在原任务下，记录环境、对象、通过与未验范围、证据链接。复选框在任务完成时勾选，仅给完成标题加删除线。
 - 首轮 Windows 候选核对安装 ID、`nexus://`、`nexus.cmd`、默认数据目录、扩展公钥与黄色「Nexus」标签组的共享和撤销。安装包验收绑定构建 SHA 与 EXE 哈希，SSH 和手机记录实际测试环境。[移植工作流](../../workflows/development-workflow.md#上游移植与台账) · [Windows 候选包验收](../../workflows/development-workflow.md#windows-候选包验收)
-- 评估时已复现版本一致性测试失败，manifest 为 `2.0.13+46`，运行时常量为 `2.0.12+45`。原回复建议和图片引用定向测试共 29 项通过。这里记录的结果来自评估基线，施工后的验证结果随各任务回写。[版本测试](../../test/update/version_test.dart) · [回复建议测试](../../test/chat/reply_suggestions_test.dart) · [图片引用测试](../../test/chat/image_references_test.dart)
+- 原评估时已复现版本一致性测试失败，manifest 为 `2.0.13+46`，运行时常量为 `2.0.12+45`。原回复建议和图片引用定向测试共 29 项通过。2026-12-19 增量评估核对了 GitHub 提交补丁及当前 Nexus 源码，版本不一致仍存在；本次未开展移植或复跑工程测试。施工后的验证结果随各任务回写。[版本测试](../../test/update/version_test.dart) · [回复建议测试](../../test/chat/reply_suggestions_test.dart) · [图片引用测试](../../test/chat/image_references_test.dart)
 
 ## 按批次查看任务
 
@@ -34,6 +35,12 @@
 
 - [ ] 【待开始】Nexus 版本显示一致性 · T-05 · 来源 [版本一致性测试](../../test/update/version_test.dart) · [版本声明](../../pubspec.yaml)\
   【待验证】V-05-01 · 按 manifest 修复关于页与运行时版本不一致。复跑版本测试并核对关于页。已复现预期 2.0.13+46、实际 2.0.12+45。
+
+- [ ] 【待开始】Windows 文件与 Shell 权限边界加固 · T-36 · 来源 [C-111](https://github.com/baocode-dev/baocode/commit/5def965b94f80783daaf66947abf0a57e74e5f3d)（权限部分）\
+  【待验证】V-36-01 · 先复现 Windows 盘符、反斜杠、盘符相对路径、`NUL`、工作目录及重定向的识别问题，覆盖正常项目路径、越界路径、拒绝与询问规则，保持现有权限规则优先级。只提取路径及命令权限检查的修复，无规则表的自动授权启发式不得替换完整权限引擎。SSH 插件架构部分留在 T-35。
+
+- [ ] 【待开始】内置 Bot 用户 MCP 工具发现 · T-37 · 来源 [C-123](https://github.com/baocode-dev/baocode/commit/1be35ce1ecf48ba534255c69ca4199bb5d698bdb)\
+  【待验证】V-37-01 · 使用本地 MCP 夹具核对受限工具列表且启用用户服务器时能够发现并调用获准工具；关闭用户服务器、聊天专用 Bot 和拒绝规则仍受限制，无工具列表限制的会话保持原行为。与 T-12 的网关工具发现分别验收。
 
 ### 第 2 批 · Windows 候选兼容
 
@@ -65,8 +72,9 @@
 
 ### 第 4 批 · 后续功能与可靠性
 
-- [ ] 【待开始】SSH 账户显示与用量 · T-14 · 来源 [C-002](https://github.com/baocode-dev/baocode/commit/fadf769a85001694e7881cd286687afe76dac55b) · [C-003](https://github.com/baocode-dev/baocode/commit/e9d5e4bd06604d5a47bb7222f88c3fafc71fb95c) · [C-025](https://github.com/baocode-dev/baocode/commit/02ea1f6a9d0bf07e0ccf653ef64d833bca61affe) · [C-026](https://github.com/baocode-dev/baocode/commit/e485c9d11ef9443945e0249fd4945a8e0ded6eb4) · [C-037](https://github.com/baocode-dev/baocode/commit/7f2566fd888a5bd162377f8474a9e7a725bd836b) · [C-041](https://github.com/baocode-dev/baocode/commit/9292a7025eb285725379114ffdb7f8b39fdfe226)\
-  【待验证】V-14-01 · 采用目标主机的脱敏身份，验证本机切换、登录撤销、按主机清缓存、子任务用量与前后台 watchdog 生命周期。复用显式授权流程。
+- [ ] 【待开始】SSH 账户显示、用量与静默配额查询 · T-14 · 来源 [C-002](https://github.com/baocode-dev/baocode/commit/fadf769a85001694e7881cd286687afe76dac55b) · [C-003](https://github.com/baocode-dev/baocode/commit/e9d5e4bd06604d5a47bb7222f88c3fafc71fb95c) · [C-025](https://github.com/baocode-dev/baocode/commit/02ea1f6a9d0bf07e0ccf653ef64d833bca61affe) · [C-026](https://github.com/baocode-dev/baocode/commit/e485c9d11ef9443945e0249fd4945a8e0ded6eb4) · [C-037](https://github.com/baocode-dev/baocode/commit/7f2566fd888a5bd162377f8474a9e7a725bd836b) · [C-041](https://github.com/baocode-dev/baocode/commit/9292a7025eb285725379114ffdb7f8b39fdfe226) · [C-107](https://github.com/baocode-dev/baocode/commit/0e9552430299dd1d305830a087baa1e4e700f870)\
+  【待验证】V-14-01 · 采用目标主机的脱敏身份，验证本机切换、登录撤销、按主机清缓存、子任务用量与前后台 watchdog 生命周期。复用显式授权流程。\
+  【待验证】V-14-02 · 优先提取静默配额查询及登录错误分类，核对本机和 SSH CLI 使用 `usage --json` 及旧 CLI 参数兼容，验证网络故障不清除有效账号状态、后台轮询不弹出登录浏览器、真正需要登录时保留显式授权入口。用夹具及 Windows、实际 SSH 主机分别验证，配额展示与 T-27 联验。C-107 的 macOS 客户端 Keychain 与 HOME 重定向修复不移植。
 
 - [ ] 【待开始】对话延续与任务展示 · T-15 · 来源 [C-006](https://github.com/baocode-dev/baocode/commit/628cc03f2b3c6c9ad57ec54f96023605526ba537) · [C-007](https://github.com/baocode-dev/baocode/commit/21c7b9c9b4380ea5b3a06252495395b455003239) · [C-020](https://github.com/baocode-dev/baocode/commit/7df65fc9305a0162def5af2da2c862ecadd75038) · [C-050](https://github.com/baocode-dev/baocode/commit/d320b04cbf064a8fcfbf08f3eabc9fe2bc67ca50) · [C-051](https://github.com/baocode-dev/baocode/commit/832805167ad80e29a490b1d3b4915367037818a9) · [C-079](https://github.com/baocode-dev/baocode/commit/a9b7fe8f3eb290a8745b8b1afb3ea4f43a98b36f)\
   【待验证】V-15-01 · 验证延续回复的合并边界、重新加载、图片刷新、任务能否停止和上下文压缩结果。TodoDock 外观并入下一批 Plan 进度条。
@@ -83,11 +91,17 @@
 - [ ] 【待开始】浏览器截图与会话过滤 · T-19 · 来源 [C-030](https://github.com/baocode-dev/baocode/commit/0b0bf77193f491b815a7897579285c0c756a47dd) · [C-031](https://github.com/baocode-dev/baocode/commit/b4b6fd6894b5eab522694b058c730960441726bf)\
   【待验证】V-19-01 · 用隔离页面核对截图产物与文件元数据，并用混合历史验证 Magpie 桥接会话过滤。复用现有标签组共享边界。
 
+- [ ] 【待开始】浏览器多配置与并行工具路由 · T-38 · 来源 [C-106](https://github.com/baocode-dev/baocode/commit/d4d579c2386e0e25150d3911605f4cfb9ce678eb) · [C-113](https://github.com/baocode-dev/baocode/commit/5761979b65ae1b161f52fb5afe654a98b8beef17)\
+  【待验证】V-38-01 · 在 T-19 后独立适配 Profile 识别、默认配置选择、跨连接标签列表、指定目标打开页面及按标签归属并行路由。保留 Nexus 扩展身份、精确命名且为黄色的「Nexus」标签组与撤销共享规则；使用不含账号邮箱的配置名称和连接标识，不向模型输出浏览器账号信息。身份不明确、标签 ID 冲突、连接失效时拒绝操作而不回退到默认连接。用隔离 Chrome、Edge 多 Profile 核对并发、克隆配置、重复标签组、断线重连、旧扩展降级、组改名改色及双扩展并存；扩展和宿主随固定候选包联验。
+
 - [ ] 【待开始】Claude Plan 用量和 MCP 命令入口 · T-20 · 来源 [C-077](https://github.com/baocode-dev/baocode/commit/53e28774cb5d84fd6044eab524e43a8494df972e) · [C-081](https://github.com/baocode-dev/baocode/commit/68ae9704f849eeab213cd7b07909a997e861f96e)\
   【待验证】V-20-01 · 覆盖缺少重置时间、时区显示、空 MCP 配置及路由到服务器面板。
 
-- [ ] 【待开始】通用视觉缺陷修复 · T-21 · 来源 [C-094](https://github.com/baocode-dev/baocode/commit/58afe6f34ab289cf2766069c456ab010be783669)\
-  【待验证】V-21-01 · 只提取可在现有样式复现的窗口背景、标签栏接缝和 minimap 闪烁修复，截图核对变化。
+- [ ] 【待开始】通用视觉缺陷修复 · T-21 · 来源 [C-094](https://github.com/baocode-dev/baocode/commit/58afe6f34ab289cf2766069c456ab010be783669) · [C-122](https://github.com/baocode-dev/baocode/commit/782ee12ca51f71bb6230f484d3c864453966c05d)\
+  【待验证】V-21-01 · 只提取可在现有样式复现的窗口背景、标签栏接缝和 minimap 闪烁修复；对照 SSH 状态点、Stash 悬停与用量筛选等半透明色值，保留基色原有透明度。以明暗主题截图核对变化，随 T-26 验收新版 Stash 的适用部分。
+
+- [ ] 【待开始】模型缓存与后台动画性能 · T-39 · 来源 [C-115](https://github.com/baocode-dev/baocode/commit/ae54b38ad566358847d8e49301ce282d3aeae1ba)\
+  【待验证】V-39-01 · 在 T-10 模型目录及设置修复后核对模型选项、品牌查找的缓存，覆盖配置刷新、切换模型或内核、SSH 主机切换及失效路径；插件图标等依赖插件架构的缓存留待 T-35。验证 `StepClock` 前台约 30 Hz、失焦约 5 Hz、隐藏暂停及恢复后的动画状态，覆盖减少动态效果设置。使用同一 Windows 场景和配置测量改动前后的模型选择器响应、空闲 CPU／帧活动，记录数据后判断收益。
 
 ### 第 5 批 · 产品体验适配
 
@@ -97,17 +111,20 @@
 - [ ] 【待开始】Plan 进度条与会话折叠 · T-23 · 来源 [C-018](https://github.com/baocode-dev/baocode/commit/01e914dd8831245e46d9faabc561fbf6ac01b882) · [C-019](https://github.com/baocode-dev/baocode/commit/f8bd18001bec23bb73a05a232b0f472fa0e9fff0) · [C-022](https://github.com/baocode-dev/baocode/commit/9629bdfbd39ae14db461b9b808e5d110babdef37)\
   【待验证】V-23-01 · 把进行中、失败、跳过和会话折叠纳入统一样式，覆盖 #020 的视觉部分。验证窄窗口、切换会话和键盘可达性。
 
-- [ ] 【待开始】自动主题及独立工作台外观 · T-24 · 来源 [C-032](https://github.com/baocode-dev/baocode/commit/5685fa1a431c7d5eac0a454fdc3fe8ff6ec178d3) · [C-068](https://github.com/baocode-dev/baocode/commit/90b657cf6fae4d629cc22e6b724394879f502161)\
-  【待验证】V-24-01 · 提取与现有工作台兼容的主题切换与布局变化，覆盖自动明暗切换、宽窄窗口和插件模块缺席场景。
+- [ ] 【待开始】自动主题及独立工作台外观 · T-24 · 来源 [C-032](https://github.com/baocode-dev/baocode/commit/5685fa1a431c7d5eac0a454fdc3fe8ff6ec178d3) · [C-068](https://github.com/baocode-dev/baocode/commit/90b657cf6fae4d629cc22e6b724394879f502161) · [C-121](https://github.com/baocode-dev/baocode/commit/156e4baf9fd6ab48119b5c4c27a543d2d46e0d34)（内容宽度部分）\
+  【待验证】V-24-01 · 提取与现有工作台兼容的主题切换与布局变化，保留 `ChatWidth` 统一内容宽度设置，核对限制宽度与全宽模式，覆盖自动明暗切换、宽窄窗口和插件模块缺席场景。与 T-26 联验实际截图。
 
 - [ ] 【待开始】编辑器菜单、消息折行与图片复制 · T-25 · 来源 [C-054](https://github.com/baocode-dev/baocode/commit/022aa088bf940832278613b6274bface42e76f02) · [C-076](https://github.com/baocode-dev/baocode/commit/002843b16cec2530cbc02d14bb4bab4ba4ce57bb) · [C-086](https://github.com/baocode-dev/baocode/commit/e6420f8e02690f0f1eea06d2bde321b88a9fda76)\
   【待验证】V-25-01 · 验证编码菜单可达、折行全局设置持久化及滚动锚点、复制图片成功与失败提示。
 
-- [ ] 【待开始】Stash 与 Customize 布局 · T-26 · 来源 [C-071](https://github.com/baocode-dev/baocode/commit/286752c599e86ba9fa28040fc48e6d3fb34cfdc1) · [C-084](https://github.com/baocode-dev/baocode/commit/8784ed654c97cc747cf82faa7c52162b200437c2) · [C-089](https://github.com/baocode-dev/baocode/commit/3dc1f9733dec0f789370ff98f3dbc3bc742637de) · [C-093](https://github.com/baocode-dev/baocode/commit/02894d8217bfbb548de1ace2f07828da5698e9cf)\
-  【待验证】V-26-01 · 以最终形态复核分栏、快速打开、附件和搜索，按窄屏、键盘、重开和截图验收。
+- [ ] 【待开始】Stash 与 Customize／Skills 布局 · T-26 · 来源 [C-071](https://github.com/baocode-dev/baocode/commit/286752c599e86ba9fa28040fc48e6d3fb34cfdc1) · [C-084](https://github.com/baocode-dev/baocode/commit/8784ed654c97cc747cf82faa7c52162b200437c2) · [C-089](https://github.com/baocode-dev/baocode/commit/3dc1f9733dec0f789370ff98f3dbc3bc742637de) · [C-093](https://github.com/baocode-dev/baocode/commit/02894d8217bfbb548de1ace2f07828da5698e9cf) · [C-109](https://github.com/baocode-dev/baocode/commit/f6aee2478bddbb3b820a47a8bc4d801d6a0263a5) · [C-118](https://github.com/baocode-dev/baocode/commit/fc936dc0b50c1d92636c5f0d41a1c8b18f525a21) · [C-119](https://github.com/baocode-dev/baocode/commit/45ff0117f82a717da6565851e9688d1321737ecd) · [C-121](https://github.com/baocode-dev/baocode/commit/156e4baf9fd6ab48119b5c4c27a543d2d46e0d34)\
+  【待验证】V-26-01 · 以 C-118 及后续修复的最终形态适配独立于插件的 Stash 和 Skills：Stash 居中分组列表、Skills 卡片网格及独立详情页、返回导航、统一内容宽度。原持久双栏及跨栏搜索头仅作为演进记录，按最终形态提取仍有效的交互，避免逐版重复实现；保留浮动 Stash 的快速打开、快捷键、附件及有效搜索能力。核对搜索框聚焦、输入与清空时尺寸稳定，筛选、批量选择、详情返回、窄窗、全宽、重开、键盘与明暗主题截图。插件专属页面依赖 T-35，不随本任务引入插件系统。
 
 - [ ] 【待开始】手机润色和 ACP 配额 · T-27 · 来源 [C-074](https://github.com/baocode-dev/baocode/commit/81a874a0e39f6c828e104b56044d1e30e0f77c0c) · [C-078](https://github.com/baocode-dev/baocode/commit/0dddf5770788f970d6298cccc5cc4fb358dec08f)\
-  【待验证】V-27-01 · 用兼容手机验证配对后的请求、取消、掉线与旧客户端降级，分别核对桌面和手机的配额显示。
+  【待验证】V-27-01 · 用兼容手机验证配对后的请求、取消、掉线与旧客户端降级，分别核对桌面和手机的配额显示。与 T-14 的 C-107 静默轮询联验，确认查询失败或网络断开后的状态和显示一致。
+
+- [ ] 【待开始】模型选择器交互改版 · T-40 · 来源 [C-108](https://github.com/baocode-dev/baocode/commit/985e2c52e2d7043d2fd8e294513408777d879942) · [C-114](https://github.com/baocode-dev/baocode/commit/cf86d9017bfe737b883248f1b6d73e539bb2a59d) · [C-116](https://github.com/baocode-dev/baocode/commit/2b08ea565f40580cc182d60dc98c8bf696487e0d) · [C-121](https://github.com/baocode-dev/baocode/commit/156e4baf9fd6ab48119b5c4c27a543d2d46e0d34)（选择器样式部分）\
+  【待验证】V-40-01 · 在 T-10、T-39 后适配固定高度、分类点击切换、顶部搜索、模型图标及标签样式，保留同名模型的供应商辨识、Nexus 内核切换、模型上下文和设置入口。仅提取现有内核可用的交互，不引入通用插件系统。覆盖单分类和多分类、空目录、异步加载、搜索、同名模型、键盘选模、SSH 选模、窄窗与截图，确认改变分类不会意外切换当前模型。
 
 ### 第 6 批 · 暂缓与独立试点
 
@@ -132,8 +149,12 @@
 - [ ] 【暂缓】内置代理最大输出调整 · T-34 · 来源 [C-085](https://github.com/baocode-dev/baocode/commit/308369d8863219b5e6cb4f857cf7916844138a7b)\
   【待验证】V-34-01 · 掌握供应商限制、截断行为、用量与成本影响后恢复，按模型覆盖成功和异常分支。
 
-- [ ] 【暂缓】多内核插件试点 · T-35 · 来源 [C-104](https://github.com/baocode-dev/baocode/commit/01ede636d8de49405725a36ff6f7caf2ca2ba445)\
-  【待验证】V-35-01 · 先明确 Windows 分发、依赖来源、插件权限、独立配置和旧会话迁移，以及 SSH 运行边界。限定 Codex 与 Antigravity ACP 两条试点，定义安装、升级、回退和恢复的验收范围。
+- [ ] 【暂缓】多内核插件试点 · T-35 · 来源 [C-104](https://github.com/baocode-dev/baocode/commit/01ede636d8de49405725a36ff6f7caf2ca2ba445) · [C-110](https://github.com/baocode-dev/baocode/commit/6fa873b67bcc2ad9c13fa1c618ca0917041fa6a6) · [C-111](https://github.com/baocode-dev/baocode/commit/5def965b94f80783daaf66947abf0a57e74e5f3d)（SSH 插件架构部分） · [C-117](https://github.com/baocode-dev/baocode/commit/c4dfb79a08362e91ed629e669d09c00a27f5d295) · [C-120](https://github.com/baocode-dev/baocode/commit/44f1c83ff3e8888ce1c7ec0e7247cb0df3aac83d)\
+  【待验证】V-35-01 · 先明确 Windows 分发、依赖来源、插件权限、独立配置和旧会话迁移，限定 Codex 与 Antigravity ACP 两条试点。随经确认的试点范围适配 C-108、C-109、C-114 至 C-116、C-118、C-119、C-121 中的插件专属 UI 与缓存，验收安装、升级、回退、恢复及现有内核兼容。\
+  【待验证】V-35-02 · 核对插件 MCP、Skills、Rules 和用量的统一桥接，验证工具禁用、权限拒绝、配置归属、脱敏、动态更新及缓存／推理 Token 和取消状态。与 T-14 核对现有 ACP 事件契约可独立支持的统计行为，不为此提前引入通用插件架构。\
+  【待验证】V-35-03 · C-111 将 SSH 项目的非 Claude Code 插件移至客户端本机，通过内部 Remote MCP 访问远端。当前保持 Nexus SSH 内核、凭据、配置和操作归属在目标主机；恢复前须单独确认架构方向，再核对远端文件、命令、权限审批、取消、断线、路径和会话隔离。Windows 路径权限修复独立由 T-36 施工。\
+  【待验证】V-35-04 · 签名仓库须先确认 Nexus 自有可信分发源、信任根与更新策略，禁止直接接入 BaoCode 的下载源、发布公钥和 CI。试点优先固定版本包，自动热更新继续暂缓；恢复时验收 Ed25519 签名、SHA-256、包大小、版本兼容、索引防降级、安装前握手及活动会话保护，覆盖损坏／不可信包拒绝和已知可用版本的受控恢复。签名通过后仍需独立验收插件运行权限。\
+  【待验证】V-35-05 · 核对禁用、卸载、升级、重载时的活动会话停止通知、进行中请求的失败反馈、远端工具取消及会话恢复，避免永久等待或重复执行。
 
 ## 逐提交台账
 
@@ -354,10 +375,10 @@
   恢复条件和验收范围见关联任务。 [T-32](#第-6-批--暂缓与独立试点)
 
 - [ ] 【待开始】[C-071](https://github.com/baocode-dev/baocode/commit/286752c599e86ba9fa28040fc48e6d3fb34cfdc1) · feat(ui): switch Stash and Customize to persistent split view and fix remote modal header alignment\
-  需适配 Nexus 的产品与交互边界，按对应功能验收。 [T-26](#第-5-批--产品体验适配)
+  分栏为演进版本，按 C-118、C-121 的最终布局提取仍有效的交互及适用的远端弹窗对齐修复。 [T-26](#第-5-批--产品体验适配)
 
 - [ ] 【归并】[C-072](https://github.com/baocode-dev/baocode/commit/d3a29ab5f9aeb485bcb245fd1a7fa5a580dddd8e) · Merge pull request #1613 from baocode-dev/feat/split-stash-customize-ui\
-  分栏的实现及后续修整由 C-071 和 C-084 跟踪。 对照 [C-071](https://github.com/baocode-dev/baocode/commit/286752c599e86ba9fa28040fc48e6d3fb34cfdc1) · [C-084](https://github.com/baocode-dev/baocode/commit/8784ed654c97cc747cf82faa7c52162b200437c2)
+  分栏的实现及后续修整由 C-071 和 C-084 跟踪，最终布局见 C-118。 对照 [C-071](https://github.com/baocode-dev/baocode/commit/286752c599e86ba9fa28040fc48e6d3fb34cfdc1) · [C-084](https://github.com/baocode-dev/baocode/commit/8784ed654c97cc747cf82faa7c52162b200437c2) · [C-118](https://github.com/baocode-dev/baocode/commit/fc936dc0b50c1d92636c5f0d41a1c8b18f525a21)
 
 - [ ] 【待开始】[C-073](https://github.com/baocode-dev/baocode/commit/b5ba5df2821f05c7807f874e737cbfc8f5f5eb1c) · fix(mcp): restore tool discovery behind Streamable HTTP gateways (#1615)\
   涉及模型、授权或远端协议兼容，按对应环境分别核验。 [T-12](#第-3-批--模型与远端兼容)
@@ -393,7 +414,7 @@
   属于宿主授权凭据复制的补充路径，沿用 C-001 的处置。
 
 - [ ] 【待开始】[C-084](https://github.com/baocode-dev/baocode/commit/8784ed654c97cc747cf82faa7c52162b200437c2) · feat(ui): polish Stash/Customize split layout, search debounce, and sidebar scrolling (#1626)\
-  需适配 Nexus 的产品与交互边界，按对应功能验收。 [T-26](#第-5-批--产品体验适配)
+  保留最终形态仍适用的搜索防抖及滚动行为，分栏变化随 C-118、C-121 统一核对。 [T-26](#第-5-批--产品体验适配)
 
 - [ ] 【暂缓】[C-085](https://github.com/baocode-dev/baocode/commit/308369d8863219b5e6cb4f857cf7916844138a7b) · feat(bao_agent): raise default max output tokens to 64k\
   恢复条件和验收范围见关联任务。 [T-34](#第-6-批--暂缓与独立试点)
@@ -458,4 +479,60 @@
   恢复条件和验收范围见关联任务。 [T-35](#第-6-批--暂缓与独立试点)
 
 - [ ] 【归并】[C-105](https://github.com/baocode-dev/baocode/commit/6bcca7c233f4af9979b87860dc8233137b988107) · Merge remote-tracking branch 'origin/main'\
-  合并截点用于核对最终文件树，插件集成由 C-104 单独跟踪。 对照 [C-104](https://github.com/baocode-dev/baocode/commit/01ede636d8de49405725a36ff6f7caf2ca2ba445)
+  原评估合并截点用于核对当时的最终文件树，插件集成由 C-104 及后续 T-35 跟踪。 对照 [C-104](https://github.com/baocode-dev/baocode/commit/01ede636d8de49405725a36ff6f7caf2ca2ba445)
+
+### 106–123 · 2026-12-19 增量评估
+
+- [ ] 【待开始】[C-106](https://github.com/baocode-dev/baocode/commit/d4d579c2386e0e25150d3911605f4cfb9ce678eb) · feat(browser): identify profiles with zero permissions and route multi-browser tabs in parallel\
+  新增 Profile 识别、默认配置选择及跨连接路由，按 Nexus 共享边界适配。不传出浏览器账号邮箱，不直接复用上游按组名整理标签的实现。与 C-113 一并验收。 [T-38](#第-4-批--后续功能与可靠性)
+
+- [ ] 【待开始】[C-107](https://github.com/baocode-dev/baocode/commit/0e9552430299dd1d305830a087baa1e4e700f870) · fix(antigravity): stop redirecting HOME on macOS and avoid browser popups when polling quota\
+  提取静默配额命令、旧 CLI 兼容及网络错误分类，本机和 SSH 均需验证；macOS 客户端 HOME 与 Keychain 修复不移植。 [T-14](#第-4-批--后续功能与可靠性) · [T-27](#第-5-批--产品体验适配)
+
+- [ ] 【待开始】[C-108](https://github.com/baocode-dev/baocode/commit/985e2c52e2d7043d2fd8e294513408777d879942) · feat(chat): rework dual-pane model picker (fixed height, click rails, top search, Claude Code icon)\
+  固定高度、分类点击和顶部搜索按现有内核能力适配；插件专属能力留待 T-35。 [T-40](#第-5-批--产品体验适配)
+
+- [ ] 【待开始】[C-109](https://github.com/baocode-dev/baocode/commit/f6aee2478bddbb3b820a47a8bc4d801d6a0263a5) · feat(workspace): search header over both panes in Customize, Stash and Plugins; keep list widths\
+  跨栏搜索头为演进版本，提取 C-118、C-121 最终布局仍需的搜索和宽度行为，插件页面暂缓。 [T-26](#第-5-批--产品体验适配)
+
+- [ ] 【暂缓】[C-110](https://github.com/baocode-dev/baocode/commit/6fa873b67bcc2ad9c13fa1c618ca0917041fa6a6) · feat(plugins): bridge MCP, skills, rules, and usage across all plugins\
+  MCP、Skills、Rules、权限及用量桥接依赖通用插件架构。试点恢复条件与现有 ACP 统计评估见关联任务。 [T-35](#第-6-批--暂缓与独立试点)
+
+- [ ] 【待开始】[C-111](https://github.com/baocode-dev/baocode/commit/5def965b94f80783daaf66947abf0a57e74e5f3d) · feat(remote): run non-CC plugins locally over internal remote MCP\
+  部分移植。首轮独立提取 Windows 路径与 Shell 权限加固；非 Claude Code 插件进程移至桌面本机、内部 Remote MCP 及远端会话存储架构继续暂缓，保留目标主机执行与授权边界。 [T-36](#第-1-批--首轮局部修复) · [T-35](#第-6-批--暂缓与独立试点)
+
+- [ ] 【归并】[C-112](https://github.com/baocode-dev/baocode/commit/9e323a60ba9e1e54f4684a4e60a7886e5e342e8d) · Merge pull request #1656 from bestK/feat/browser-multi-profile-routing\
+  与 C-106 的 16 个改动文件逐一核对，补丁及结果 blob SHA 一致，无独立合并变更。 对照 [C-106](https://github.com/baocode-dev/baocode/commit/d4d579c2386e0e25150d3911605f4cfb9ce678eb)
+
+- [ ] 【待开始】[C-113](https://github.com/baocode-dev/baocode/commit/5761979b65ae1b161f52fb5afe654a98b8beef17) · fix(browser): harden multi-profile probe, dedup, and fallback switching\
+  补充连接探针、Profile 克隆识别、去重与默认配置降级；与 C-106 一并适配。标签归属不明或冲突时拒绝路由，扩展版本按 Nexus 自有交付确定。 [T-38](#第-4-批--后续功能与可靠性)
+
+- [ ] 【待开始】[C-114](https://github.com/baocode-dev/baocode/commit/cf86d9017bfe737b883248f1b6d73e539bb2a59d) · fix(chat): omit plugin name prefix in model picker pill\
+  提取模型标签的简化行为，保留必要的同名模型供应商辨识，插件专属部分暂缓。 [T-40](#第-5-批--产品体验适配)
+
+- [ ] 【待开始】[C-115](https://github.com/baocode-dev/baocode/commit/ae54b38ad566358847d8e49301ce282d3aeae1ba) · perf(chat): cache model options, plugin icons, brand lookup, and throttle idle StepClock\
+  提取现有内核的选项和品牌缓存及后台动画节流，核对缓存失效与前后台恢复；插件专属缓存随 T-35 评估。实际性能收益待同场景测量。 [T-39](#第-4-批--后续功能与可靠性)
+
+- [ ] 【待开始】[C-116](https://github.com/baocode-dev/baocode/commit/2b08ea565f40580cc182d60dc98c8bf696487e0d) · fix(chat): remove active dot from model picker rail\
+  按现有分类选择器的最终样式适配，确保选中状态仍可识别。 [T-40](#第-5-批--产品体验适配)
+
+- [ ] 【暂缓】[C-117](https://github.com/baocode-dev/baocode/commit/c4dfb79a08362e91ed629e669d09c00a27f5d295) · feat(plugins): add signed plugin registry hot updates and refresh plugins UI\
+  签名校验、版本兼容和防降级是试点恢复条件；Nexus 需独立确定信任根及分发源，自动热更新暂缓。 [T-35](#第-6-批--暂缓与独立试点)
+
+- [ ] 【待开始】[C-118](https://github.com/baocode-dev/baocode/commit/fc936dc0b50c1d92636c5f0d41a1c8b18f525a21) · feat(ui): redesign skills and stash views\
+  Stash 与 Skills 改为居中列表或卡片网格、独立详情页，替代原持久分栏验收目标；与 C-119、C-121 按最终形态适配，插件专属 UI 暂缓。 [T-26](#第-5-批--产品体验适配)
+
+- [ ] 【待开始】[C-119](https://github.com/baocode-dev/baocode/commit/45ff0117f82a717da6565851e9688d1321737ecd) · fix(ui): keep CompactSearchField size fixed on focus and input\
+  按 C-121 的最终搜索框实现核对聚焦与输入时尺寸稳定，避免重复施工。 [T-26](#第-5-批--产品体验适配)
+
+- [ ] 【暂缓】[C-120](https://github.com/baocode-dev/baocode/commit/44f1c83ff3e8888ce1c7ec0e7247cb0df3aac83d) · fix(plugins): notify active sessions on intentional plugin stop\
+  禁用、升级、卸载和重载时的停止通知、在途请求失败反馈及取消处理随插件试点联验。 [T-35](#第-6-批--暂缓与独立试点)
+
+- [ ] 【待开始】[C-121](https://github.com/baocode-dev/baocode/commit/156e4baf9fd6ab48119b5c4c27a543d2d46e0d34) · fix(ui): stabilize search field, restore ChatWidth, and fix picker/stash styles\
+  主要归入 Stash 与 Skills 最终布局及搜索框验收；统一内容宽度和选模样式分别关联工作台及模型选择器，插件专属部分暂缓。 [T-26](#第-5-批--产品体验适配) · [T-24](#第-5-批--产品体验适配) · [T-40](#第-5-批--产品体验适配)
+
+- [ ] 【待开始】[C-122](https://github.com/baocode-dev/baocode/commit/782ee12ca51f71bb6230f484d3c864453966c05d) · fix(ui): preserve existing alpha on translucent color tokens\
+  提取现有样式适用的透明度修复，避免覆盖基色透明度。 [T-21](#第-4-批--后续功能与可靠性)
+
+- [ ] 【待开始】[C-123](https://github.com/baocode-dev/baocode/commit/1be35ce1ecf48ba534255c69ca4199bb5d698bdb) · fix(bots): offer user MCP tools in built-in core when enabled\
+  内置 Bot 启用用户服务器时纳入运行时发现的 MCP 工具，保持拒绝规则和未启用用户服务器的限制。独立纳入首轮。 [T-37](#第-1-批--首轮局部修复)
