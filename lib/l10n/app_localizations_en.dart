@@ -15216,4 +15216,90 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get termCopyOnSelection => 'Copy on Selection';
+
+  @override
+  String get claudeSettingsGuardTitle => 'Claude Code Settings Were Modified';
+
+  @override
+  String get claudeSettingsGuardLead =>
+      'External takeover or override entries were found in your Claude Code settings file. Modifying this file directly (or letting third-party tools take it over) can cause context size, model, or reasoning options to stop working.';
+
+  @override
+  String claudeSettingsGuardSourceNote(String source) {
+    return 'Likely written by $source. Manage upstreams in Nexus\'s Settings → Models instead of modifying Claude Code\'s configuration file.';
+  }
+
+  @override
+  String get claudeSettingsGuardGuidance =>
+      'Avoid modifying Claude Code\'s configuration file directly. Add and switch custom upstreams in Nexus\'s Settings → Models instead.';
+
+  @override
+  String get claudeSettingsGuardBackupNote =>
+      'Restoring defaults backs up the current file to settings.json.bak first and removes only the takeover and override entries above, keeping your plugins, permissions, hooks, and other settings intact.';
+
+  @override
+  String get claudeSettingsGuardKindGateway => 'Gateway & auth takeover';
+
+  @override
+  String get claudeSettingsGuardKindModel => 'Model & picker takeover';
+
+  @override
+  String get claudeSettingsGuardKindBehavior => 'Context & reasoning override';
+
+  @override
+  String get claudeSettingsGuardRestore => 'Restore Defaults';
+
+  @override
+  String get claudeSettingsGuardOpenModels => 'Open Model Settings';
+
+  @override
+  String get claudeSettingsGuardIgnore => 'Ignore';
+
+  @override
+  String claudeSettingsGuardRestoreFailed(String error) {
+    return 'Could not restore defaults: $error';
+  }
+
+  @override
+  String claudeSettingsGuardBanner(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count external overrides found in ~/.claude/settings.json, which may interfere with model or context choices.',
+      one: '1 external override found in ~/.claude/settings.json, which may interfere with model or context choices.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get claudeSettingsGuardReview => 'Review & Restore';
+
+  @override
+  String get claudeSettingsGuardReviewEnv => 'View';
+
+  @override
+  String get claudeSettingsGuardEnvTitle =>
+      'System / shell environment variables';
+
+  @override
+  String get claudeSettingsGuardEnvNote =>
+      'The entries above come from your OS or shell environment (such as Windows user/system environment variables or shell profiles). Nexus cannot remove them automatically; remove them manually and restart Nexus.';
+
+  @override
+  String claudeSettingsGuardEnvBanner(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count external overrides found in system/shell environment variables, which may interfere with Claude Code.',
+      one: '1 external override found in system/shell environment variables, which may interfere with Claude Code.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String claudeSettingsGuardBannerBoth(int fileCount, int envCount) {
+    return '$fileCount in ~/.claude/settings.json and $envCount in system environment variables may interfere with model or context choices.';
+  }
 }

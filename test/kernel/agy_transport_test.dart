@@ -1936,6 +1936,27 @@ void main() {
     expect(runtime.started.single.exited, completes);
   });
 
+  test('forget still finds the agy session in a malformed record', () async {
+    final runtime = FakeRuntime(() => FakeAgent(agentSaying('One.')));
+    final transport = await AgyTransport.start(
+      ClaudeLaunch(cwd: cwd, model: 'gemini-3.8-flash'),
+      runtime: runtime,
+    );
+    final kernel = Kernel(transport);
+    await kernel.send('first');
+    final id = kernel.seen.first['session_id']! as String;
+    final projects = Directory('${home.path}/.claude/projects');
+    final file = projects
+        .listSync()
+        .whereType<Directory>()
+        .map((dir) => File('${dir.path}/$id.jsonl'))
+        .firstWhere((file) => file.existsSync());
+    file.writeAsBytesSync([0xff, 0xfe, ...file.readAsBytesSync()]);
+    await AgyTransport.forget(id, '${home.path}/.claude', runtime: runtime);
+    expect(runtime.deleted, ['agy-1']);
+    expect(runtime.started.single.exited, completes);
+  });
+
   test('a question asked: put to the user, the answer given back', () async {
     Object? filled;
     Future<Object?> agentAsking(

@@ -1367,6 +1367,7 @@ void main() {
         // The provider's own extra environment goes last.
         'ANTHROPIC_MODEL': 'override',
         'ANTHROPIC_DEFAULT_OPUS_MODEL': 'big',
+        'ANTHROPIC_DEFAULT_FABLE_MODEL': 'big',
         'ANTHROPIC_DEFAULT_SONNET_MODEL': 'big',
         'ANTHROPIC_DEFAULT_HAIKU_MODEL': 'small',
         'CLAUDE_CODE_SUBAGENT_MODEL': 'sub',
@@ -1527,11 +1528,33 @@ void main() {
       expect(env['ANTHROPIC_BASE_URL'], 'http://127.0.0.1:5000/p/a');
       expect(env.values, isNot(contains('sk-ant')));
       expect(env['ANTHROPIC_DEFAULT_OPUS_MODEL'], '@gw/gpt-5');
+      expect(env['ANTHROPIC_DEFAULT_FABLE_MODEL'], 'claude-opus-4-5');
       // Its own, by its id.
       expect(env['ANTHROPIC_DEFAULT_SONNET_MODEL'], 'claude-opus-4-5');
       expect(env['ANTHROPIC_DEFAULT_HAIKU_MODEL'], '@ds/deepseek-chat');
       expect(env['CLAUDE_CODE_SUBAGENT_MODEL'], '');
       expect(env['CLAUDE_CODE_ALWAYS_ENABLE_EFFORT'], '1');
+    });
+
+    test('Fable tier is mapped, allowed, and cleared from inherited env', () {
+      final env = launchEnvironment(
+        provider: const ModelProvider(
+          id: 'a',
+          name: 'A',
+          baseUrl: 'https://api.anthropic.com',
+        ),
+        model: 'custom-model',
+        key: 'sk-ant',
+      );
+      expect(env[ClaudeModelVariables.fable], 'custom-model');
+      expect(
+        allowedModels(const {'ANTHROPIC_DEFAULT_FABLE_MODEL': 'fable-m'}, []),
+        containsAll(['fable-m', 'fable']),
+      );
+      expect(
+        ClaudeModelVariables.inherited,
+        contains(ClaudeModelVariables.fable),
+      );
     });
 
     test('a model at an endpoint of its own: through the proxy, the '
@@ -1708,6 +1731,39 @@ void main() {
             as Map)['CLAUDE_CODE_EFFORT_LEVEL'],
         'high',
       );
+    });
+
+    test('CLAUDE_CODE_AUTO_COMPACT_WINDOW is cleared whenever autocompact is '
+        'picked, and CLAUDE_CODE_DISABLE_1M_CONTEXT when above 200K', () {
+      // Unset autocompact: leaves user env untouched.
+      final none =
+          const ClaudeLaunch(cwd: '/p').settings['env'] as Map<String, Object?>;
+      expect(none.containsKey('CLAUDE_CODE_AUTO_COMPACT_WINDOW'), isFalse);
+      expect(none.containsKey('CLAUDE_CODE_DISABLE_1M_CONTEXT'), isFalse);
+
+      // 200K picked: clears auto-compact window override only.
+      final standard =
+          const ClaudeLaunch(cwd: '/p', autocompact: 200000).settings['env']
+              as Map<String, Object?>;
+      expect(standard['CLAUDE_CODE_AUTO_COMPACT_WINDOW'], '');
+      expect(standard.containsKey('CLAUDE_CODE_DISABLE_1M_CONTEXT'), isFalse);
+
+      // 1M picked: clears both auto-compact window and 1M disable override.
+      final million =
+          const ClaudeLaunch(cwd: '/p', autocompact: 1000000).settings['env']
+              as Map<String, Object?>;
+      expect(million['CLAUDE_CODE_AUTO_COMPACT_WINDOW'], '');
+      expect(million['CLAUDE_CODE_DISABLE_1M_CONTEXT'], '');
+
+      // Explicit provider env still wins over the cleared default.
+      final explicit =
+          const ClaudeLaunch(
+                cwd: '/p',
+                autocompact: 1000000,
+                env: {'CLAUDE_CODE_AUTO_COMPACT_WINDOW': '500000'},
+              ).settings['env']
+              as Map<String, Object?>;
+      expect(explicit['CLAUDE_CODE_AUTO_COMPACT_WINDOW'], '500000');
     });
   });
 

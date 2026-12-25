@@ -186,7 +186,7 @@ Name: "{group}\{cm:UninstallProgram,Nexus}"; Filename: "{uninstallexe}"; \
   Check: CanWriteShortcut('{group}\{cm:UninstallProgram,Nexus}.lnk', '{uninstallexe}')
 Name: "{autodesktop}\Nexus"; Filename: "{app}\nexus.exe"; Tasks: desktopicon; \
   IconFilename: "{app}\{#NexusShortcutIcon}"; \
-  Check: CanWriteShortcut('{autodesktop}\Nexus.lnk', '{app}\nexus.exe')
+  Check: NeedsDesktopIcon and CanWriteShortcut('{autodesktop}\Nexus.lnk', '{app}\nexus.exe')
 
 [Registry]
 ; baocode_wer.dll listed for Windows Error Reporting (windows/wer), as the
@@ -385,6 +385,40 @@ begin
   if WaitForSingleObject(App, WaitPidTimeout) <> 0 then
     Log(Format('Process %d is still running', [Pid]));
   CloseHandle(App);
+end;
+
+// Whether to create {autodesktop}\Nexus.lnk. Inno Setup deletes and recreates
+// an [Icons] entry even when the shortcut already points to the same app, which
+// makes Windows and desktop organizers (such as Tencent DeskGo or Fences) drop
+// its position or group. Skip it on silent in-app updates (/RELAUNCH), and on
+// in-place reinstalls when the shortcut already exists for the same folder.
+function NeedsDesktopIcon: Boolean;
+var
+  RootKey: Integer;
+  PrevDir: String;
+begin
+  if RelaunchRequested then
+  begin
+    Result := False;
+    Exit;
+  end;
+  if not FileExists(ExpandConstant('{autodesktop}\Nexus.lnk')) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  if IsAdminInstallMode then
+    RootKey := HKEY_LOCAL_MACHINE
+  else
+    RootKey := HKEY_CURRENT_USER;
+  if not RegQueryStringValue(RootKey, NexusUninstallKey,
+    'Inno Setup: App Path', PrevDir) then
+  begin
+    Result := True;
+    Exit;
+  end;
+  Result := CompareText(RemoveBackslashUnlessRoot(PrevDir),
+    RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0;
 end;
 
 // Leave unrelated shortcuts with the same name alone.

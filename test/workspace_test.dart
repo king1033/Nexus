@@ -859,6 +859,40 @@ void main() {
     );
   });
 
+  testWidgets('opening an older 200k session does not overwrite global '
+      'context@<model> when context did not change', (tester) async {
+    final store = MemoryPreferenceStore({
+      'settings': {
+        KernelChoiceKind.model.name: 'opus',
+        KernelChoiceKind.context.name: '1m',
+        modelSettingKey(KernelChoiceKind.context, 'opus'): '1m',
+      },
+      'agents': {
+        FakeCatalog.kept.id: {
+          KernelChoiceKind.model.name: 'opus',
+          KernelChoiceKind.context.name: '200k',
+        },
+      },
+    });
+    final workspace = await pumpLoaded(tester, preferences: store);
+    final kept = workspace.threads.firstWhere(
+      (thread) => thread.record?.id == FakeCatalog.kept.id,
+    );
+    workspace.select(kept);
+    await tester.pump();
+    // Trigger an unrelated choice change on the opened 200k session.
+    kept.session.modes!.onSelected(
+      kept.session.modes!.options.firstWhere((m) => m.id == 'ask'),
+    );
+    await tester.pump();
+
+    final saved = store.preferences['settings'] as Map;
+    expect(saved[KernelChoiceKind.context.name], '1m');
+    expect(saved[modelSettingKey(KernelChoiceKind.context, 'opus')], '1m');
+    kept.session.stop();
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('Fast stays with its conversation, not the next agent', (
     tester,
   ) async {
@@ -1530,6 +1564,121 @@ void main() {
     );
     expect((store.preferences['sidebar'] as Map)['folders'], isEmpty);
   });
+
+  testWidgets(
+    'delete passes cwd to DeletesSessionIn and finishPendingDeletes awaits it',
+    (tester) async {
+      final gate = Completer<void>();
+      final deleted = <(String, String)>[];
+      final catalog = _ScopedDeletingCatalog(
+        [
+          SessionRecord(
+            id: 'remote-1',
+            title: 'Remote archived',
+            updatedAt: DateTime(2026, 9, 28),
+            cwd: '/tmp/remote-proj',
+            path: 'test/fixtures/claude_code/history.jsonl',
+          ),
+        ],
+        onDeleteIn: (id, cwd) async {
+          await gate.future;
+          deleted.add((id, cwd));
+        },
+      );
+      final workspace = await pumpLoaded(
+        tester,
+        kernel: _deletingClaude(catalog),
+      );
+      final thread = workspace.threads.singleWhere(
+        (t) => t.record?.id == 'remote-1',
+      );
+      workspace.setArchived(thread, true);
+      workspace.deleteArchived();
+
+      var finished = false;
+      final waiting = workspace.finishPendingDeletes().then((_) {
+        finished = true;
+      });
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      expect(finished, isFalse);
+
+      gate.complete();
+      await tester.runAsync(() => waiting);
+      expect(finished, isTrue);
+      expect(deleted, [('remote-1', '/tmp/remote-proj')]);
+    },
+  );
+
+  testWidgets(
+    'a failed deletion is logged and leaves the archived session recoverable',
+    (tester) async {
+      final catalog = _ScopedDeletingCatalog([
+        SessionRecord(
+          id: 'remote-1',
+          title: 'Remote archived',
+          updatedAt: DateTime(2026, 9, 28),
+          cwd: '/tmp/remote-proj',
+          path: 'test/fixtures/claude_code/history.jsonl',
+        ),
+      ], onDeleteIn: (_, _) async => throw StateError('host unreachable'));
+      final logged = <String>[];
+      final previous = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message != null) logged.add(message);
+      };
+      final workspace = await pumpLoaded(
+        tester,
+        kernel: _deletingClaude(catalog),
+      );
+      final thread = workspace.threads.singleWhere(
+        (t) => t.record?.id == 'remote-1',
+      );
+      try {
+        workspace.setArchived(thread, true);
+        workspace.deleteArchived();
+        await tester.runAsync(() => workspace.finishPendingDeletes());
+      } finally {
+        debugPrint = previous;
+      }
+
+      expect(logged, contains(contains('Session remote-1 not deleted')));
+      expect(
+        catalog.sessions.map((session) => session.id),
+        contains('remote-1'),
+      );
+    },
+  );
+
+  testWidgets('finishPendingDeletes stops waiting after its timeout', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final catalog = _ScopedDeletingCatalog([
+      SessionRecord(
+        id: 'remote-1',
+        title: 'Remote archived',
+        updatedAt: DateTime(2026, 9, 28),
+        cwd: '/tmp/remote-proj',
+        path: 'test/fixtures/claude_code/history.jsonl',
+      ),
+    ], onDeleteIn: (_, _) async => gate.future);
+    final workspace = await pumpLoaded(
+      tester,
+      kernel: _deletingClaude(catalog),
+    );
+    final thread = workspace.threads.singleWhere(
+      (t) => t.record?.id == 'remote-1',
+    );
+    workspace.setArchived(thread, true);
+    workspace.deleteArchived();
+    await tester.runAsync(
+      () => workspace.finishPendingDeletes(
+        timeout: const Duration(milliseconds: 20),
+      ),
+    );
+    gate.complete();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+  });
 }
 
 /// [Workspace] as the next run reads it, after a project's last agent was
@@ -1631,6 +1780,19 @@ class _DeletingCatalog implements SessionCatalog {
   @override
   Future<void> delete(String id) async =>
       sessions.removeWhere((session) => session.id == id);
+}
+
+class _ScopedDeletingCatalog extends _DeletingCatalog
+    implements DeletesSessionIn {
+  _ScopedDeletingCatalog(super.sessions, {required this.onDeleteIn});
+
+  final Future<void> Function(String id, String cwd) onDeleteIn;
+
+  @override
+  Future<void> deleteIn(String id, String cwd) async {
+    await onDeleteIn(id, cwd);
+    await super.delete(id);
+  }
 }
 
 KernelDescriptor _deletingClaude(_DeletingCatalog catalog) {

@@ -62,6 +62,7 @@ import 'kernel/claude_code/claude_code_kernel.dart';
 import 'kernel/claude_code/claude_core_setting.dart';
 import 'kernel/claude_code/claude_onboarding.dart';
 import 'kernel/claude_code/claude_path_setting.dart';
+import 'kernel/claude_code/claude_settings_guard.dart';
 import 'kernel/claude_code/forked_runs.dart';
 import 'kernel/claude_code/process_transport.dart';
 import 'kernel/claude_code/turn_stats_stub.dart'
@@ -626,6 +627,18 @@ void followSettingsFiles(SettingsFiles files) {
   ClaudeCodeKernel.modelCache = files.storage;
   // Whether the welcome to setting a model up has shown by itself.
   ModelWelcome.storage = files.storage;
+  // Audits `~/.claude/settings.json` and inherited env vars for external
+  // takeover/override entries; never modifies the file unless the user
+  // explicitly chooses to restore defaults, and keeps the cached Claude Code
+  // model list in sync with settings changes.
+  ClaudeSettingsGuard.current = ClaudeSettingsGuard(
+    storage: files.storage,
+    onModelConfigChanged: (fingerprint, {required restored}) =>
+        ClaudeCodeKernel.syncModelCache(
+          fingerprint: fingerprint,
+          forceInvalidate: restored,
+        ),
+  );
   // What each turn took and spent, for its footer when the session is
   // opened again: in the data folder, a file per session.
   ClaudeCodeKernel.turnStats = turnStatsIn(
@@ -932,6 +945,7 @@ class _BaoCodeAppState extends State<BaoCodeApp>
         ?widget.themeExtensions?.dispose(),
         stopPtyProcesses(),
       ]);
+      await _workspace.finishPendingDeletes();
       // The remote hosts' servers end, and all they run with them.
       await SshHosts.instance.closeAll();
       appExit(updating ? 'quit to update' : 'quit');

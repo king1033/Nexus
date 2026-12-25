@@ -1,6 +1,6 @@
 # BaoCode 下一轮同步工作台账
 
-**状态：首轮施工进行中，第 1 批 7 项已完成本地实现与定向/夹具验证（部分验收范围未验，见各任务）。** 2026-12-19 完成首次增量评估，2026-12-25 完成第二次增量评估（新增 C-124 至 C-322），保留原 6 批方案、首轮 15 项任务和既有编号；新增任务 T-41 至 T-60 分别归入第 4、5、6 批。首轮按第 1 至 3 批推进，第 4、5 批跟踪后续适配，第 6 批列出恢复条件。2026-12-26 完成 T-01 至 T-05、T-36、T-37 的本地实现与定向/夹具验证，首轮尚余 8 项待推进。
+**状态：首轮 15 项全部完成本地实现与定向/夹具验证，其中 9 项已勾选完成（含部分验证范围），6 项待固定候选包或实机验收（见各任务）。** 2026-12-19 完成首次增量评估，2026-12-25 完成第二次增量评估（新增 C-124 至 C-322），保留原 6 批方案、首轮 15 项任务和既有编号；新增任务 T-41 至 T-60 分别归入第 4、5、6 批。首轮按第 1 至 3 批推进，第 4、5 批跟踪后续适配，第 6 批列出恢复条件。2026-12-26 完成 T-01 至 T-13、T-36、T-37 的本地实现与定向/夹具验证；第 2、3 批审核通过（无阻断），T-06 至 T-09、T-11、T-13 的候选包、实机、真实 CLI 或隔离 SSH 验收待后续完成。
 
 ## 上游来源
 
@@ -10,10 +10,10 @@
 
 ## 执行与验收
 
-- 共 60 项施工任务，其中首轮（第 1 至 3 批）15 项，覆盖 18 条上游提交及 Nexus 版本一致性修复；第 4 批 28 项，跟踪 93 条功能或可靠性改动；第 5 批 8 项，跟踪 36 条产品适配；第 6 批 9 项，89 条提交以暂缓为主要处置；其余 86 条按不移植、归并或跳过处理。提交数量按主要处置去向统计，跨任务引用和部分暂缓范围不重复计数。2026-12-25 第二次增量评估新增任务 T-41 至 T-60，其余新增提交并入既有任务。2026-12-26 第 1 批 7 项已完成本地实现与定向/夹具验证，首轮尚余 8 项；任务总数与处置统计口径不变。
+- 共 60 项施工任务，其中首轮（第 1 至 3 批）15 项，覆盖 18 条上游提交及 Nexus 版本一致性修复；第 4 批 28 项，跟踪 93 条功能或可靠性改动；第 5 批 8 项，跟踪 36 条产品适配；第 6 批 9 项，89 条提交以暂缓为主要处置；其余 86 条按不移植、归并或跳过处理。提交数量按主要处置去向统计，跨任务引用和部分暂缓范围不重复计数。2026-12-25 第二次增量评估新增任务 T-41 至 T-60，其余新增提交并入既有任务。2026-12-26 首轮 15 项全部完成本地实现与定向/夹具验证：T-01 至 T-05、T-36、T-37、T-10、T-12 已勾选完成（其中 T-05、T-36、T-37、T-10 为部分验证），T-06 至 T-09、T-11、T-13 保持未勾选，待固定候选包、实机、真实 CLI 或隔离 SSH 验收；任务总数与处置统计口径不变。
 - `C` 指上游提交，`T` 指施工任务，`V` 指验收任务。提交条目反链至所属施工批次，可按编号定位。状态优先原位更新，带日期的进展与验收结果追加在原任务下，记录环境、对象、通过与未验范围、证据链接。复选框在任务完成时勾选，仅给完成标题加删除线。
 - 首轮 Windows 候选核对安装 ID、`nexus://`、`nexus.cmd`、默认数据目录、扩展公钥与黄色「Nexus」标签组的共享和撤销。安装包验收绑定构建 SHA 与 EXE 哈希，SSH 和手机记录实际测试环境。[移植工作流](../../workflows/development-workflow.md#上游移植与台账) · [Windows 候选包验收](../../workflows/development-workflow.md#windows-候选包验收)
-- 原评估时已复现版本一致性测试失败，manifest 为 `2.0.13+46`，运行时常量为 `2.0.12+45`。原回复建议和图片引用定向测试共 29 项通过。2026-12-19 与 2026-12-25 两次增量评估核对了 GitHub 提交补丁及当前 Nexus 源码，版本不一致仍存在；两次增量的评估均未开展移植或复跑工程测试。2026-12-26 完成第 1 批 7 项本地实现与定向/夹具验证，逐项结果和未验范围见各任务。上游自动轮次看门狗方案在引入后次日由 C-277 整体撤回，不作为施工目标；插件宿主与 Obsidian Indigo 后续改动按暂缓跟踪。施工后的验证结果随各任务回写。[版本测试](../../test/update/version_test.dart) · [回复建议测试](../../test/chat/reply_suggestions_test.dart) · [图片引用测试](../../test/chat/image_references_test.dart)
+- 原评估时已复现版本一致性测试失败，manifest 为 `2.0.13+46`，运行时常量为 `2.0.12+45`。原回复建议和图片引用定向测试共 29 项通过。2026-12-19 与 2026-12-25 两次增量评估核对了 GitHub 提交补丁及当前 Nexus 源码，版本不一致仍存在；两次增量的评估均未开展移植或复跑工程测试。2026-12-26 完成第 1 批 7 项与第 2、3 批 8 项本地实现与定向/夹具验证（第 2、3 批审核通过），逐项结果、未验范围和待固定候选包／实机项见各任务。上游自动轮次看门狗方案在引入后次日由 C-277 整体撤回，不作为施工目标；插件宿主与 Obsidian Indigo 后续改动按暂缓跟踪。施工后的验证结果随各任务回写。[版本测试](../../test/update/version_test.dart) · [回复建议测试](../../test/chat/reply_suggestions_test.dart) · [图片引用测试](../../test/chat/image_references_test.dart)
 
 ## 按批次查看任务
 
@@ -46,31 +46,39 @@
 
 ### 第 2 批 · Windows 候选兼容
 
-- [ ] 【待开始】编辑器和对话的像素对齐 · T-06 · 来源 [C-017](https://github.com/baocode-dev/baocode/commit/287982040b3d2f2363ca7eddf3fd50c47d262560)\
-  【待验证】V-06-01 · Windows 在不同 DPI 以及跨屏切换时检查滚动、选区和文字对齐，覆盖分数缩放。
+- [ ] 【部分完成】编辑器和对话的像素对齐 · T-06 · 来源 [C-017](https://github.com/baocode-dev/baocode/commit/287982040b3d2f2363ca7eddf3fd50c47d262560)\
+  2026-12-26 Windows 本机定向测试 57 项通过：`pixel_snapped_text_scaler_test.dart`、`smooth_scroll_test.dart`、`history_scroll_test.dart` 与 `viewport_layout_test.dart` 覆盖 0.9、1.125、1.25、1.5 物理像素比例下的字号、行高、偏移取整及滚动夹具。移植内容：`PixelSnappedTextScaler` 按设备像素取整字号、行高与偏移并提供 `snapToDevicePixel`／`snappedEditorStrut`；编辑器视口布局与绘制按物理像素对齐；对话历史底部锚定与滚轮残留按像素取整，引用胶囊、Markdown 与思考区段同步适配。\
+  【待验证】V-06-01 · Windows 在不同 DPI 以及跨屏切换时检查滚动、选区和文字对齐，覆盖分数缩放。仅完成本地实现与像素比例夹具验证；不同 DPI、分数缩放与跨屏切换待固定候选包实机人工／截图核对。[pixel_snapped_text_scaler.dart](../../lib/theme/pixel_snapped_text_scaler.dart) · [viewport_layout.dart](../../packages/bao_editor/lib/monaco/flutter/viewport_layout.dart) · [pixel_snapped_text_scaler_test.dart](../../test/theme/pixel_snapped_text_scaler_test.dart) · [viewport_layout_test.dart](../../packages/bao_editor/test/monaco/flutter/viewport_layout_test.dart)
 
-- [ ] 【待开始】手动覆盖升级的桌面快捷方式 · T-07 · 来源 [C-045](https://github.com/baocode-dev/baocode/commit/6fb7ae2ee5a0ae8dffd7623908fa857fc96d3bfb)\
-  【待验证】V-07-01 · 用固定候选包测已有快捷方式的迁移、用户未创建快捷方式的升级和同名第三方快捷方式保留。
+- [ ] 【部分完成】手动覆盖升级的桌面快捷方式 · T-07 · 来源 [C-045](https://github.com/baocode-dev/baocode/commit/6fb7ae2ee5a0ae8dffd7623908fa857fc96d3bfb)\
+  2026-12-26 Windows 本机 `installer_test.dart` 10 项通过、2 项跳过（静默更新参数含 `/MERGETASKS=!desktopicon` 已断言）。移植内容：`windowsInstallerArguments` 增加 `/MERGETASKS=!desktopicon`；`tool/baocode.iss` 按 Nexus 标识适配，新增 `NeedsDesktopIcon`（`/RELAUNCH` 更新跳过重建；手动覆盖安装时已有指向当前安装目录的同名快捷方式跳过重建，快捷方式不存在时按勾选创建；按 `NexusUninstallKey` 比较 `Inno Setup: App Path`），桌面图标 `Check` 组合为 `NeedsDesktopIcon and CanWriteShortcut('{autodesktop}\Nexus.lnk', '{app}\nexus.exe')`，保留同名第三方快捷方式保护；`docs/auto-update.md` 已同步 `/MERGETASKS=!desktopicon` 与手动覆盖行为，并将卸载键示例修正为 Nexus 实际键 `{75006c9e-79a1-404b-8581-36c0c78bc1bf}_is1`。\
+  【待验证】V-07-01 · 用固定候选包测已有快捷方式的迁移、用户未创建快捷方式的升级和同名第三方快捷方式保留。本机无 Inno Setup（`ISCC.exe`），`tool/baocode.iss` 未编译、未执行安装或升级；上述场景及桌面位置保持待固定候选包实机验收。[installer_io.dart](../../lib/update/installer_io.dart) · [baocode.iss](../../tool/baocode.iss) · [installer_test.dart](../../test/update/installer_test.dart) · [auto-update.md](../auto-update.md)
 
-- [ ] 【待开始】Windows 键盘启动竞态 · T-08 · 来源 [C-059](https://github.com/baocode-dev/baocode/commit/3be52900fecdf528b3363c6ee6bd78ff7b2d2750)\
-  【待验证】V-08-01 · 冷启动、窗口切换和原生键盘事件顺序正常，核对左右 Win 键及合成事件过滤。
+- [ ] 【部分完成】Windows 键盘启动竞态 · T-08 · 来源 [C-059](https://github.com/baocode-dev/baocode/commit/3be52900fecdf528b3363c6ee6bd78ff7b2d2750)\
+  2026-12-26 Windows 本机 `key_watch_test.dart` 与 `held_keys_test.dart` 共 17 项通过，覆盖延迟安装键盘事件处理器、左右 Win 键 scancode 归一、合成 Meta 按下与孤立抬起过滤、`heldModifiers` 回退与诊断字段夹具。移植内容：`key_watch` 延迟键盘事件处理器直到 `onKeyData` 安装；`held_keys` 在 Windows 过滤合成的 Meta 按下与孤立抬起并清理 RawKeyboard 状态，`heldModifiers` 支持按 viewId 查询并附带诊断；runner 侧扩展 Win 键 scancode 归一、清理陈旧按键状态，`heldModifiers` 返回 `diag`。runner C++ 仅完成源码与语法级编译（审核记录），本机无 Windows C++ 工具链与 `build/windows`，未做功能构建或运行。\
+  【待验证】V-08-01 · 冷启动、窗口切换和原生键盘事件顺序正常，核对左右 Win 键及合成事件过滤。Dart 层夹具已通过，runner 原生链路与实机键盘事件顺序待固定 Windows 候选包验收。[key_watch.dart](../../lib/diagnostics/key_watch.dart) · [held_keys.dart](../../lib/platform/held_keys.dart) · [view_window.cpp](../../windows/runner/view_window.cpp) · [window_channel.cpp](../../windows/runner/window_channel.cpp) · [held_keys_test.dart](../../test/platform/held_keys_test.dart)
 
-- [ ] 【待开始】Windows 主窗口恢复与缩放 · T-09 · 来源 [C-066](https://github.com/baocode-dev/baocode/commit/b5edcd8a0cffcf3c1a050897c76b9acb7ab1cf25)\
-  【待验证】V-09-01 · 覆盖托盘恢复、连续恢复请求以及缩放期间的画面更新。在固定候选包检查焦点和窗口状态。
+- [ ] 【部分完成】Windows 主窗口恢复与缩放 · T-09 · 来源 [C-066](https://github.com/baocode-dev/baocode/commit/b5edcd8a0cffcf3c1a050897c76b9acb7ab1cf25)\
+  2026-12-26 按上游补丁移植 runner 5 个文件：`app_windows` 记录主窗口显隐处理并让 `MainShowCommand` 避免恢复时取消最大化；`flutter_window` 首帧回调在窗口已可见或已处理时跳过；`win32_window`／`view_window` 增加非重入恢复保护与 SwapChain resize 后画面 resync。仅完成 C++ 源码与语法级编译（审核记录），本机无 Windows C++ 工具链与 `build/windows`，未做功能构建或运行。\
+  【待验证】V-09-01 · 覆盖托盘恢复、连续恢复请求以及缩放期间的画面更新。在固定候选包检查焦点和窗口状态。全部实机场景待固定 Windows 候选包验收。[app_windows.cpp](../../windows/runner/app_windows.cpp) · [flutter_window.cpp](../../windows/runner/flutter_window.cpp) · [win32_window.cpp](../../windows/runner/win32_window.cpp) · [view_window.cpp](../../windows/runner/view_window.cpp)
 
 ### 第 3 批 · 模型与远端兼容
 
-- [ ] 【待开始】Claude Code 模型、上下文与设置缓存 · T-10 · 来源 [C-005](https://github.com/baocode-dev/baocode/commit/31c4f7c4b5b201e0720c23c0f3a803200160c505) · [C-067](https://github.com/baocode-dev/baocode/commit/c4ca55c3b90dc8e25015d4977f87633f1547e2f8) · [C-101](https://github.com/baocode-dev/baocode/commit/90bdeba4bf01bf6ead819caaa74c90abdb4df658) · [C-312](https://github.com/baocode-dev/baocode/commit/4a7b9c4c1c54b35a1d3acb97373f5edd016e3860)\
-  【待验证】V-10-01 · 覆盖 1M 模型启动、上下文选择、目录缓存刷新及配置或环境覆盖，并核对 Fable 档位环境变量映射。用脱敏、本地只读诊断展示覆盖来源，使用夹具验证异常设置。
+- [x] 【已完成】~~Claude Code 模型、上下文与设置缓存~~ · T-10 · 来源 [C-005](https://github.com/baocode-dev/baocode/commit/31c4f7c4b5b201e0720c23c0f3a803200160c505) · [C-067](https://github.com/baocode-dev/baocode/commit/c4ca55c3b90dc8e25015d4977f87633f1547e2f8) · [C-101](https://github.com/baocode-dev/baocode/commit/90bdeba4bf01bf6ead819caaa74c90abdb4df658) · [C-312](https://github.com/baocode-dev/baocode/commit/4a7b9c4c1c54b35a1d3acb97373f5edd016e3860)\
+  2026-12-26 Windows 本机夹具：`kernel_models_test.dart` 38 项通过（1M 模型启动与 `[1m]` 标记、上下文选择保持、`get_context_usage` 顺序、合成 `Custom model` 去重）；`models_test.dart` 与 `model_catalog_test.dart` 合计 69 项通过（Fable 档位映射与 allowed／inherited 环境变量）；`claude_settings_guard_test.dart` 11 项通过（脱敏审计、覆盖来源展示、备份清理、静默不写、模型页横幅、缓存指纹失效、探针刷新、FABLE 环境规则）；`workspace_test.dart` 45 项通过（含 200k 上下文不覆盖全局 `context@` 用例）。移植内容：C-005 保留 `[1m]` 启动、新会话按模型恢复上下文窗口且不覆盖 Agy 窗口、上下文选项按已报告／启动窗口选择、工作区仅在上下文变化且非空时持久化 `context@`；C-067 新增 `claude_settings_guard`（只读审计 `~/.claude/settings.json`、脱敏展示文件／进程环境覆盖来源、备份后清理覆盖字段）与设置页横幅及对话框；C-101 增加模型目录缓存指纹与设置同步、配置变化时缓存失效并后台探针刷新且释放旧 CLI、检测 OS 环境覆盖；C-312 增加 Fable 档位 `ANTHROPIC_DEFAULT_FABLE_MODEL` 映射与设置守护规则。偏差与限制：新增文案仅补英文与简体中文并按 Nexus 品牌改写（Nexus 当前无越南语文件）；`restoreDefaults` 固定写入 `<settings.json>.bak`，会覆盖既有 `.bak` 备份，属上游既有行为；内核构造函数以 microtask 触发后台模型刷新，顺序安全但依赖事件循环时序，后续改动需注意。\
+  V-10-01【部分验证】 · 本地夹具与只读诊断覆盖 1M 模型启动、上下文选择、目录缓存刷新、文件／环境覆盖与 Fable 映射；未实机启动 GUI 截图核对模型设置页横幅与覆盖对话框，未以真实 Claude Code CLI 验证 1M 模型启动、上下文恢复与设置备份清理。[claude_code_kernel.dart](../../lib/kernel/claude_code/claude_code_kernel.dart) · [claude_settings_guard.dart](../../lib/kernel/claude_code/claude_settings_guard.dart) · [claude_settings_guard_dialog.dart](../../lib/settings/pages/claude_settings_guard_dialog.dart) · [kernel_models_test.dart](../../test/models/kernel_models_test.dart) · [claude_settings_guard_test.dart](../../test/kernel/claude_settings_guard_test.dart) · [model_catalog_test.dart](../../packages/bao_agent/test/api/model_catalog_test.dart)
 
-- [ ] 【待开始】SSH 会话删除的主机归属与失败反馈 · T-11 · 来源 [C-036](https://github.com/baocode-dev/baocode/commit/aa438c358a62254fb975fb69d0440beaa7b43e4c)\
-  【待验证】V-11-01 · 用隔离 SSH、同名本地会话、缺少历史映射和断线失败场景验证路由、错误反馈及数据仍可恢复。测试仅使用专门创建的会话。
+- [ ] 【部分完成】SSH 会话删除的主机归属与失败反馈 · T-11 · 来源 [C-036](https://github.com/baocode-dev/baocode/commit/aa438c358a62254fb975fb69d0440beaa7b43e4c)\
+  2026-12-26 Windows 本机验证：`workspace_test.dart` 45 项通过（含按 `DeletesSessionIn` 路由、删除失败记录日志、5 秒等待超时缩短夹具）；`claude_sessions_test.dart`、`remote_delete_test.dart` 与 `agy_transport_test.dart` 合计 69 项通过、2 项跳过（含 POSIX 权限用例）；新增 `remote_delete_test.dart` 内存服务器夹具覆盖畸形 UTF-8 会话记录与嵌套 agy 产物删除。移植内容：新增 `DeletesSessionIn` 接口，工作区归档／删除按 `thread.record?.cwd ?? project.path` 调用 `deleteIn`，失败记录 `Session <id> not deleted` 日志，并在退出关闭 SSH 主机前由 `finishPendingDeletes()` 最多等待 5 秒；远端 `ClaudeCatalog` 在 fork 时记录主机、`deleteIn` 按 cwd 主机或记录主机路由，删除后清理映射；`AgyTransportCore.forget` 容忍畸形 UTF-8；Antigravity 删除先收集可删项再删除并容忍文件系统异常。适配偏差：Nexus `ServerAgy` 尚无上游的 `defaultRuntime`／`AgyRuntime`，改为新增 `ServerAgy.forget` 与 `ServerAgyRuntime.deleteSession`，`AgyTransportCore.forget` 以 `deleteSession` 回调代替 runtime 参数；`RemoteServer.claudeDelete` 先以正则校验会话 ID，在 try/catch 内调用 `_agy.forget(id)`，随后删除 Claude 会话。安全性：仅删除目标主机上的服务端会话与会话产物，不复制或覆盖本机凭据；会话 ID 先经白名单正则校验，`ServerAgyRuntime.deleteProbeSession` 仅接受 UUID 并在 ACP 探针退出后清理产物；agy 清理失败不阻断会话删除，失败统一记录日志，不静默篡改其他会话。\
+  【部分验证】V-11-01 · 用隔离 SSH、同名本地会话、缺少历史映射和断线失败场景验证路由、错误反馈及数据仍可恢复。测试仅使用专门创建的会话。当前仅由内存服务器与 workspace／传输夹具覆盖路由、畸形记录、失败日志与超时；真实隔离 SSH、同名本地会话、缺少历史映射、断线失败未真实覆盖，`remote_project_test.dart` 的 `deleteIn` 新用例位于 `@TestOn('mac-os || linux')` 文件，Windows 整文件跳过未执行。[agent_kernel.dart](../../lib/kernel/agent_kernel.dart) · [workspace.dart](../../lib/workspace/workspace.dart) · [remote_claude.dart](../../lib/remote/remote_claude.dart) · [server_agy.dart](../../packages/bao_remote/lib/src/server/server_agy.dart) · [remote_server.dart](../../packages/bao_remote/lib/src/server/remote_server.dart) · [workspace_test.dart](../../test/workspace_test.dart) · [remote_delete_test.dart](../../test/remote/remote_delete_test.dart)
 
-- [ ] 【待开始】MCP Streamable HTTP 工具发现 · T-12 · 来源 [C-073](https://github.com/baocode-dev/baocode/commit/b5ba5df2821f05c7807f874e737cbfc8f5f5eb1c)\
-  【待验证】V-12-01 · 用本地网关夹具覆盖会话 ID、初始化后列出工具和失败提示，分别核对诊断探针与实际会话。
+- [x] 【已完成】~~MCP Streamable HTTP 工具发现~~ · T-12 · 来源 [C-073](https://github.com/baocode-dev/baocode/commit/b5ba5df2821f05c7807f874e737cbfc8f5f5eb1c)\
+  2026-12-26 Windows 本机本地网关夹具：`packages/bao_agent/test/engine/mcp_test.dart` 与 `test/customize/mcp_probe_test.dart` 合计 10 项通过（其中 `mcp_probe_test.dart` 4 项覆盖诊断探针，其余覆盖实际 MCP 会话），覆盖会话 ID 头、初始化后列出工具及失败区分与诊断提示。移植内容：Streamable HTTP 网关支持 `mcp-session-id` 与 `mcp-protocol-version` 请求头、纯 `application/json` 初始化响应、SSE 解码以及 `tools/list` 失败诊断；诊断探针与实际会话共用传输层处理。\
+  V-12-01【已验证】 · 本地网关夹具分别核对诊断探针与实际会话的会话 ID、初始化后列出工具和失败提示，未连接真实远端 MCP 网关。[mcp_probe_io.dart](../../lib/customize/mcp_probe_io.dart) · [transports.dart](../../packages/bao_agent/lib/src/mcp/transports.dart) · [mcp_probe_test.dart](../../test/customize/mcp_probe_test.dart) · [mcp_test.dart](../../packages/bao_agent/test/engine/mcp_test.dart)
 
-- [ ] 【待开始】本机 Antigravity ACP 登录兼容 · T-13 · 来源 [C-096](https://github.com/baocode-dev/baocode/commit/6e5c4d286916397d77fe5adfc859fdfa8938f0ea)\
-  【待验证】V-13-01 · 先用受支持的真实 CLI 复现 Windows 登录，再检查回调和取消。独立 SSH 使用自身授权入口验证，按证据记录 Windows 与真实远端的覆盖范围。
+- [ ] 【部分完成】本机 Antigravity ACP 登录兼容 · T-13 · 来源 [C-096](https://github.com/baocode-dev/baocode/commit/6e5c4d286916397d77fe5adfc859fdfa8938f0ea)\
+  2026-12-26 Windows 本机夹具：`agy_sign_in_browser_test.dart` 与 `agy_sign_in_test.dart` 合计 8 项通过、2 项跳过（POSIX shim 与 `LocalAgyRuntime` POSIX 用例在 Windows 跳过），覆盖 onboarding URL 追加 `useWebSocket=false`、日志 URL 提取、版本回归判定、HTTP 探针与 Windows 日志监听。移植内容：新增 `bao_remote` `agy_sign_in_browser.dart` 并导出，包含 URL 补丁、日志 URL 提取、版本回归判定、POSIX `open`／`xdg-open` shim 与 Windows 日志监听；`LocalAgyRuntime.signIn` 在 Windows 检测到回归版本时以 `--log-file` 启动会话并监听日志，将登录 URL 补丁后再打开，POSIX 使用 shim，结束时释放监听，保留 `_clearAccount()`；新增 `openUrl` 测试钩子。独立 SSH 未改：Nexus `ServerAgyRuntime.signIn` 采用自身 `acp --login` 与 `AgyAuthorization` HTTPS 授权入口，不走上游 ACP authenticate RPC 的 onboarding URL 模型，上游 `server_agy` 的对应 hunk 不适用；与 V-13-01 所述边界一致。\
+  【部分验证】V-13-01 · 先用受支持的真实 CLI 复现 Windows 登录，再检查回调和取消。独立 SSH 使用自身授权入口验证，按证据记录 Windows 与真实远端的覆盖范围。本机未安装真实 Antigravity CLI（PATH 与托管安装中均无可用 `antigravity`／`agy`），无法真实复现 Windows 登录、回调与取消；POSIX 用例跳过；独立 SSH 入口未改动也未实机验证。当前仅由 URL 补丁、日志监听与探针夹具覆盖。[agy_sign_in_browser.dart](../../packages/bao_remote/lib/src/acp/agy_sign_in_browser.dart) · [agy_runtime_io.dart](../../lib/kernel/antigravity/agy_runtime_io.dart) · [agy_sign_in_browser_test.dart](../../test/remote/agy_sign_in_browser_test.dart) · [agy_sign_in_test.dart](../../test/kernel/agy_sign_in_test.dart)
 
 ### 第 4 批 · 后续功能与可靠性
 

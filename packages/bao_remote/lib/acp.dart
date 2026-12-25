@@ -4,6 +4,7 @@ export 'src/acp/agy_launch.dart';
 export 'src/acp/agy_model_probe.dart';
 export 'src/acp/agy_quota.dart';
 export 'src/acp/agy_runtime.dart';
+export 'src/acp/agy_sign_in_browser.dart';
 export 'src/acp/agy_transport_core.dart';
 export 'src/acp/acp_to_claude.dart';
 export 'src/acp/agy_context.dart';

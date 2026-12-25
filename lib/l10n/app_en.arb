@@ -9479,5 +9479,62 @@
   "termCopyOnSelection": "Copy on Selection",
   "@termCopyOnSelection": {
     "description": "Terminal context menu toggle for copying selected text automatically."
+  },
+  "claudeSettingsGuardTitle": "Claude Code Settings Were Modified",
+  "claudeSettingsGuardLead": "External takeover or override entries were found in your Claude Code settings file. Modifying this file directly (or letting third-party tools take it over) can cause context size, model, or reasoning options to stop working.",
+  "claudeSettingsGuardSourceNote": "Likely written by {source}. Manage upstreams in Nexus's Settings → Models instead of modifying Claude Code's configuration file.",
+  "@claudeSettingsGuardSourceNote": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "claudeSettingsGuardGuidance": "Avoid modifying Claude Code's configuration file directly. Add and switch custom upstreams in Nexus's Settings → Models instead.",
+  "claudeSettingsGuardBackupNote": "Restoring defaults backs up the current file to settings.json.bak first and removes only the takeover and override entries above, keeping your plugins, permissions, hooks, and other settings intact.",
+  "claudeSettingsGuardKindGateway": "Gateway & auth takeover",
+  "claudeSettingsGuardKindModel": "Model & picker takeover",
+  "claudeSettingsGuardKindBehavior": "Context & reasoning override",
+  "claudeSettingsGuardRestore": "Restore Defaults",
+  "claudeSettingsGuardOpenModels": "Open Model Settings",
+  "claudeSettingsGuardIgnore": "Ignore",
+  "claudeSettingsGuardRestoreFailed": "Could not restore defaults: {error}",
+  "@claudeSettingsGuardRestoreFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "claudeSettingsGuardBanner": "{count, plural, =1{1 external override found in ~/.claude/settings.json, which may interfere with model or context choices.} other{{count} external overrides found in ~/.claude/settings.json, which may interfere with model or context choices.}}",
+  "@claudeSettingsGuardBanner": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "claudeSettingsGuardReview": "Review & Restore",
+  "claudeSettingsGuardReviewEnv": "View",
+  "claudeSettingsGuardEnvTitle": "System / shell environment variables",
+  "claudeSettingsGuardEnvNote": "The entries above come from your OS or shell environment (such as Windows user/system environment variables or shell profiles). Nexus cannot remove them automatically; remove them manually and restart Nexus.",
+  "claudeSettingsGuardEnvBanner": "{count, plural, =1{1 external override found in system/shell environment variables, which may interfere with Claude Code.} other{{count} external overrides found in system/shell environment variables, which may interfere with Claude Code.}}",
+  "@claudeSettingsGuardEnvBanner": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "claudeSettingsGuardBannerBoth": "{fileCount} in ~/.claude/settings.json and {envCount} in system environment variables may interfere with model or context choices.",
+  "@claudeSettingsGuardBannerBoth": {
+    "placeholders": {
+      "fileCount": {
+        "type": "int"
+      },
+      "envCount": {
+        "type": "int"
+      }
+    }
   }
 }

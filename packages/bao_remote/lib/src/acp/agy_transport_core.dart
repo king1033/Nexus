@@ -76,7 +76,7 @@ class AgyTransportCore {
   static Future<void> forget(
     String sessionId,
     String configDir, {
-    required AgyRuntime runtime,
+    required Future<void> Function(String sessionId) deleteSession,
   }) async {
     await _running[(p.normalize(configDir), sessionId)]?.stop();
     final ids = <String>{};
@@ -85,7 +85,15 @@ class AgyTransportCore {
       for (final project in projects.listSync().whereType<Directory>()) {
         final file = File('${project.path}/$sessionId.jsonl');
         if (!file.existsSync()) continue;
-        for (final line in await file.readAsLines()) {
+        final List<String> lines;
+        try {
+          lines = await file.readAsLines(
+            encoding: const Utf8Codec(allowMalformed: true),
+          );
+        } on FileSystemException {
+          continue;
+        }
+        for (final line in lines) {
           if (!line.contains('"$syncType"')) continue;
           try {
             if (jsonDecode(line) case {
@@ -101,7 +109,7 @@ class AgyTransportCore {
       }
     }
     for (final id in ids) {
-      await runtime.deleteSession(id);
+      await deleteSession(id);
     }
   }
 

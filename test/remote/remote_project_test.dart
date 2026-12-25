@@ -734,6 +734,22 @@ printf '%s\n' "$line"
         await catalog.delete('abc');
         expect(file.existsSync(), isFalse);
         expect(await claudeUsageOffByAt(location), isNull);
+        // Deleting a remote session that was never returned by sessionsIn
+        // (e.g. created during the current run) still deletes it on the host.
+        final freshFile = File(p.join(sessions.path, 'created-this-run.jsonl'))
+          ..writeAsStringSync(
+            '${jsonEncode({
+              'type': 'user',
+              'uuid': 'u2',
+              'sessionId': 'created-this-run',
+              'cwd': root,
+              'timestamp': '2026-10-05T10:00:00Z',
+              'message': {'role': 'user', 'content': 'Fresh remote session'},
+            })}\n',
+          );
+        expect(freshFile.existsSync(), isTrue);
+        await catalog.deleteIn('created-this-run', location);
+        expect(freshFile.existsSync(), isFalse);
       },
     );
 

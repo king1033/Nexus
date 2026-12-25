@@ -108,9 +108,11 @@ import 'platform/open_requests.dart';
 import 'platform/shell_command.dart';
 import 'search/conversation_search.dart';
 import 'search/search_palette.dart';
+import 'kernel/claude_code/claude_settings_guard.dart';
 import 'settings/app_settings.dart';
 import 'settings/data_dir_startup.dart';
 import 'settings/jsonc_file.dart';
+import 'settings/pages/claude_settings_guard_dialog.dart';
 import 'settings/pages/diagnostics_dialog.dart';
 import 'settings/pages/models_page.dart';
 import 'settings/pages/upstream_import_dialog.dart';
@@ -867,7 +869,23 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     if (!mounted) return;
     await offerOldDataDirRemoval(context);
     if (!mounted) return;
+    await _checkClaudeSettings();
+    if (!mounted) return;
     await _startTips();
+  }
+
+  /// Checks `~/.claude/settings.json` for external takeover/override entries
+  /// and prompts the user to review or restore defaults without ever modifying
+  /// the file automatically.
+  Future<void> _checkClaudeSettings() async {
+    final guard = ClaudeSettingsGuard.current;
+    await guard.inspect();
+    if (!mounted || !guard.shouldPrompt) return;
+    await showClaudeSettingsGuardDialog(
+      context,
+      guard: guard,
+      onOpenModels: () => unawaited(openSettings(SettingsSection.models)),
+    );
   }
 
   bool _channelWelcomeShown = false;

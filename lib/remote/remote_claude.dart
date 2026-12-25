@@ -193,13 +193,15 @@ Future<String> forkClaudeSession(
     );
   }
   final client = await SshHosts.instance[host].ready;
-  return client.claudeFork(
+  final forked = await client.claudeFork(
     id,
     into,
     before: before,
     after: after,
     title: title,
   );
+  ClaudeCatalog._hostOf[into] = host;
+  return forked;
 }
 
 /// The setting that keeps Claude Code from asking for the plan usage, as
@@ -217,7 +219,7 @@ Future<String?> claudeUsageOffByAt(String? cwd) async {
 
 /// Claude Code's sessions: this machine's, and those of a remote project's
 /// host, listed as that project's (their folders as locations).
-class ClaudeCatalog implements SessionCatalog, MovesSessions {
+class ClaudeCatalog implements SessionCatalog, MovesSessions, DeletesSessionIn {
   const ClaudeCatalog({this.local = const ClaudeStorage()});
 
   final ClaudeStorage local;
@@ -270,11 +272,17 @@ class ClaudeCatalog implements SessionCatalog, MovesSessions {
   }
 
   @override
-  Future<void> delete(String id) async {
-    final host = _hostOf[id];
+  Future<void> delete(String id) => _delete(id, host: _hostOf[id]);
+
+  @override
+  Future<void> deleteIn(String id, String cwd) =>
+      _delete(id, host: RemoteLocation.hostOf(cwd) ?? _hostOf[id]);
+
+  Future<void> _delete(String id, {String? host}) async {
     if (host == null) return local.delete(id);
     final client = await SshHosts.instance[host].ready;
     await client.claudeDelete(id);
+    _hostOf.remove(id);
   }
 }
 

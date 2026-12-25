@@ -305,6 +305,10 @@ class ServerAgyRuntime implements AgySessionRuntime {
     }
   }
 
+  /// Deletes what Antigravity kept on this host of the conversation [id]:
+  /// its artifacts under the server's private data directory.
+  Future<void> deleteSession(String id) => deleteProbeSession(id);
+
   /// Removes the artifacts of a probe session after its ACP process exits.
   Future<void> deleteProbeSession(String id) async {
     if (!RegExp(r'^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$')

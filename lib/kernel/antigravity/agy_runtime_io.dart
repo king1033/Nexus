@@ -4,14 +4,22 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:bao_remote/acp.dart'
-    show AgyProcessTransport, isAgySignInRequired, parseAgyUsageOutput;
+    show
+        AgyOnboardingLogWatcher,
+        AgyProcessTransport,
+        AgySignInBrowserShim,
+        isAgySignInRequired,
+        isAgyWebSocketOnboardingRegression,
+        parseAgyUsageOutput;
 import 'package:bao_remote/local.dart' show ClaudeEnvironment;
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 
 import '../../network/network_proxy_io.dart';
 import '../../platform/child_process_registry.dart';
 import '../../platform/data_dir.dart';
+import '../../workspace/editor_launcher.dart' show openExternal;
 import '../acp/acp_connection.dart';
 import 'agy_runtime.dart';
 
@@ -24,11 +32,14 @@ class LocalAgyRuntime implements AgyRuntime {
   LocalAgyRuntime({
     String? root,
     Future<Map<String, String>> Function()? environment,
+    @visibleForTesting Future<void> Function(String url)? openUrl,
   }) : _rootOverride = root,
-       _environment = environment ?? ClaudeEnvironment.of;
+       _environment = environment ?? ClaudeEnvironment.of,
+       _openUrlOverride = openUrl;
 
   final String? _rootOverride;
   final Future<Map<String, String>> Function() _environment;
+  final Future<void> Function(String url)? _openUrlOverride;
 
   String get root =>
       _rootOverride ?? p.join(DataDirectory.current.path, 'antigravity');
@@ -111,16 +122,20 @@ class LocalAgyRuntime implements AgyRuntime {
     return transport;
   }
 
-  Future<AgyProcessTransport> _launch(String cwd) async {
+  Future<AgyProcessTransport> _launch(
+    String cwd, {
+    Map<String, String>? environment,
+    List<String> extraArguments = const [],
+  }) async {
     await registry.reaped;
     final executable = await _executable();
     await Directory(home).create(recursive: true);
     try {
       final process = await Process.start(
         executable,
-        _acpArguments,
+        [..._acpArguments, ...extraArguments],
         workingDirectory: cwd,
-        environment: await _runEnvironment(),
+        environment: environment ?? await _runEnvironment(),
         includeParentEnvironment: Platform.isWindows,
       );
       _live.add(process);
@@ -621,11 +636,17 @@ class LocalAgyRuntime implements AgyRuntime {
 
   /// Runs [use] on an agy of its own, initialized, and ends it.
   Future<T> _session<T>(
-    Future<T> Function(AcpConnection connection) use,
-  ) async {
+    Future<T> Function(AcpConnection connection) use, {
+    Map<String, String>? environment,
+    List<String> extraArguments = const [],
+  }) async {
     dropSpare();
     await Directory(home).create(recursive: true);
-    final transport = await _launch(home);
+    final transport = await _launch(
+      home,
+      environment: environment,
+      extraArguments: extraArguments,
+    );
     final connection = _query(transport);
     try {
       await connection.request('initialize', agyHello).timeout(_wait);
@@ -636,23 +657,50 @@ class LocalAgyRuntime implements AgyRuntime {
   }
 
   @override
-  Future<void> signIn({Future<void>? cancel}) => _session((connection) async {
-    // Given up: its agy ended, the browser's sign-in with it.
-    unawaited(cancel?.then((_) => connection.close()));
-    try {
-      await connection
-          .request('authenticate', {'methodId': 'oauth-personal'})
-          .timeout(const Duration(minutes: 10));
-      _clearAccount();
-    } on TimeoutException {
-      throw const AgyUnavailable('Signing in to Antigravity timed out');
-    } on AcpError catch (error) {
-      throw AgyUnavailable(
-        'Signing in to Antigravity did not finish',
-        detail: error.message,
+  Future<void> signIn({Future<void>? cancel}) async {
+    final baseEnv = await _runEnvironment();
+    final shim = await AgySignInBrowserShim.prepare(baseEnv);
+    AgyOnboardingLogWatcher? logWatcher;
+    if (shim == null &&
+        Platform.isWindows &&
+        isAgyWebSocketOnboardingRegression(await version())) {
+      logWatcher = await AgyOnboardingLogWatcher.start(
+        onUrl: (url) async {
+          if (_openUrlOverride case final open?) {
+            await open(url);
+          } else {
+            await openExternal(url);
+          }
+        },
       );
     }
-  });
+    try {
+      await _session(
+        (connection) async {
+          // Given up: its agy ended, the browser's sign-in with it.
+          unawaited(cancel?.then((_) => connection.close()));
+          try {
+            await connection
+                .request('authenticate', {'methodId': 'oauth-personal'})
+                .timeout(const Duration(minutes: 10));
+            _clearAccount();
+          } on TimeoutException {
+            throw const AgyUnavailable('Signing in to Antigravity timed out');
+          } on AcpError catch (error) {
+            throw AgyUnavailable(
+              'Signing in to Antigravity did not finish',
+              detail: error.message,
+            );
+          }
+        },
+        environment: shim?.environment ?? baseEnv,
+        extraArguments: logWatcher?.arguments ?? const [],
+      );
+    } finally {
+      await logWatcher?.dispose();
+      await shim?.dispose();
+    }
+  }
 
   @override
   Future<void> signOut() => _session((connection) async {
@@ -674,10 +722,22 @@ class LocalAgyRuntime implements AgyRuntime {
     if (!data.existsSync()) return;
     // Wherever agy keeps it, by its id: `conversations/<id>.db` and its
     // journal, `brain/<id>`, `annotations/<id>.pbtxt`.
-    await for (final entity in data.list(recursive: true, followLinks: false)) {
-      if (!p.basename(entity.path).startsWith(sessionId)) continue;
+    final doomed = <FileSystemEntity>[];
+    try {
+      await for (final entity in data.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (p.basename(entity.path).startsWith(sessionId)) {
+          doomed.add(entity);
+        }
+      }
+    } on FileSystemException {
+      // Gone already or unreadable.
+    }
+    for (final entity in doomed) {
       try {
-        await entity.delete(recursive: true);
+        if (entity.existsSync()) await entity.delete(recursive: true);
       } on FileSystemException {
         // Gone already (a folder's, with it), or held: left.
       }

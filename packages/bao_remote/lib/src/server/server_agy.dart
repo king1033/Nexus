@@ -6,6 +6,7 @@ import '../acp/agy_launch.dart';
 import '../acp/agy_model_probe.dart';
 import '../acp/agy_runtime.dart' show AgyUnavailable;
 import '../acp/agy_transport_core.dart';
+import '../claude/claude_environment.dart';
 import '../acp/server_agy_runtime.dart';
 import '../protocol.dart';
 import '../rpc/resumable_channel.dart';
@@ -268,6 +269,18 @@ class ServerAgy {
     id = _streams.open(output.stream);
     _open[id] = core;
     return id;
+  }
+
+  /// Deletes what Antigravity kept on this host of the Claude Code
+  /// conversation [sessionId], its process ended first. Failures are the
+  /// caller's to guard so the conversation is deleted all the same.
+  Future<void> forget(String sessionId) async {
+    final configDir = await ClaudeEnvironment.configDir();
+    await AgyTransportCore.forget(
+      sessionId,
+      configDir,
+      deleteSession: _runtime.deleteSession,
+    );
   }
 
   Future<void> stopAll() async {

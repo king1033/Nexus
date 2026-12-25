@@ -42,7 +42,7 @@ class AgyTransport implements ClaudeCodeTransport {
   }) => AgyTransportCore.forget(
     sessionId,
     configDir,
-    runtime: runtime ?? desktop.AgyRuntime.local,
+    deleteSession: (runtime ?? desktop.AgyRuntime.local).deleteSession,
   );
 
   static Future<ClaudeCodeTransport> start(

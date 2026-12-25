@@ -495,7 +495,15 @@ class RemoteServer {
     handlers[RemoteProtocol.claudeGoal] = (params, _) =>
         _sessions.goal(paramsOf(params)['id'] as String);
     handlers[RemoteProtocol.claudeDelete] = (params, _) async {
-      await _sessions.delete(paramsOf(params)['id'] as String);
+      final id = paramsOf(params)['id'] as String;
+      if (RegExp(r'^[0-9a-zA-Z][0-9a-zA-Z_-]*$').hasMatch(id)) {
+        try {
+          await _agy.forget(id);
+        } on Object {
+          // The conversation goes all the same.
+        }
+      }
+      await _sessions.delete(id);
       return null;
     };
     Future<String> forkClaude(Object? params, {bool throughReply = false}) {

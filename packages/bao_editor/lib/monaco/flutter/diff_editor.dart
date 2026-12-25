@@ -29,6 +29,7 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -39,7 +40,8 @@ import 'document_snapshot.dart';
 import 'editor_scrollbar.dart';
 import 'editor_surface.dart';
 import 'editor_view_painters.dart';
-import 'viewport_layout.dart' show HiddenLineRanges, tabAdvances;
+import 'viewport_layout.dart'
+    show HiddenLineRanges, snapToDevicePixel, snappedEditorStrut, tabAdvances;
 import 'wheel_glide.dart';
 
 /// What the diff gives one of a diff editor's editors. Its editor shows no
@@ -407,6 +409,7 @@ class _DiffEditorState extends State<DiffEditor> {
     bool sideBySide,
     double lineHeight,
     TextScaler scaler,
+    double? devicePixelRatio,
   ) {
     final model = widget.model;
     final original = model.originalSnapshot;
@@ -453,6 +456,7 @@ class _DiffEditorState extends State<DiffEditor> {
       diff,
       lineHeight,
       scaler,
+      devicePixelRatio,
       widget.originalStyledLines,
       widget.style,
       widget.hideUnchanged,
@@ -478,6 +482,7 @@ class _DiffEditorState extends State<DiffEditor> {
             colors: widget.colors,
             style: widget.style,
             textScaler: scaler,
+            devicePixelRatio: devicePixelRatio,
             styledLines: widget.originalStyledLines,
             highlight: widget.highlight,
             numberOf: widget.originalLineNumberOf,
@@ -578,11 +583,12 @@ class _DiffEditorState extends State<DiffEditor> {
   EditorGutterGlyphs? _glyphs;
   Object? _glyphsKey;
 
-  EditorGutterGlyphs _glyphsFor(TextScaler scaler) {
+  EditorGutterGlyphs _glyphsFor(TextScaler scaler, double? devicePixelRatio) {
     final theme = widget.theme;
     final key = (
       widget.style,
       scaler,
+      devicePixelRatio,
       theme.lineNumberForeground,
       theme.activeLineNumberForeground,
     );
@@ -592,6 +598,7 @@ class _DiffEditorState extends State<DiffEditor> {
     return _glyphs = EditorGutterGlyphs(
       style: widget.style,
       textScaler: scaler,
+      devicePixelRatio: devicePixelRatio,
       foreground: theme.lineNumberForeground,
       activeForeground: theme.activeLineNumberForeground,
       placeholderForeground: theme.lineNumberForeground,
@@ -639,15 +646,18 @@ class _DiffEditorState extends State<DiffEditor> {
   @override
   Widget build(BuildContext context) {
     final scaler = MediaQuery.textScalerOf(context);
+    final pixelRatio = defaultTargetPlatform == TargetPlatform.windows
+        ? MediaQuery.maybeDevicePixelRatioOf(context)
+        : null;
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final height = constraints.maxHeight;
         final sideBySide =
             widget.sideBySide ?? width > DiffEditor.inlineBreakpoint;
-        final glyphs = _glyphsFor(scaler);
+        final glyphs = _glyphsFor(scaler, pixelRatio);
         final lineHeight = glyphs.lineHeight;
-        final sides = _sidesFor(sideBySide, lineHeight, scaler);
+        final sides = _sidesFor(sideBySide, lineHeight, scaler, pixelRatio);
         final content = math.max(
           0.0,
           width - (widget.overview ? DiffEditor.overviewWidth : 0),
@@ -814,6 +824,7 @@ inlineDiffParts(
   required DiffEditorColors colors,
   required TextStyle style,
   required TextScaler textScaler,
+  double? devicePixelRatio,
   Map<int, List<TextSpan>>? originalStyledLines,
   DiffHighlight highlight = DiffHighlight.characters,
   int tabSize = 4,
@@ -832,6 +843,7 @@ inlineDiffParts(
           colors: colors,
           style: style,
           textScaler: textScaler,
+          devicePixelRatio: devicePixelRatio,
           styledLines: originalStyledLines,
           highlight: highlight,
           tabSize: tabSize,
@@ -1525,6 +1537,7 @@ EditorViewZone _deletedCodeZone(
   required DiffEditorColors colors,
   required TextStyle style,
   required TextScaler textScaler,
+  double? devicePixelRatio,
   Map<int, List<TextSpan>>? styledLines,
   DiffHighlight highlight = DiffHighlight.characters,
   int Function(int line)? numberOf,
@@ -1544,6 +1557,7 @@ EditorViewZone _deletedCodeZone(
       styledLines: styledLines,
       style: style,
       textScaler: textScaler,
+      devicePixelRatio: devicePixelRatio,
       tabSize: tabSize,
       lineBackground: highlight == DiffHighlight.none
           ? null
@@ -1574,6 +1588,7 @@ class _DeletedCodePainter extends CustomPainter {
     required this.styledLines,
     required this.style,
     required this.textScaler,
+    this.devicePixelRatio,
     required this.lineBackground,
     required this.textBackground,
     this.words = false,
@@ -1586,6 +1601,7 @@ class _DeletedCodePainter extends CustomPainter {
   final Map<int, List<TextSpan>>? styledLines;
   final TextStyle style;
   final TextScaler textScaler;
+  final double? devicePixelRatio;
   final Color? lineBackground;
   final Color? textBackground;
 
@@ -1622,7 +1638,11 @@ class _DeletedCodePainter extends CustomPainter {
             for (final change in diff!.innerChanges ?? const <RangeMapping>[])
               if (!whole(change.originalRange)) change,
           ];
-    final strut = StrutStyle.fromTextStyle(style, forceStrutHeight: true);
+    final strut = snappedEditorStrut(
+      style,
+      textScaler,
+      devicePixelRatio: devicePixelRatio,
+    ).strut;
     for (var i = 0; i < count; i++) {
       final line = lines.startLineNumber + i;
       if (line > original.lineCount) break;
@@ -1683,7 +1703,16 @@ class _DeletedCodePainter extends CustomPainter {
           }
         }
       }
-      painter.paint(canvas, Offset(0, top + (lineHeight - painter.height) / 2));
+      painter.paint(
+        canvas,
+        Offset(
+          0,
+          snapToDevicePixel(
+            top + (lineHeight - painter.height) / 2,
+            devicePixelRatio,
+          ),
+        ),
+      );
       painter.dispose();
     }
   }
@@ -1697,6 +1726,7 @@ class _DeletedCodePainter extends CustomPainter {
       !identical(old.styledLines, styledLines) ||
       old.style != style ||
       old.textScaler != textScaler ||
+      old.devicePixelRatio != devicePixelRatio ||
       old.lineBackground != lineBackground ||
       old.textBackground != textBackground ||
       old.words != words ||

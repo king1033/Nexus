@@ -24645,6 +24645,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy on Selection'**
   String get termCopyOnSelection;
+
+  /// No description provided for @claudeSettingsGuardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Claude Code Settings Were Modified'**
+  String get claudeSettingsGuardTitle;
+
+  /// No description provided for @claudeSettingsGuardLead.
+  ///
+  /// In en, this message translates to:
+  /// **'External takeover or override entries were found in your Claude Code settings file. Modifying this file directly (or letting third-party tools take it over) can cause context size, model, or reasoning options to stop working.'**
+  String get claudeSettingsGuardLead;
+
+  /// No description provided for @claudeSettingsGuardSourceNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Likely written by {source}. Manage upstreams in Nexus\'s Settings → Models instead of modifying Claude Code\'s configuration file.'**
+  String claudeSettingsGuardSourceNote(String source);
+
+  /// No description provided for @claudeSettingsGuardGuidance.
+  ///
+  /// In en, this message translates to:
+  /// **'Avoid modifying Claude Code\'s configuration file directly. Add and switch custom upstreams in Nexus\'s Settings → Models instead.'**
+  String get claudeSettingsGuardGuidance;
+
+  /// No description provided for @claudeSettingsGuardBackupNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Restoring defaults backs up the current file to settings.json.bak first and removes only the takeover and override entries above, keeping your plugins, permissions, hooks, and other settings intact.'**
+  String get claudeSettingsGuardBackupNote;
+
+  /// No description provided for @claudeSettingsGuardKindGateway.
+  ///
+  /// In en, this message translates to:
+  /// **'Gateway & auth takeover'**
+  String get claudeSettingsGuardKindGateway;
+
+  /// No description provided for @claudeSettingsGuardKindModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Model & picker takeover'**
+  String get claudeSettingsGuardKindModel;
+
+  /// No description provided for @claudeSettingsGuardKindBehavior.
+  ///
+  /// In en, this message translates to:
+  /// **'Context & reasoning override'**
+  String get claudeSettingsGuardKindBehavior;
+
+  /// No description provided for @claudeSettingsGuardRestore.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore Defaults'**
+  String get claudeSettingsGuardRestore;
+
+  /// No description provided for @claudeSettingsGuardOpenModels.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Model Settings'**
+  String get claudeSettingsGuardOpenModels;
+
+  /// No description provided for @claudeSettingsGuardIgnore.
+  ///
+  /// In en, this message translates to:
+  /// **'Ignore'**
+  String get claudeSettingsGuardIgnore;
+
+  /// No description provided for @claudeSettingsGuardRestoreFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not restore defaults: {error}'**
+  String claudeSettingsGuardRestoreFailed(String error);
+
+  /// No description provided for @claudeSettingsGuardBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 external override found in ~/.claude/settings.json, which may interfere with model or context choices.} other{{count} external overrides found in ~/.claude/settings.json, which may interfere with model or context choices.}}'**
+  String claudeSettingsGuardBanner(int count);
+
+  /// No description provided for @claudeSettingsGuardReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Review & Restore'**
+  String get claudeSettingsGuardReview;
+
+  /// No description provided for @claudeSettingsGuardReviewEnv.
+  ///
+  /// In en, this message translates to:
+  /// **'View'**
+  String get claudeSettingsGuardReviewEnv;
+
+  /// No description provided for @claudeSettingsGuardEnvTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'System / shell environment variables'**
+  String get claudeSettingsGuardEnvTitle;
+
+  /// No description provided for @claudeSettingsGuardEnvNote.
+  ///
+  /// In en, this message translates to:
+  /// **'The entries above come from your OS or shell environment (such as Windows user/system environment variables or shell profiles). Nexus cannot remove them automatically; remove them manually and restart Nexus.'**
+  String get claudeSettingsGuardEnvNote;
+
+  /// No description provided for @claudeSettingsGuardEnvBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 external override found in system/shell environment variables, which may interfere with Claude Code.} other{{count} external overrides found in system/shell environment variables, which may interfere with Claude Code.}}'**
+  String claudeSettingsGuardEnvBanner(int count);
+
+  /// No description provided for @claudeSettingsGuardBannerBoth.
+  ///
+  /// In en, this message translates to:
+  /// **'{fileCount} in ~/.claude/settings.json and {envCount} in system environment variables may interfere with model or context choices.'**
+  String claudeSettingsGuardBannerBoth(int fileCount, int envCount);
 }
 
 class _AppLocalizationsDelegate
