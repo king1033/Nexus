@@ -2445,7 +2445,9 @@ class ClaudeCodeKernel
           (true, _) when message['agy_error'] == 'sign_in_required' =>
             _agyLoginHint(host),
           (false, final host?)
-              when _launchedProvider.isEmpty && _notLoggedIn(error) =>
+              when _launchedProvider.isEmpty &&
+                  !_isPermissionError(message) &&
+                  _notLoggedIn(error) =>
             '$error\n\n${remoteLoginHint(host)}',
           _ => error,
         };
@@ -3237,9 +3239,20 @@ class ClaudeCodeKernel
     }
   }
 
-  /// Whether [text] says Claude Code is not logged in.
+  /// Whether a `result` error message is an authenticated permission denial
+  /// (e.g. HTTP 403 `oauth_not_allowed_for_organization`), not a missing login.
+  static bool _isPermissionError(Map<String, Object?> message) =>
+      message['api_error_type'] == 'permission_error' ||
+      message['api_error_code'] == 'oauth_not_allowed_for_organization';
+
+  /// Whether [text] says Claude Code is not logged in (excluding authenticated
+  /// organization-policy denials that mention "API key" as an alternative).
   static bool _notLoggedIn(String text) {
     final lower = text.toLowerCase();
+    if (lower.contains('disabled claude subscription access') ||
+        lower.contains('oauth_not_allowed_for_organization')) {
+      return false;
+    }
     return lower.contains('login') ||
         lower.contains('api key') ||
         lower.contains('authenticat');

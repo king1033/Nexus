@@ -1,6 +1,6 @@
 # BaoCode 下一轮同步工作台账
 
-**状态：已完成范围评估，施工待开始。** 2026-12-19 完成首次增量评估，2026-12-25 完成第二次增量评估（新增 C-124 至 C-322），保留原 6 批方案、首轮 15 项任务和既有编号；新增任务 T-41 至 T-60 分别归入第 4、5、6 批。首轮按第 1 至 3 批推进，第 4、5 批跟踪后续适配，第 6 批列出恢复条件。
+**状态：首轮施工进行中，第 1 批 7 项已完成本地实现与定向/夹具验证（部分验收范围未验，见各任务）。** 2026-12-19 完成首次增量评估，2026-12-25 完成第二次增量评估（新增 C-124 至 C-322），保留原 6 批方案、首轮 15 项任务和既有编号；新增任务 T-41 至 T-60 分别归入第 4、5、6 批。首轮按第 1 至 3 批推进，第 4、5 批跟踪后续适配，第 6 批列出恢复条件。2026-12-26 完成 T-01 至 T-05、T-36、T-37 的本地实现与定向/夹具验证，首轮尚余 8 项待推进。
 
 ## 上游来源
 
@@ -10,10 +10,10 @@
 
 ## 执行与验收
 
-- 共 60 项施工任务，其中首轮（第 1 至 3 批）15 项，覆盖 18 条上游提交及 Nexus 版本一致性修复；第 4 批 28 项，跟踪 93 条功能或可靠性改动；第 5 批 8 项，跟踪 36 条产品适配；第 6 批 9 项，89 条提交以暂缓为主要处置；其余 86 条按不移植、归并或跳过处理。提交数量按主要处置去向统计，跨任务引用和部分暂缓范围不重复计数。2026-12-25 第二次增量评估新增任务 T-41 至 T-60，其余新增提交并入既有任务。
+- 共 60 项施工任务，其中首轮（第 1 至 3 批）15 项，覆盖 18 条上游提交及 Nexus 版本一致性修复；第 4 批 28 项，跟踪 93 条功能或可靠性改动；第 5 批 8 项，跟踪 36 条产品适配；第 6 批 9 项，89 条提交以暂缓为主要处置；其余 86 条按不移植、归并或跳过处理。提交数量按主要处置去向统计，跨任务引用和部分暂缓范围不重复计数。2026-12-25 第二次增量评估新增任务 T-41 至 T-60，其余新增提交并入既有任务。2026-12-26 第 1 批 7 项已完成本地实现与定向/夹具验证，首轮尚余 8 项；任务总数与处置统计口径不变。
 - `C` 指上游提交，`T` 指施工任务，`V` 指验收任务。提交条目反链至所属施工批次，可按编号定位。状态优先原位更新，带日期的进展与验收结果追加在原任务下，记录环境、对象、通过与未验范围、证据链接。复选框在任务完成时勾选，仅给完成标题加删除线。
 - 首轮 Windows 候选核对安装 ID、`nexus://`、`nexus.cmd`、默认数据目录、扩展公钥与黄色「Nexus」标签组的共享和撤销。安装包验收绑定构建 SHA 与 EXE 哈希，SSH 和手机记录实际测试环境。[移植工作流](../../workflows/development-workflow.md#上游移植与台账) · [Windows 候选包验收](../../workflows/development-workflow.md#windows-候选包验收)
-- 原评估时已复现版本一致性测试失败，manifest 为 `2.0.13+46`，运行时常量为 `2.0.12+45`。原回复建议和图片引用定向测试共 29 项通过。2026-12-19 与 2026-12-25 两次增量评估核对了 GitHub 提交补丁及当前 Nexus 源码，版本不一致仍存在；两次增量的评估均未开展移植或复跑工程测试。上游自动轮次看门狗方案在引入后次日由 C-277 整体撤回，不作为施工目标；插件宿主与 Obsidian Indigo 后续改动按暂缓跟踪。施工后的验证结果随各任务回写。[版本测试](../../test/update/version_test.dart) · [回复建议测试](../../test/chat/reply_suggestions_test.dart) · [图片引用测试](../../test/chat/image_references_test.dart)
+- 原评估时已复现版本一致性测试失败，manifest 为 `2.0.13+46`，运行时常量为 `2.0.12+45`。原回复建议和图片引用定向测试共 29 项通过。2026-12-19 与 2026-12-25 两次增量评估核对了 GitHub 提交补丁及当前 Nexus 源码，版本不一致仍存在；两次增量的评估均未开展移植或复跑工程测试。2026-12-26 完成第 1 批 7 项本地实现与定向/夹具验证，逐项结果和未验范围见各任务。上游自动轮次看门狗方案在引入后次日由 C-277 整体撤回，不作为施工目标；插件宿主与 Obsidian Indigo 后续改动按暂缓跟踪。施工后的验证结果随各任务回写。[版本测试](../../test/update/version_test.dart) · [回复建议测试](../../test/chat/reply_suggestions_test.dart) · [图片引用测试](../../test/chat/image_references_test.dart)
 
 ## 按批次查看任务
 
@@ -21,26 +21,28 @@
 
 ### 第 1 批 · 首轮局部修复
 
-- [ ] 【待开始】SSH 订阅错误分类 · T-01 · 来源 [C-024](https://github.com/baocode-dev/baocode/commit/01ed213de48b5b09f3234ae1ef0e04017bd524a9)\
-  【待验证】V-01-01 · 403 组织停用保留原错误，普通未登录仍提示登录，其他 403 不误判。使用隔离夹具核对三个分支。
+- [x] 【已完成】~~SSH 订阅错误分类~~ · T-01 · 来源 [C-024](https://github.com/baocode-dev/baocode/commit/01ed213de48b5b09f3234ae1ef0e04017bd524a9)\
+  2026-12-26 Windows 本机 SSH 隔离夹具通过 2 项定向用例：403 组织停用保留原错误，普通未登录 403 仍追加登录提示，permission_error 与其他 403 不误判。[kernel_test.dart](../../test/kernel_test.dart) · V-01-01【已验证】
 
-- [ ] 【待开始】内置代理停止原因 · T-02 · 来源 [C-043](https://github.com/baocode-dev/baocode/commit/2dba83303fd4206cb1b0327d0f536c5d7dcbc421)\
-  【待验证】V-02-01 · 拒绝和上下文超限能分别提示，正常完成和未知原因保持兼容。在本机流式与非流式夹具验证。
+- [x] 【已完成】~~内置代理停止原因~~ · T-02 · 来源 [C-043](https://github.com/baocode-dev/baocode/commit/2dba83303fd4206cb1b0327d0f536c5d7dcbc421)\
+  2026-12-26 Windows 本机夹具：`edges_test.dart` 20 项通过，refusal 与 model_context_window_exceeded 分别提示并跳过工具，正常完成与未知 stop_reason 兼容；`responses_response_test.dart` 100 项通过，流式与非流式均锁定 refusal、model_context_window_exceeded 透传。[edges_test.dart](../../packages/bao_agent/test/engine/edges_test.dart) · [responses_response_test.dart](../../test/models/proxy/translate/responses_response_test.dart) · V-02-01【已验证】
 
-- [ ] 【待开始】回复建议嵌套方括号 · T-03 · 来源 [C-055](https://github.com/baocode-dev/baocode/commit/3dcc46bea75c9c1a1d26c523fbec21fe8ff8710c) · [C-301](https://github.com/baocode-dev/baocode/commit/dc4e97d3dc52fe762b8e623bb339dfb596468a97)\
-  【待验证】V-03-01 · 嵌套方括号、未闭合流式输入、空 `[next-button]` 标记、代码块和普通标签均有回归，保留 Nexus 的尾部识别行为。
+- [x] 【已完成】~~回复建议嵌套方括号~~ · T-03 · 来源 [C-055](https://github.com/baocode-dev/baocode/commit/3dcc46bea75c9c1a1d26c523fbec21fe8ff8710c) · [C-301](https://github.com/baocode-dev/baocode/commit/dc4e97d3dc52fe762b8e623bb339dfb596468a97)\
+  2026-12-26 Windows 本机夹具通过 30 项：覆盖嵌套方括号、行内代码孤立括号、未闭合流式输入、fenced code 保留、空 `[next-button]` 与 legacy XML 标签回归。实现保留 Nexus 尾部识别架构（`_tailOf`／`_matchTailFrom`），引入上游 C-055／C-301 的平衡括号扫描与空 token 处理；中段独立按钮行只剥离不出建议，是有意保留的既有行为差异并由测试锁定。[reply_suggestions_test.dart](../../test/chat/reply_suggestions_test.dart) · V-03-01【已验证】
 
-- [ ] 【待开始】输入框草稿图片 · T-04 · 来源 [C-098](https://github.com/baocode-dev/baocode/commit/8fbc7f50577bc4b74a66c91ed95dab783ae4d707)\
-  【待验证】V-04-01 · 粘贴、撤销、重做及关闭重开后，草稿只保存仍被引用的图片，撤销栈能够恢复图片。
+- [x] 【已完成】~~输入框草稿图片~~ · T-04 · 来源 [C-098](https://github.com/baocode-dev/baocode/commit/8fbc7f50577bc4b74a66c91ed95dab783ae4d707)\
+  2026-12-26 Windows 本机测试夹具通过 7 项（沿用文件既有 `TargetPlatform.macOS` 变体）：粘贴、撤销、重做及关闭重开后草稿只保存仍被引用图片，撤销栈可恢复图片。[image_references_test.dart](../../test/chat/image_references_test.dart) · V-04-01【已验证】
 
-- [ ] 【待开始】Nexus 版本显示一致性 · T-05 · 来源 [版本一致性测试](../../test/update/version_test.dart) · [版本声明](../../pubspec.yaml)\
-  【待验证】V-05-01 · 按 manifest 修复关于页与运行时版本不一致。复跑版本测试并核对关于页。已复现预期 2.0.13+46、实际 2.0.12+45。
+- [x] 【已完成】~~Nexus 版本显示一致性~~ · T-05 · 来源 [版本一致性测试](../../test/update/version_test.dart) · [版本声明](../../pubspec.yaml)\
+  2026-12-26 `appVersionString` 已按 `pubspec.yaml` 修正为 `2.0.13+46`（此前为 `2.0.12+45`），关于页经 `currentAppVersion.marketing/build` 显示该版本；`version_test.dart` 5 项通过。未实机启动 GUI 截图核对关于页，仅核对源码引用。[version.dart](../../lib/update/version.dart) · [about_page.dart](../../lib/settings/pages/about_page.dart) · [version_test.dart](../../test/update/version_test.dart) · V-05-01【部分验证】
 
-- [ ] 【待开始】Windows 文件与 Shell 权限边界加固 · T-36 · 来源 [C-111](https://github.com/baocode-dev/baocode/commit/5def965b94f80783daaf66947abf0a57e74e5f3d)（权限部分）\
-  【待验证】V-36-01 · 先复现 Windows 盘符、反斜杠、盘符相对路径、`NUL`、工作目录及重定向的识别问题，覆盖正常项目路径、越界路径、拒绝与询问规则，保持现有权限规则优先级。只提取路径及命令权限检查的修复，无规则表的自动授权启发式不得替换完整权限引擎。SSH 插件架构部分留在 T-35。
+- [x] 【已完成】~~Windows 文件与 Shell 权限边界加固~~ · T-36 · 来源 [C-111](https://github.com/baocode-dev/baocode/commit/5def965b94f80783daaf66947abf0a57e74e5f3d)（权限部分）\
+  2026-12-26 先复现双引号反斜杠被吞及越界盘符／盘符相对路径被放行，再移植 `_findOutsidePath` 与 `ShellCommand` 双引号转义修复；保留 `PermissionEngine` 的 deny→ask→工具检查→模式→allow 规则优先级，未以无规则表启发式替换引擎。`checkBashAutoAllow` 保持上游行为并强化文档，明确只镜像 `checkBash` 内置检查、不含规则表与 `isProtectedPath`、不得作为唯一权限门禁。[permission_engine.dart](../../packages/bao_agent/lib/src/permissions/permission_engine.dart) · [permissions_units_test.dart](../../packages/bao_agent/test/units/permissions_units_test.dart)\
+  2026-12-26 Windows 本机 `permissions_units_test.dart` 16 项通过：`checkBashAutoAllow` 的 POSIX／Windows 两组以显式参数覆盖工作目录、重定向、盘符、反斜杠、盘符相对路径、UNC 与 `NUL`；`PermissionEngine` 用例在本机执行通用断言及 Windows 分支（盘符相对、反斜杠、UNC、`NUL`、allow／ask／deny 优先级），其 POSIX allow 规则分支未在本机执行。NUL 实际覆盖形态：测试覆盖大写 `NUL`（helper 只读命令与引擎只读／`acceptEdits` 命令）；小写 `nul` 因 `ShellCommand.redirectsOnlyToNull` 只认大写，在只读分支不放行（引擎判 Ask），helper 的 `isNullDevice` 分支大小写不敏感，此上游既有不一致仅记录、未改行为。\
+  2026-12-26 另复跑 `permissions_test.dart`：16 项通过、1 项跳过（hook 用例）、1 项失败（`permissions_test.dart:250` 从 `jsonEncode` 字符串正则提取路径得双反斜杠，`:272` 与原始 input 比较，属既有测试缺陷，与本次改动无关，未改该测试文件）。[permissions_test.dart](../../packages/bao_agent/test/engine/permissions_test.dart) · V-36-01【部分验证】
 
-- [ ] 【待开始】内置 Bot 用户 MCP 工具发现 · T-37 · 来源 [C-123](https://github.com/baocode-dev/baocode/commit/1be35ce1ecf48ba534255c69ca4199bb5d698bdb)\
-  【待验证】V-37-01 · 使用本地 MCP 夹具核对受限工具列表且启用用户服务器时能够发现并调用获准工具；关闭用户服务器、聊天专用 Bot 和拒绝规则仍受限制，无工具列表限制的会话保持原行为。与 T-12 的网关工具发现分别验收。
+- [x] 【已完成】~~内置 Bot 用户 MCP 工具发现~~ · T-37 · 来源 [C-123](https://github.com/baocode-dev/baocode/commit/1be35ce1ecf48ba534255c69ca4199bb5d698bdb)\
+  2026-12-26 受限工具列表且启用用户服务器时追加 `mcp__`，关闭用户服务器仍只提供 `mcp__<sdkServer>`，无工具列表限制保持 `null`，`strictMcpConfig` 语义不变。Windows 本机 `mcp_content_test.dart` 5 项通过（本地 MCP 夹具：发现并调用获准工具，拒绝规则过滤 `mcp__media__broken`，无 `mcp__` 前缀不提供用户工具）；`dart_core_mcp_tools_test.dart` 1 项通过（纯 Dart `DartCoreTransport.engineOptions` 边界，已从 `@TestOn('mac-os || linux')` 的 `claude_core_setting_test.dart` 迁至无平台注解文件，Windows 直接执行）；`bots_test.dart` 61 项通过（既有聊天专用 Bot 分支）。`claude_core_setting_test.dart` 原文件在 Windows 因平台注解仍整文件跳过，其 macOS／Linux 用例未在 Windows 执行；T-12 网关工具发现另行验收。[mcp_content_test.dart](../../packages/bao_agent/test/engine/mcp_content_test.dart) · [dart_core_mcp_tools_test.dart](../../test/kernel/dart_core_mcp_tools_test.dart) · V-37-01【部分验证】
 
 ### 第 2 批 · Windows 候选兼容
 

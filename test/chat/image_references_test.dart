@@ -176,6 +176,66 @@ void main() {
     expect(_shown(tester), [1, 2]);
   }, variant: _macOS);
 
+  testWidgets('undoing a pasted image leaves no image in the draft, and '
+      'redo brings it back', (tester) async {
+    final session = await _pump(tester);
+    await _pasteImages(tester, 1);
+    expect(session.draft.images, hasLength(1));
+
+    final controller = _controller(tester);
+    controller.undo();
+    await tester.pump();
+
+    expect(_content(tester), isEmpty);
+    expect(_shown(tester), isEmpty);
+    expect(session.draft.images, isEmpty);
+
+    controller.redo();
+    await tester.pump();
+    expect(_content(tester), '<1>');
+    expect(_shown(tester), [1]);
+    expect(session.draft.images.map((image) => image.number), [1]);
+  }, variant: _macOS);
+
+  testWidgets('closing and reopening the composer keeps only the images '
+      'still referenced by the draft', (tester) async {
+    final session = await _pump(tester);
+    _type(tester, '看');
+    await tester.pump();
+    await _pasteImages(tester, 2);
+    expect(_content(tester), '看 <1> <2>');
+    expect(_shown(tester), [1, 2]);
+    expect(session.draft.images.map((image) => image.number), [1, 2]);
+
+    // Delete the first reference: the draft no longer holds its image.
+    await _apart(tester);
+    final controller = _controller(tester);
+    final first = controller.embeds.first;
+    controller.replace(
+      first.start,
+      first.end,
+      '',
+      selection: TextSelection.collapsed(offset: first.start),
+    );
+    await tester.pump();
+    expect(_shown(tester), [2]);
+    expect(session.draft.images.map((image) => image.number), [2]);
+
+    // Close and reopen: the draft comes back with only the image it refers to.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: ChatScreen(session: session),
+      ),
+    );
+    await tester.pump();
+    expect(_content(tester), '看  <2>');
+    expect(_shown(tester), [2]);
+    expect(session.draft.images.map((image) => image.number), [2]);
+  }, variant: _macOS);
+
   testWidgets('sends its text with the references, and the images they '
       'refer to, numbered on from the conversation', (tester) async {
     final session = await _pump(tester);

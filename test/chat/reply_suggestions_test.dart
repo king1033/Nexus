@@ -151,6 +151,156 @@ void main() {
       expect(back.text, 'ok');
       expect(back.suggestions, ['a', 'b']);
     });
+
+    test('nested square brackets inside buttons are parsed', () {
+      final raw =
+          '（刚建好的发布单还没部署的话，可以一起推上去再发。）\n\n'
+          '${_btn('前后端一起修，补单测，bw-go准备重新发一版')} '
+          '${_btn('只修 bw-go 的 dependence.go 先让线上联动生效')} '
+          '${_btn('检查全空间还有多少报表用裸 [dependence] 联动')}';
+      expect(ReplySuggestions.strip(raw), '（刚建好的发布单还没部署的话，可以一起推上去再发。）');
+      expect(ReplySuggestions.of(raw), [
+        '前后端一起修，补单测，bw-go准备重新发一版',
+        '只修 bw-go 的 dependence.go 先让线上联动生效',
+        '检查全空间还有多少报表用裸 [dependence] 联动',
+      ]);
+
+      final deeper =
+          '好了\n'
+          '${_btn('把 [foo] 和 [bar] 都改了')} '
+          '${_btn('检查 a[b[0]] 越界')}';
+      expect(ReplySuggestions.strip(deeper), '好了');
+      expect(ReplySuggestions.of(deeper), [
+        '把 [foo] 和 [bar] 都改了',
+        '检查 a[b[0]] 越界',
+      ]);
+
+      // Multiline tail with nested brackets.
+      final lines =
+          '改好了。\r\n'
+          '- ${_btn('检查裸 [dependence] 联动')}\r\n'
+          '2. [$_b：把 [foo] 改成 \\[bar\\]]';
+      expect(ReplySuggestions.strip(lines), '改好了。');
+      expect(ReplySuggestions.of(lines), [
+        '检查裸 [dependence] 联动',
+        '把 [foo] 改成 \\[bar\\]',
+      ]);
+
+      // Standalone mid-text button line with nested brackets is cleaned, but
+      // Nexus only offers suggestions at the tail.
+      final mid =
+          '前文\n\n'
+          '${_btn('方案一')} ${_btn('检查裸 [dependence] 联动')}\n\n'
+          '补充说明。';
+      expect(ReplySuggestions.strip(mid), '前文\n\n补充说明。');
+      expect(ReplySuggestions.of(mid), isEmpty);
+    });
+
+    test(
+      'unmatched brackets inside inline code spans in a button stay intact',
+      () {
+        final raw =
+            '好了\n'
+            '${_btn('把 `[` 改成 `(`')} '
+            '${_btn('处理孤立的 `]` 符号')} '
+            '${_btn('查一下 ``a]b`` 的解析')} '
+            '${_btn('去掉多余的 ` 字符')}';
+        expect(ReplySuggestions.strip(raw), '好了');
+        expect(ReplySuggestions.of(raw), [
+          '把 `[` 改成 `(`',
+          '处理孤立的 `]` 符号',
+          '查一下 ``a]b`` 的解析',
+          '去掉多余的 ` 字符',
+        ]);
+      },
+    );
+
+    test(
+      'streaming button with nested brackets stays hidden until outer closes',
+      () {
+        for (final tail in [
+          '[$_b:检查裸 [dependence',
+          '[$_b:检查裸 [dependence]',
+          '[$_b:检查裸 [dependence] 联动',
+          '[$_b:处理 `]`',
+          '[$_b:处理 `]` 符号',
+        ]) {
+          final raw = '好了\n${_btn('先这样')} $tail';
+          expect(ReplySuggestions.strip(raw), '好了');
+          expect(ReplySuggestions.of(raw), ['先这样']);
+        }
+      },
+    );
+
+    test('nested brackets in fenced code stay visible', () {
+      final raw = '示例\n```text\n${_btn('检查 [dependence] 联动')}';
+      expect(ReplySuggestions.strip(raw), raw);
+      expect(ReplySuggestions.of(raw), isEmpty);
+      final closed =
+          '```text\n${_btn('检查 [dependence] 联动')}\n```\n'
+          '${_btn('继续 [dependence] 联动')}';
+      expect(
+        ReplySuggestions.strip(closed),
+        '```text\n${_btn('检查 [dependence] 联动')}\n```',
+      );
+      expect(ReplySuggestions.of(closed), ['继续 [dependence] 联动']);
+    });
+
+    test('earlier inline-code or prose mentions do not block tail buttons', () {
+      final raw =
+          '格式是 `${_btn('例子')}`，正文里也可以写 ${_btn('占位')} 接着说。\n\n'
+          '${_btn('继续')} ${_btn('检查 [dependence] 联动')}';
+      expect(
+        ReplySuggestions.strip(raw),
+        '格式是 `${_btn('例子')}`，正文里也可以写 ${_btn('占位')} 接着说。',
+      );
+      expect(ReplySuggestions.of(raw), ['继续', '检查 [dependence] 联动']);
+    });
+
+    test('bare empty [next-button] tokens do not break adjacent suggestions '
+        '(#1580)', () {
+      // Exact #1580 layout: bare token between valid tail suggestions.
+      final raw =
+          '……正文……\n\n'
+          '${_btn('选项甲')} [$_b] ${_btn('选项乙')} ${_btn('选项丙')}';
+      expect(ReplySuggestions.strip(raw), '……正文……');
+      expect(ReplySuggestions.of(raw), ['选项甲', '选项乙', '选项丙']);
+
+      // At start, middle, end, and mixed with empty [next-button:].
+      final mixed =
+          'ok\n[$_b] ${_btn('a')} ${_btn('')} [$_b] ${_btn('b')} [$_b]';
+      expect(ReplySuggestions.strip(mixed), 'ok');
+      expect(ReplySuggestions.of(mixed), ['a', 'b']);
+
+      // Standalone mid-text line with prose after.
+      final mid = '前文\n\n${_btn('选项甲')} [$_b] ${_btn('选项乙')}\n\n后文';
+      expect(ReplySuggestions.strip(mid), '前文\n\n后文');
+      expect(ReplySuggestions.of(mid), isEmpty);
+
+      // Alone on the last line or after an earlier mid-text block.
+      expect(ReplySuggestions.strip('正文\n\n[$_b]'), '正文');
+      expect(ReplySuggestions.of('正文\n\n[$_b]'), isEmpty);
+      expect(
+        ReplySuggestions.strip('前文\n\n${_btn('旧建议')}\n\n后文\n\n[$_b]'),
+        '前文\n\n后文',
+      );
+      expect(
+        ReplySuggestions.of('前文\n\n${_btn('旧建议')}\n\n后文\n\n[$_b]'),
+        isEmpty,
+      );
+
+      // Bare token in prose, inline code, fenced code, or lookalike names stay.
+      for (final intact in [
+        '正文中写 [$_b] 接着说。',
+        '格式是 `[$_b]`',
+        '```\n[$_b]\n```',
+        'ok\n[${_b}s:a]',
+        'ok\n[$_b-x]',
+      ]) {
+        expect(ReplySuggestions.strip(intact), intact);
+        expect(ReplySuggestions.of(intact), isEmpty);
+      }
+    });
   });
 
   group('in the text (legacy XML tag compatibility)', () {

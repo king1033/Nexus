@@ -6364,6 +6364,107 @@ See the report.
       kernel.dispose();
     });
 
+    test('org-disabled Claude subscription 403 on SSH does not append '
+        'keychain/not-logged-in hint', () async {
+      late FakeCli cli;
+      final transcript = Transcript();
+      final kernel = ClaudeCodeKernel(
+        MockKernels.claudeCode,
+        const KernelContext(cwd: 'ssh://home-imac/Users/me/p'),
+        start: (_) async => cli = FakeCli(),
+      );
+      final sub = kernel.events.listen(transcript.apply);
+      addTearDown(sub.cancel);
+      kernel.send(const KernelTurn(id: 'u1', text: 'hi'));
+      await pumpEventQueue();
+      const orgError =
+          'Your organization has disabled Claude subscription access for '
+          'Claude Code · Use an Anthropic API key instead, or ask your admin '
+          'to enable access';
+      cli.push({
+        'type': 'result',
+        'subtype': 'success',
+        'is_error': true,
+        'api_error_status': 403,
+        'api_error_code': 'oauth_not_allowed_for_organization',
+        'api_error_type': 'permission_error',
+        'result': orgError,
+      });
+      await pumpEventQueue();
+      final notice = shown(transcript).last;
+      expect(notice, 'notice error: $orgError');
+      expect(notice, isNot(contains('security unlock-keychain')));
+      expect(notice, isNot(contains('not logged in')));
+
+      // Even on stderr exit without structured fields, the org-disabled phrase
+      // must not be rewritten to the not-logged-in hint.
+      cli.push(ClaudeExit.message(1, orgError));
+      await pumpEventQueue();
+      expect(
+        kernel.health.message,
+        isNot(contains('security unlock-keychain')),
+      );
+      expect(kernel.health.message, isNot(contains('not logged in')));
+      kernel.dispose();
+    });
+
+    test('ordinary not-logged-in 403 on SSH still appends the login hint '
+        'while other 403s stay as they are', () async {
+      Future<String> sendOnSsh(Map<String, Object?> result) async {
+        late FakeCli cli;
+        final transcript = Transcript();
+        final kernel = ClaudeCodeKernel(
+          MockKernels.claudeCode,
+          const KernelContext(cwd: 'ssh://home-imac/Users/me/p'),
+          start: (_) async => cli = FakeCli(),
+        );
+        final sub = kernel.events.listen(transcript.apply);
+        addTearDown(sub.cancel);
+        kernel.send(const KernelTurn(id: 'u1', text: 'hi'));
+        await pumpEventQueue();
+        cli.push({
+          'type': 'result',
+          'subtype': 'success',
+          'is_error': true,
+          'api_error_status': 403,
+          'result': 'Error: Invalid API key · Please run /login',
+          ...result,
+        });
+        await pumpEventQueue();
+        final shownText = shown(transcript).last;
+        kernel.dispose();
+        return shownText;
+      }
+
+      // Ordinary not logged in: the login hint is still shown.
+      final login = await sendOnSsh(const {});
+      expect(login, contains('security unlock-keychain'));
+      expect(login, contains('not logged in'));
+
+      // An authenticated permission denial that happens to mention API key
+      // is kept as the original error.
+      const denied =
+          'Your account is not permitted to use this API key for this model';
+      final permission = await sendOnSsh(const {
+        'api_error_status': 403,
+        'api_error_type': 'permission_error',
+        'result': denied,
+      });
+      expect(permission, 'notice error: $denied');
+      expect(permission, isNot(contains('security unlock-keychain')));
+
+      // Another 403 without login semantics is kept as the original error.
+      const forbidden = 'HTTP 403 Forbidden: Request blocked by organization';
+      final other = await sendOnSsh(const {
+        'api_error_status': 403,
+        'api_error_type': 'invalid_request_error',
+        'result': forbidden,
+      });
+      expect(other, 'notice error: $forbidden');
+      expect(other, isNot(contains('security unlock-keychain')));
+      expect(other, isNot(contains('not logged in')));
+    });
+
     test('a model\'s context and effort are picked beside it, and read '
         'back from the CLI', () async {
       Map<String, Object?> model(

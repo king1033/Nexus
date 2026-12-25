@@ -830,6 +830,20 @@ void main() {
         ],
         want: 'refusal',
       ),
+      (
+        name: 'refusal stays a refusal',
+        chunks: [
+          'data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"refusal"},$usage}}',
+        ],
+        want: 'refusal',
+      ),
+      (
+        name: 'context window exceeded stays model_context_window_exceeded',
+        chunks: [
+          'data: {"type":"response.incomplete","response":{"incomplete_details":{"reason":"model_context_window_exceeded"},$usage}}',
+        ],
+        want: 'model_context_window_exceeded',
+      ),
     ];
     for (final c in streamCases) {
       test('stream: ${c.name}', () {
@@ -874,6 +888,18 @@ void main() {
         response:
             '{"type":"response.incomplete","response":{"id":"resp_1","model":"gpt-5","incomplete_details":{"reason":"content_filter"},$usage,"output":[]}}',
         want: 'refusal',
+      ),
+      (
+        name: 'refusal stays a refusal',
+        response:
+            '{"type":"response.incomplete","response":{"id":"resp_1","model":"gpt-5","incomplete_details":{"reason":"refusal"},$usage,"output":[]}}',
+        want: 'refusal',
+      ),
+      (
+        name: 'context window exceeded stays model_context_window_exceeded',
+        response:
+            '{"type":"response.incomplete","response":{"id":"resp_1","model":"gpt-5","incomplete_details":{"reason":"model_context_window_exceeded"},$usage,"output":[]}}',
+        want: 'model_context_window_exceeded',
       ),
     ];
     for (final c in nonStreamCases) {
