@@ -249,11 +249,10 @@ class StepFolds {
           break;
         }
       }
-      final shown = items
+      final hasWork = items
           .sublist(start, answer)
-          .where((item) => item is! ThinkingItem)
-          .length;
-      if (shown < 2) continue;
+          .any((item) => !standsOutOfWork(item));
+      if (!hasWork) continue;
       final fold = StepFold(
         StepFoldKind.work,
         start,
@@ -425,8 +424,14 @@ bool _isCompactionDivider(ChatItem item) =>
 /// divider, pictures an image model made, or questions the user answered.
 bool standsOutOfWork(ChatItem item) => switch (item) {
   NoticeItem(kind: NoticeKind.compaction) => true,
-  ToolCallItem(kind: ToolKind.image, :final status, :final images) =>
-    status == ToolStatus.succeeded && images.isNotEmpty,
+  ToolCallItem(
+    kind: ToolKind.image,
+    :final status,
+    :final images,
+    :final imageFiles,
+  ) =>
+    status == ToolStatus.succeeded &&
+        (images.isNotEmpty || imageFiles.isNotEmpty),
   ToolCallItem(kind: ToolKind.question, :final status) =>
     status == ToolStatus.succeeded,
   _ => false,

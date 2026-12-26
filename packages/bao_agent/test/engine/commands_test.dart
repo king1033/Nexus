@@ -319,6 +319,75 @@ void main() {
         ),
       );
     });
+
+    test(
+      'discovers skills when a plugin path points directly at SKILL.md',
+      () async {
+        final pluginRoot = Directory.systemTemp
+            .createTempSync('direct_pack_')
+            .resolveSymbolicLinksSync();
+        addTearDown(() => Directory(pluginRoot).deleteSync(recursive: true));
+        void write(String path, String text) {
+          final file = File(p.join(pluginRoot, path));
+          file.parent.createSync(recursive: true);
+          file.writeAsStringSync(text);
+        }
+
+        write(
+          '.claude-plugin/plugin.json',
+          jsonEncode({
+            'name': 'direct-pack',
+            'skills': ['./implement', './nested-skills'],
+          }),
+        );
+        write(
+          'implement/SKILL.md',
+          '---\nname: implement\ndescription: Implement task\ndisable-model-invocation: true\n---\nRun implement',
+        );
+        write(
+          'implement/references/SKILL.md',
+          '---\nname: nested-ref\ndescription: Should not be scanned\n---\nIgnored',
+        );
+        write(
+          'nested-skills/plan/SKILL.md',
+          '---\nname: plan\ndescription: Plan task\n---\nRun plan',
+        );
+        h = await Harness.start(
+          settings: {
+            'enabledPlugins': {'direct-pack@local': true},
+          },
+        );
+        File(p.join(h.config, 'plugins', 'installed_plugins.json'))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(
+            jsonEncode({
+              'version': 2,
+              'plugins': {
+                'direct-pack@local': [
+                  {'scope': 'user', 'installPath': pluginRoot},
+                ],
+              },
+            }),
+          );
+        await h.request('reload_plugins');
+        h.model.script.add(Reply.text('hi'));
+        await h.turn('hello');
+        final init = await h.request('initialize');
+        final commands = {
+          for (final command in (init['commands'] as List).cast<Map>())
+            command['name'] as String,
+        };
+        expect(
+          commands,
+          containsAll(['direct-pack:implement', 'direct-pack:plan']),
+        );
+        expect(commands.any((name) => name.contains('nested-ref')), isFalse);
+        final started = h.of('system', 'init').last;
+        final skills = (started['skills'] as List).cast<String>();
+        expect(skills, contains('direct-pack:plan'));
+        expect(skills.any((name) => name.contains('nested-ref')), isFalse);
+      },
+    );
   });
 
   group('goal', () {

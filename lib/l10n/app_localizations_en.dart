@@ -2944,6 +2944,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get activityPlanning => 'Planning next move';
 
   @override
+  String get activityRetrying => 'Retrying request';
+
+  @override
+  String get activityRunningTool => 'Running tool';
+
+  @override
+  String get activityWaitingSubagent => 'Waiting for subagent';
+
+  @override
   String get activityMusings =>
       'Pondering\nNoodling\nPercolating\nCogitating\nSimmering\nMarinating\nTinkering\nGrokking\nMulling it over\nConnecting the dots\nChasing a hunch\nBrewing a plan\nHatching a plan\nWeighing the options\nUntangling threads\nHerding tokens\nSummoning context\nAsking the rubber duck\nReading the tea leaves\nSketching on a napkin\nDoodling in the margins\nSquinting at the diff\nCounting parentheses\nBefriending the compiler\nNegotiating with types\nWrangling edge cases\nTracing the stack\nFlipping through the docs\nSpelunking the codebase\nLining up the ducks\nShaking the magic 8-ball\nWarming up the neurons\nFolding thoughts\nBinding the monad\nAsking the oracle\nStirring the pot\nPolishing the plan';
 
@@ -3077,8 +3086,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String stripRunningElapsed(int seconds) {
-    return 'Running · ${seconds}s';
+  String stripRunningElapsed(String elapsed) {
+    return 'Running · $elapsed';
   }
 
   @override
@@ -5708,12 +5717,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String workspaceCovered(int count) {
+  String workspacePaneConversations(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count conversations under this one',
-      one: '1 conversation under this one',
+      other: '$count conversations in this pane',
+      one: '1 conversation in this pane',
     );
     return '$_temp0';
   }
@@ -11511,6 +11520,21 @@ class AppLocalizationsEn extends AppLocalizations {
       'The conversations and terminals running there end.';
 
   @override
+  String get sshCliAutoChannel => 'Auto-Update Channel';
+
+  @override
+  String get sshCliUpdates => 'CLI Updates';
+
+  @override
+  String get sshCliOnlyStable => 'Only Stable';
+
+  @override
+  String get sshCliAlwaysLatest => 'Always Latest';
+
+  @override
+  String get sshCliCurrent => 'Up to date';
+
+  @override
   String sshSettingsCore(String core) {
     return 'Core: $core';
   }
@@ -14223,6 +14247,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get autoResetCreditsToggle => 'Auto-Use Reset Credits';
+
+  @override
+  String get modelsUseCreditsAfterFiveHours =>
+      'Use Extra Credits After Five-Hour Limit';
+
+  @override
+  String get modelsUseCreditsAfterFiveHoursDescription =>
+      'When the five-hour window is full and the account still has extra credits, keep selecting it locally unless the server blocks it or returns 429.';
 
   @override
   String modelsResetCredits(int count) {

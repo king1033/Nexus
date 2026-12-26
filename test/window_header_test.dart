@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baocode/workspace/islands.dart';
 import 'package:baocode/chat/chat_screen.dart';
+import 'package:baocode/chat/floating/floating_registry.dart';
 import 'package:baocode/chat/side_panel/side_panel_view.dart';
 import 'package:baocode/chat/composer/composer.dart';
 import 'package:baocode/chat/panels/context_usage_panel.dart';
@@ -16,6 +17,7 @@ import 'package:baocode/ide/ide_quick_input.dart';
 import 'package:baocode/ide/ide_workbench.dart';
 import 'package:baocode/ide/lsp_ui/problems_panel.dart';
 import 'package:baocode/ide/terminal/terminal_instance.dart';
+import 'package:baocode/l10n/l10n.dart';
 import 'package:baocode/main.dart';
 import 'package:baocode/settings/settings_dialog.dart';
 import 'package:baocode/sidebar/sidebar.dart';
@@ -27,6 +29,7 @@ import 'package:baocode/workspace/editor_launcher.dart';
 import 'package:baocode/workspace/open_in_editor_button.dart';
 import 'package:baocode/workspace/pin_window_button.dart';
 import 'package:baocode/workspace/window_header/about_dialog.dart';
+import 'package:baocode/workspace/window_header/header_menu.dart';
 import 'package:baocode/workspace/window_header/header_menu_bar.dart';
 import 'package:baocode/workspace/window_header/window_header.dart';
 import 'package:baocode/workspace/workspace.dart';
@@ -913,5 +916,43 @@ void main() {
     expect(find.byType(NexusWordmark), findsOneWidget);
     expect(tester.getSize(find.byType(NexusWordmark)), const Size(112, 32));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('disposing an open HeaderMenuBar unregisters its popover '
+      'without throwing when another popover opens', (tester) async {
+    FloatingRegistry.reset();
+    addTearDown(FloatingRegistry.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: HeaderMenuBar(
+            items: (menu) => [HeaderMenuItem('Action', onSelected: () {})],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.text('File'));
+    await tester.pump();
+    expect(FloatingRegistry.isPopoverOpen, isTrue);
+
+    // Unmount while the menu is still open (e.g., IDE window closed).
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(FloatingRegistry.isPopoverOpen, isFalse);
+
+    // Opening another popover afterwards must not call setState on the
+    // disposed HeaderMenuBar state.
+    final other = Object();
+    var dismissed = false;
+    FloatingRegistry.openPopover(other, () => dismissed = true);
+    expect(FloatingRegistry.isPopoverOpen, isTrue);
+    expect(dismissed, isFalse);
+    FloatingRegistry.closePopover(other);
   });
 }

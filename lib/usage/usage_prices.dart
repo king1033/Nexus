@@ -837,6 +837,13 @@ class UsagePrices extends ChangeNotifier {
   ModelPrice? priceOf(UsageCall call) =>
       of(call.provider, call.model, at: call.at);
 
+  /// Whether [of] for ([upstream], [model]) returns the same [ModelPrice] for
+  /// every timestamp (at most one price version configured for both the
+  /// upstream-specific key and the wildcard key).
+  bool isTimeInvariant(String upstream, String model) =>
+      (_prices[key(upstream, model)]?.length ?? 0) <= 1 &&
+      (_prices[key(null, model)]?.length ?? 0) <= 1;
+
   /// What [calls] cost, by currency.
   UsageCost costOf(Iterable<UsageCall> calls) {
     final cost = UsageCost();

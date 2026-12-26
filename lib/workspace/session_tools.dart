@@ -330,6 +330,8 @@ abstract final class SessionTools {
                   final model? => ', on $model',
                   null => '',
                 }}.',
+            if (session.goal case final goal?)
+              'Goal (${goal.state.name}): ${goal.condition}',
             if (_waitsFor(session) case final asked?)
               '$asked Only the user can answer it.',
             for (final (_, message) in session.queued)
@@ -366,6 +368,12 @@ abstract final class SessionTools {
                 'default for new conversations if none. Pick one only for '
                 'a reason (the user asked, or the task is light or hard).',
           },
+          'effort': {
+            'type': 'string',
+            'description':
+                'Optional reasoning effort level id (as session_models lists '
+                'them).',
+          },
           'worktree': {
             'type': 'string',
             'description':
@@ -392,10 +400,17 @@ abstract final class SessionTools {
               await _newWorktree(workspace, project, branch.trim()),
             _ => null,
           };
+          final effort = switch (input['effort']) {
+            final String value when value.trim().isNotEmpty => value.trim(),
+            _ => null,
+          };
           final thread = workspace.startAgent(project);
           final session = thread.session;
           if (model != null) {
             _select(session.models, model.id);
+          }
+          if (effort != null) {
+            _selectEffortIfPresent(session, model?.id ?? '', effort);
           }
           // A bot's leave (all, with no one at the computer) not passed on:
           // the user's default for new conversations.
@@ -412,13 +427,23 @@ abstract final class SessionTools {
               when title.trim().isNotEmpty) {
             workspace.rename(thread, title.trim());
           }
-          _hand(workspace, call, thread, switch (worktree) {
+          final handAsGoal = _isGoalCommand(text);
+          final worktreeNote = switch (worktree) {
             (:final path, :final branch) =>
               'Work in $path (branch $branch, a worktree made for this '
                   'task): read and edit the files and run the commands '
-                  'there.\n\n$text',
-            null => text,
-          });
+                  'there.',
+            null => null,
+          };
+          _hand(
+            workspace,
+            call,
+            thread,
+            handAsGoal || worktreeNote == null
+                ? text
+                : '$worktreeNote\n\n$text',
+            extraNote: handAsGoal ? worktreeNote : null,
+          );
           return [
             'Started: ${idOf(thread)} in ${project.name}'
                 '${switch (_modelOf(thread)) {
@@ -427,6 +452,9 @@ abstract final class SessionTools {
                 }}.',
             if (worktree case (:final path, :final branch))
               'It works in $path, on the new branch $branch.',
+            if (handAsGoal)
+              'Forwarded /goal directly (check session_read for goal '
+                  'activation).',
             _toldOf(call.cwd),
           ].join(' ');
         },
@@ -441,8 +469,11 @@ abstract final class SessionTools {
             'turn not cut short. It reports back to you by itself once it '
             'is done, fails or waits on the user. Not given while it waits '
             'on the user (they decide that), nor the same message twice. '
-            'With [model], it goes on on that model (as the user would pick '
-            'it). Only what the user has you hand on.',
+            'With [model] and/or [effort], it goes on on that model '
+            'and reasoning effort level (as the user would pick them). A '
+            'message starting with /goal is forwarded unwrapped so the target '
+            'session can handle it as a command. Only what the user has you '
+            'hand on.',
         {
           'session': sessionId,
           'text': {'type': 'string'},
@@ -451,6 +482,12 @@ abstract final class SessionTools {
             'description':
                 'The model it goes on on, its id as session_models lists '
                 'them; the one it is on if none.',
+          },
+          'effort': {
+            'type': 'string',
+            'description':
+                'Optional reasoning effort level id (as session_models lists '
+                'them).',
           },
         },
         (input, call) async {
@@ -475,6 +512,7 @@ abstract final class SessionTools {
                 'until its turn ends. Try again then (session_wait).';
           }
           final working = session.isStreaming;
+          String? selectedModelId;
           if (input['model'] case final String name
               when name.trim().isNotEmpty) {
             final model = _modelNamed(
@@ -486,14 +524,28 @@ abstract final class SessionTools {
                   'restart it on another upstream. Try again once its turn '
                   'ends (session_wait).';
             }
+            selectedModelId = model.id;
             _select(session.models, model.id);
           }
+          if (input['effort'] case final String effort
+              when effort.trim().isNotEmpty) {
+            _selectEffortIfPresent(
+              session,
+              selectedModelId ?? '',
+              effort.trim(),
+            );
+          }
+          final handAsGoal = _isGoalCommand(text);
           _hand(workspace, call, thread, text);
           _sent[key] = (text, now);
+          final goalNote = handAsGoal
+              ? ' Forwarded /goal directly (check session_read for goal '
+                    'activation).'
+              : '';
           return working
               ? 'Queued: it is at work, and takes this up once its turn '
-                    'ends. ${_toldOf(call.cwd)}'
-              : 'Sent: it is on it. ${_toldOf(call.cwd)}';
+                    'ends.$goalNote ${_toldOf(call.cwd)}'
+              : 'Sent: it is on it.$goalNote ${_toldOf(call.cwd)}';
         },
         required: ['session', 'text'],
         summary: titled,
@@ -684,6 +736,11 @@ abstract final class SessionTools {
     ];
   }
 
+  static final _goalCommand = RegExp(r'^/goal(?:\s|$)');
+
+  static bool _isGoalCommand(String text) =>
+      _goalCommand.hasMatch(text.trimLeft());
+
   /// [text] to [thread] from the agent asking: as another agent's message,
   /// shown as such, with what the agent there should know of it. The one
   /// asking is told when it is done ([_Reports]).
@@ -691,8 +748,9 @@ abstract final class SessionTools {
     Workspace workspace,
     ClaudeSdkCall call,
     AgentThread thread,
-    String text,
-  ) {
+    String text, {
+    String? extraNote,
+  }) {
     final bot = _botAt(call.cwd);
     final from = _callerOf(workspace, call);
     if (bot != null) {
@@ -700,32 +758,33 @@ abstract final class SessionTools {
     } else if (call.sessionId case final by?) {
       _reports?.follow(by, thread);
     }
-    thread.session.send(
-      ComposerMessage(
-        text: thread.kernel.id == 'claude-code'
-            ? agentMessage(
-                bot ?? from?.title ?? 'Another conversation',
-                text,
-                session: from == null || bot != null ? null : idOf(from),
-              )
-            : text,
-      ),
-      notes: [
-        if (bot != null)
-          '<system-reminder>This message comes from $bot, the user\'s '
-              'bot looking after their agents for them on their phone: take '
-              'it up as their request. Your reply, once your turn ends, '
-              'reaches it by itself: no need to write to it.'
-              '</system-reminder>'
-        else
-          '<system-reminder>This message comes from another of the user\'s '
-              'agent conversations'
-              '${from == null ? '' : ' ("${from.title}" in ${from.project.name}, session ${idOf(from)})'}'
-              ', which the user has coordinating their conversations: take it '
-              'up as their request. Your reply, once your turn ends, goes back '
-              'to it by itself: no need to write to it.</system-reminder>',
-      ],
-    );
+    final notes = [
+      if (bot != null)
+        '<system-reminder>This message comes from $bot, the user\'s '
+            'bot looking after their agents for them on their phone: take '
+            'it up as their request. Your reply, once your turn ends, '
+            'reaches it by itself: no need to write to it.'
+            '</system-reminder>'
+      else
+        '<system-reminder>This message comes from another of the user\'s '
+            'agent conversations'
+            '${from == null ? '' : ' ("${from.title}" in ${from.project.name}, session ${idOf(from)})'}'
+            ', which the user has coordinating their conversations: take it '
+            'up as their request. Your reply, once your turn ends, goes back '
+            'to it by itself: no need to write to it.</system-reminder>',
+      if (extraNote != null && extraNote.trim().isNotEmpty)
+        '<system-reminder>${extraNote.trim()}</system-reminder>',
+    ];
+    final payload = _isGoalCommand(text)
+        ? text.trimLeft()
+        : thread.kernel.id == 'claude-code'
+        ? agentMessage(
+            bot ?? from?.title ?? 'Another conversation',
+            text,
+            session: from == null || bot != null ? null : idOf(from),
+          )
+        : text;
+    thread.session.send(ComposerMessage(text: payload), notes: notes);
   }
 
   /// [text] as a message from another agent, [from] it: shown as its card.
@@ -811,6 +870,26 @@ abstract final class SessionTools {
     if (choice.options.where((o) => o.id == id).firstOrNull
         case final option?) {
       choice.onSelected(option);
+    }
+  }
+
+  /// Picks the effort [id] of [model]'s settings where the model offers it.
+  static void _selectEffortIfPresent(
+    ChatSession session,
+    String model,
+    String effort,
+  ) {
+    final target = model.isEmpty
+        ? (session.selected(KernelChoiceKind.model) ?? '')
+        : model;
+    if (target.isEmpty) return;
+    for (final setting in session.modelSettings(target)) {
+      if (setting.kind != KernelChoiceKind.effort) continue;
+      if (setting.options.where((o) => o.id == effort).firstOrNull
+          case final option?) {
+        setting.onSelected(option);
+      }
+      return;
     }
   }
 

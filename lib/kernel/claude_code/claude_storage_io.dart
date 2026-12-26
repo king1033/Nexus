@@ -124,6 +124,10 @@ class ClaudeStorage implements SessionCatalog, MovesSessions {
     return ClaudeSessions.read(path);
   }
 
+  /// Where per-session `.idx` / `.txt.gz` turn indexes are kept on this machine.
+  static String get indexCacheDir =>
+      p.join(DataDirectory.current.cacheDir, 'session-index');
+
   /// Some of it (see [ClaudeSessions.readPage]).
   static Future<ClaudeHistoryPage> readPage(
     SessionRecord session, {
@@ -136,6 +140,7 @@ class ClaudeStorage implements SessionCatalog, MovesSessions {
       path,
       turns: turns,
       before: before,
+      indexDir: indexCacheDir,
       swarmBrainDir: AgyTransport.localBrainDir,
     );
   }
@@ -149,6 +154,7 @@ class ClaudeStorage implements SessionCatalog, MovesSessions {
     pattern.pattern,
     caseSensitive: pattern.isCaseSensitive,
     before: before,
+    indexDir: indexCacheDir,
   );
 
   /// [project] as the kernels list it, its folder and sessions' given by

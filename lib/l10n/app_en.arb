@@ -1800,6 +1800,9 @@
   "noticeCompactedFromTo": "{before} → {after} tokens",
   "@noticeCompactedFromTo": {"placeholders": {"before": {"type": "String"}, "after": {"type": "String"}}},
   "activityPlanning": "Planning next move",
+  "activityRetrying": "Retrying request",
+  "activityRunningTool": "Running tool",
+  "activityWaitingSubagent": "Waiting for subagent",
   "activityMusings": "Pondering\nNoodling\nPercolating\nCogitating\nSimmering\nMarinating\nTinkering\nGrokking\nMulling it over\nConnecting the dots\nChasing a hunch\nBrewing a plan\nHatching a plan\nWeighing the options\nUntangling threads\nHerding tokens\nSummoning context\nAsking the rubber duck\nReading the tea leaves\nSketching on a napkin\nDoodling in the margins\nSquinting at the diff\nCounting parentheses\nBefriending the compiler\nNegotiating with types\nWrangling edge cases\nTracing the stack\nFlipping through the docs\nSpelunking the codebase\nLining up the ducks\nShaking the magic 8-ball\nWarming up the neurons\nFolding thoughts\nBinding the monad\nAsking the oracle\nStirring the pot\nPolishing the plan",
   "@activityMusings": {
     "description": "What the agent 'does' while the model has yet to answer: whimsical phrases, one per line, shown one at a time with dots after them. Any number of lines."
@@ -1944,11 +1947,11 @@
       }
     }
   },
-  "stripRunningElapsed": "Running · {seconds}s",
+  "stripRunningElapsed": "Running · {elapsed}",
   "@stripRunningElapsed": {
     "placeholders": {
-      "seconds": {
-        "type": "int"
+      "elapsed": {
+        "type": "String"
       }
     }
   },
@@ -4069,9 +4072,9 @@
       }
     }
   },
-  "workspaceCovered": "{count, plural, =1{1 conversation under this one} other{{count} conversations under this one}}",
-  "@workspaceCovered": {
-    "description": "A pane's button that lists the conversations it covers, to show one again.",
+  "workspacePaneConversations": "{count, plural, =1{1 conversation in this pane} other{{count} conversations in this pane}}",
+  "@workspacePaneConversations": {
+    "description": "Lists all conversations in this pane, including the current one.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -7939,6 +7942,11 @@
   "sshSettingsDisconnectTitle": "Disconnect from {host}?",
   "@sshSettingsDisconnectTitle": {"placeholders": {"host": {"type": "String"}}},
   "sshSettingsDisconnectDetail": "The conversations and terminals running there end.",
+  "sshCliAutoChannel": "Auto-Update Channel",
+  "sshCliUpdates": "CLI Updates",
+  "sshCliOnlyStable": "Only Stable",
+  "sshCliAlwaysLatest": "Always Latest",
+  "sshCliCurrent": "Up to date",
   "sshSettingsCore": "Core: {core}",
   "@sshSettingsCore": {"placeholders": {"core": {"type": "String"}}},
   "sshSettingsVia": "through {host}",
@@ -9074,6 +9082,8 @@
   "@ustatClearConfirm": {"placeholders": {"what": {"type": "String"}}},
   "ustatClearDetail": "The calls are deleted from this computer. This cannot be undone.",
   "autoResetCreditsToggle": "Auto-Use Reset Credits",
+  "modelsUseCreditsAfterFiveHours": "Use Extra Credits After Five-Hour Limit",
+  "modelsUseCreditsAfterFiveHoursDescription": "When the five-hour window is full and the account still has extra credits, keep selecting it locally unless the server blocks it or returns 429.",
   "modelsResetCredits": "{count, plural, =1{1 reset left} other{{count} resets left}}",
   "@modelsResetCredits": {"placeholders": {"count": {"type": "int"}}},
   "modelsResetCreditsTitle": "{count, plural, =1{1 reset credit} other{{count} reset credits}}",

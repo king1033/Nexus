@@ -28,6 +28,7 @@ class StepsFoldLine extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     this.images = const [],
+    this.imageFiles = const [],
     this.webIcons = const [],
   });
 
@@ -37,6 +38,9 @@ class StepsFoldLine extends StatelessWidget {
 
   /// The steps' pictures (see [foldImages]), small after the line.
   final List<ChatImage> images;
+
+  /// On-disk image paths for steps without inline image bytes.
+  final List<String> imageFiles;
 
   /// The steps' web icons (see [foldWebIcons]), stacked before [images].
   final List<FoldWebIcon> webIcons;
@@ -104,6 +108,7 @@ class StepsFoldLine extends StatelessWidget {
           context,
           webIcons: webIcons,
           images: images,
+          imageFiles: imageFiles,
           expanded: expanded,
         ),
         spans: [
@@ -145,6 +150,7 @@ class WorkFoldLine extends StatelessWidget {
     required this.expanded,
     required this.onToggle,
     this.images = const [],
+    this.imageFiles = const [],
     this.webIcons = const [],
     this.stopped = false,
   });
@@ -159,6 +165,9 @@ class WorkFoldLine extends StatelessWidget {
 
   /// The turn's pictures (see [foldImages]), small after the line.
   final List<ChatImage> images;
+
+  /// On-disk image paths for steps without inline image bytes.
+  final List<String> imageFiles;
 
   /// The turn's web icons (see [foldWebIcons]), stacked before [images].
   final List<FoldWebIcon> webIcons;
@@ -210,6 +219,7 @@ class WorkFoldLine extends StatelessWidget {
         context,
         webIcons: webIcons,
         images: images,
+        imageFiles: imageFiles,
         expanded: expanded,
       ),
       spans: [
@@ -248,9 +258,15 @@ Widget? _foldTrailing(
   BuildContext context, {
   required List<FoldWebIcon> webIcons,
   required List<ChatImage> images,
+  List<String> imageFiles = const [],
   required bool expanded,
 }) {
-  final thumbs = _thumbnails(context, images, expanded: expanded);
+  final thumbs = _thumbnails(
+    context,
+    images,
+    imageFiles: imageFiles,
+    expanded: expanded,
+  );
   if (webIcons.isEmpty) return thumbs;
   final badges = StepWebIcons(icons: webIcons, shown: !expanded);
   if (thumbs == null) return badges;
@@ -262,15 +278,27 @@ Widget? _foldTrailing(
 Widget? _thumbnails(
   BuildContext context,
   List<ChatImage> images, {
+  List<String> imageFiles = const [],
   required bool expanded,
-}) => images.isEmpty
-    ? null
-    : StepThumbnails(
-        images: images,
-        shown: !expanded,
-        max: 4,
-        onOpen: (index) => showChatImages(context, images, index),
-      );
+}) {
+  if (images.isNotEmpty) {
+    return StepThumbnails(
+      images: images,
+      shown: !expanded,
+      max: 4,
+      onOpen: (index) => showChatImages(context, images, index),
+    );
+  }
+  if (imageFiles.isNotEmpty) {
+    return StepFileThumbnails(
+      files: imageFiles,
+      shown: !expanded,
+      max: 4,
+      allowOpen: true,
+    );
+  }
+  return null;
+}
 
 /// The pictures among [items] (a screenshot, an image file read), in
 /// order: what their fold shows, small, so they are not hidden in it.

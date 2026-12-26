@@ -47,7 +47,7 @@ enum LinkPathKind {
 
 /// A connection's path as the status shows it.
 class LinkPath {
-  const LinkPath(this.kind, {this.rtt, this.relay});
+  const LinkPath(this.kind, {this.rtt, this.relay, this.addr});
 
   static const none = LinkPath(LinkPathKind.none);
 
@@ -58,6 +58,10 @@ class LinkPath {
 
   /// The relay's URL, on [LinkPathKind.relay].
   final String? relay;
+
+  /// The other end's `ip:port` as this end reaches it, when not through a
+  /// relay. Only true from here, so not in [toJson].
+  final String? addr;
 
   Map<String, Object?> toJson() => {
     'kind': kind.name,
@@ -82,13 +86,14 @@ class LinkPath {
       other is LinkPath &&
       other.kind == kind &&
       other.rtt == rtt &&
-      other.relay == relay;
+      other.relay == relay &&
+      other.addr == addr;
 
   @override
-  int get hashCode => Object.hash(kind, rtt, relay);
+  int get hashCode => Object.hash(kind, rtt, relay, addr);
 
   @override
-  String toString() => 'LinkPath(${kind.name}, $rtt, $relay)';
+  String toString() => 'LinkPath(${kind.name}, $rtt, $relay, $addr)';
 }
 
 /// Whether [address] (`ip:port`, `[ip6]:port`) is on a private network:

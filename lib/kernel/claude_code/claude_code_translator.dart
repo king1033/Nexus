@@ -6,6 +6,7 @@ import 'package:bao_remote/acp.dart';
 import '../../chat/chat_models.dart';
 import '../../chat/compaction_text.dart';
 import '../../l10n/l10n.dart';
+import '../../platform/native_path.dart' show fileUriToPath;
 import '../kernel_event.dart';
 import '../kernel_types.dart';
 import '../output_meter.dart';
@@ -68,8 +69,56 @@ class ClaudeTranslator {
     emit(ActivityReported(nextSeq(), activity));
   }
 
+  /// Whether a streamed API message is currently open (`message_start` seen,
+  /// `message_stop` not yet received). Tool calls streamed inside an open
+  /// message have not started executing yet.
+  bool _streamingMessage = false;
+
+  /// Active retry notice item id for the current turn, cleared once the
+  /// retried request begins streaming progress.
+  String? _retryNoticeId;
+
+  /// Whether at least one foreground (non-backgrounded) tool call or
+  /// foreground subagent is currently executing.
+  bool get hasForegroundToolRunning =>
+      !_streamingMessage && _unanswered.any((id) => !_inBackground(id));
+
+  /// Whether at least one foreground subagent is currently executing.
+  bool get hasForegroundSubagentRunning =>
+      !_streamingMessage &&
+      _unanswered.any(
+        (id) => _agents.containsKey(id) && !(_agents[id]!.item.background),
+      );
+
+  void _clearRetryNotice() {
+    final id = _retryNoticeId;
+    if (id == null) return;
+    _retryNoticeId = null;
+    emit(ItemRemoved(nextSeq(), id));
+  }
+
+  void _syncForegroundActivity() {
+    if (replaying || _activity?.kind == KernelActivityKind.compacting) return;
+    if (hasForegroundSubagentRunning) {
+      if (_activity?.kind != KernelActivityKind.waitingSubagent) {
+        _report(
+          KernelActivity(KernelActivityKind.waitingSubagent, DateTime.now()),
+        );
+      }
+    } else if (hasForegroundToolRunning) {
+      if (_activity?.kind != KernelActivityKind.runningTool) {
+        _report(KernelActivity(KernelActivityKind.runningTool, DateTime.now()));
+      }
+    } else if (_activity?.kind == KernelActivityKind.runningTool ||
+        _activity?.kind == KernelActivityKind.waitingSubagent) {
+      _report(_waiting());
+    }
+  }
+
   /// A turn was sent: the agent is at work from now, before the CLI says so.
   void begin() {
+    _streamingMessage = false;
+    _retryNoticeId = null;
     _lastReply = null;
     _resetUsage();
     _report(_waiting());
@@ -623,6 +672,8 @@ class ClaudeTranslator {
       _toolResult({'tool_use_id': id, 'is_error': true}, null);
     }
     _streamed.clear();
+    _streamingMessage = false;
+    _clearRetryNotice();
     _activity = null;
   }
 
@@ -672,6 +723,7 @@ class ClaudeTranslator {
   }) {
     switch (event['type']) {
       case 'message_start':
+        _streamingMessage = true;
         final message = _map(event['message']);
         _messageId = message['id'] as String?;
         _messageSeq++;
@@ -698,11 +750,14 @@ class ClaudeTranslator {
           _messageThinking = tokens;
         }
       case 'message_stop':
+        _streamingMessage = false;
         if (claudeInt(abandoned['from_block_index']) case final from?) {
           _abandon(abandoned['api_message_id'] as String?, from);
         }
         _endMessage();
+        if (hasForegroundToolRunning) _syncForegroundActivity();
       case 'content_block_start':
+        _clearRetryNotice();
         final index = claudeInt(event['index']) ?? 0;
         final block = _map(event['content_block']);
         final id = '$_messageSeq:$_messageId:$index';
@@ -903,6 +958,7 @@ class ClaudeTranslator {
   // --- Whole messages -----------------------------------------------------------
 
   void _assistant(Map<String, Object?> message, String? parent) {
+    if (parent == null && !replaying) _clearRetryNotice();
     final body = _map(message['message']);
     final messageId = body['id'] as String? ?? '${message['uuid']}';
     final eventId = message['uuid'] as String? ?? messageId;
@@ -1285,6 +1341,7 @@ class ClaudeTranslator {
           );
         }
         _putAgent(id);
+        if (!replaying && parent == null) _syncForegroundActivity();
         return;
       // A workflow (a script running subagents, in the background): a
       // card as a subagent's, the ones it runs in it (see
@@ -1308,6 +1365,7 @@ class ClaudeTranslator {
           );
         }
         _putAgent(id);
+        if (!replaying && parent == null) _syncForegroundActivity();
         return;
       // Not written to a file (see [_planCall]): the plan is said.
       case 'ExitPlanMode':
@@ -1321,6 +1379,7 @@ class ClaudeTranslator {
       _toolItem(tool, replaying ? _Outcome.done : _Outcome.running),
       parent: tool.parent,
     );
+    if (!replaying && tool.parent == null) _syncForegroundActivity();
   }
 
   ChatItem _toolItem(
@@ -1586,194 +1645,199 @@ class ClaudeTranslator {
     final tool = id == null ? null : _tools[id];
     if (id == null || tool == null) return;
     _unanswered.remove(id);
-    final error = block['is_error'] == true;
-    final text = _resultText(block['content']);
-    final structured = result is Map ? result.cast<String, Object?>() : null;
-    final outcome =
-        _denied.contains(id) ||
-            (tool.name == 'AskUserQuestion' && text.contains(unattendedAnswer))
-        ? _Outcome.denied
-        : error
-        ? _Outcome.failed
-        : _Outcome.done;
-    if (_planCalls[id] case final card?) {
-      return _planResult(card, tool, outcome, text);
-    }
-    switch (tool.name) {
-      case 'Agent' || 'Task':
-        final agent = _agents[id];
-        if (agent == null) return;
-        if (_string(structured?['agentId']) case final agentId?) {
-          _agentCalls[agentId] = id;
-        }
-        if (structured?['status'] == 'async_launched') {
-          // Launched in the background: what it says is for the agent (its
-          // id, where its output goes). It reports in a notification.
+    try {
+      final error = block['is_error'] == true;
+      final text = _resultText(block['content']);
+      final structured = result is Map ? result.cast<String, Object?>() : null;
+      final outcome =
+          _denied.contains(id) ||
+              (tool.name == 'AskUserQuestion' &&
+                  text.contains(unattendedAnswer))
+          ? _Outcome.denied
+          : error
+          ? _Outcome.failed
+          : _Outcome.done;
+      if (_planCalls[id] case final card?) {
+        return _planResult(card, tool, outcome, text);
+      }
+      switch (tool.name) {
+        case 'Agent' || 'Task':
+          final agent = _agents[id];
+          if (agent == null) return;
+          if (_string(structured?['agentId']) case final agentId?) {
+            _agentCalls[agentId] = id;
+          }
+          if (structured?['status'] == 'async_launched') {
+            // Launched in the background: what it says is for the agent (its
+            // id, where its output goes). It reports in a notification.
+            agent.item = agent.item.copyWith(
+              prompt: _string(structured?['prompt']),
+              // What the CLI resolved, if its messages did not say.
+              model: agent.item.model == null
+                  ? _ownModelOf(_string(structured?['resolvedModel']))
+                  : null,
+              background: true,
+            );
+            _putAgent(id);
+            return;
+          }
           agent.item = agent.item.copyWith(
+            status: outcome == _Outcome.done
+                ? CommandStatus.succeeded
+                : CommandStatus.failed,
+            result: _agentReport(structured, text),
             prompt: _string(structured?['prompt']),
-            // What the CLI resolved, if its messages did not say.
+            tokens: claudeInt(structured?['totalTokens']),
+            toolUses: claudeInt(structured?['totalToolUseCount']),
+            duration: switch (claudeInt(structured?['totalDurationMs'])) {
+              final ms? => Duration(milliseconds: ms),
+              _ => null,
+            },
             model: agent.item.model == null
                 ? _ownModelOf(_string(structured?['resolvedModel']))
                 : null,
-            background: true,
           );
           _putAgent(id);
           return;
-        }
-        agent.item = agent.item.copyWith(
-          status: outcome == _Outcome.done
-              ? CommandStatus.succeeded
-              : CommandStatus.failed,
-          result: _agentReport(structured, text),
-          prompt: _string(structured?['prompt']),
-          tokens: claudeInt(structured?['totalTokens']),
-          toolUses: claudeInt(structured?['totalToolUseCount']),
-          duration: switch (claudeInt(structured?['totalDurationMs'])) {
-            final ms? => Duration(milliseconds: ms),
-            _ => null,
-          },
-          model: agent.item.model == null
-              ? _ownModelOf(_string(structured?['resolvedModel']))
-              : null,
-        );
-        _putAgent(id);
-        return;
-      // A skill run in a subagent of its own: its card (a kept session's
-      // has none yet), with what the subagent answered.
-      case 'Skill'
-          when _agents.containsKey(id) || structured?['status'] == 'forked':
-        final agent = _agents[id] ??= _Agent(
-          AgentItem(
-            description: '/${_string(tool.input['skill']) ?? ''}',
-            id: id,
-          ),
-        );
-        agent.item = agent.item.copyWith(
-          status: outcome == _Outcome.done
-              ? CommandStatus.succeeded
-              : CommandStatus.failed,
-          result: _string(structured?['result']) ?? text,
-        );
-        _putAgent(id);
-        return;
-      // Launched, it reports in a notification; one that failed to start
-      // says why.
-      case 'Workflow':
-        final agent = _agents[id];
-        if (agent == null) return;
-        if (outcome != _Outcome.done) {
-          agent.item = agent.item.copyWith(
-            status: CommandStatus.failed,
-            result: text,
-          );
-          _putAgent(id);
-        }
-        return;
-      case 'Edit' || 'MultiEdit' || 'Write' || 'NotebookEdit'
-          when outcome == _Outcome.done && structured != null:
-        if (_diff(id, tool, structured)) return;
-      // A subagent's: its result has no patch, the input says what it did.
-      case 'Edit' || 'MultiEdit' || 'Write' || 'NotebookEdit'
-          when outcome == _Outcome.done && !replaying:
-        if (_editOf(tool) case final change?) {
-          emit(
-            FileEdited(
-              nextSeq(),
-              change,
-              turnId: turnId,
-              original: _originalOf(tool),
+        // A skill run in a subagent of its own: its card (a kept session's
+        // has none yet), with what the subagent answered.
+        case 'Skill'
+            when _agents.containsKey(id) || structured?['status'] == 'forked':
+          final agent = _agents[id] ??= _Agent(
+            AgentItem(
+              description: '/${_string(tool.input['skill']) ?? ''}',
+              id: id,
             ),
           );
-        }
-      case 'Grep' || 'Glob' when outcome == _Outcome.done:
-        final matches = _matches(tool.name, structured, text);
-        final item = _toolItem(tool, outcome) as ToolCallItem;
-        _put(
-          id,
-          ToolCallItem(
-            kind: item.kind,
-            label: item.label,
-            target: item.target,
-            detail:
-                '${matches.length} ${tool.name == 'Glob' ? 'files' : 'results'}',
-            results: matches,
-            status: item.status,
-          ),
-          parent: tool.parent,
-        );
-        return;
-      case 'Bash':
-        final taskId = structured?['backgroundTaskId'] as String?;
-        if (taskId != null && !replaying) {
-          final outputFile =
-              _string(structured?['outputFile']) ??
-              RegExp(r'Output is being written to: (.+?\.output)(?:\.|\s|$)')
-                  .firstMatch(text)
-                  ?.group(1);
-          if (outputFile != null) {
-            _taskOutputs[taskId] = outputFile;
-            if (_tasks[taskId] case final task?) {
-              _tasks[taskId] = task.copyWith(outputFile: outputFile);
-              _reportTasks();
-            }
+          agent.item = agent.item.copyWith(
+            status: outcome == _Outcome.done
+                ? CommandStatus.succeeded
+                : CommandStatus.failed,
+            result: _string(structured?['result']) ?? text,
+          );
+          _putAgent(id);
+          return;
+        // Launched, it reports in a notification; one that failed to start
+        // says why.
+        case 'Workflow':
+          final agent = _agents[id];
+          if (agent == null) return;
+          if (outcome != _Outcome.done) {
+            agent.item = agent.item.copyWith(
+              status: CommandStatus.failed,
+              result: text,
+            );
+            _putAgent(id);
           }
+          return;
+        case 'Edit' || 'MultiEdit' || 'Write' || 'NotebookEdit'
+            when outcome == _Outcome.done && structured != null:
+          if (_diff(id, tool, structured)) return;
+        // A subagent's: its result has no patch, the input says what it did.
+        case 'Edit' || 'MultiEdit' || 'Write' || 'NotebookEdit'
+            when outcome == _Outcome.done && !replaying:
+          if (_editOf(tool) case final change?) {
+            emit(
+              FileEdited(
+                nextSeq(),
+                change,
+                turnId: turnId,
+                original: _originalOf(tool),
+              ),
+            );
+          }
+        case 'Grep' || 'Glob' when outcome == _Outcome.done:
+          final matches = _matches(tool.name, structured, text);
+          final item = _toolItem(tool, outcome) as ToolCallItem;
           _put(
             id,
-            TerminalItem(
-              command: _string(tool.input['command']) ?? '',
-              description: _string(tool.input['description']),
-              output: 'Running in the background ($taskId)…',
-              status: CommandStatus.running,
-              background: true,
-              startedAt: tool.startedAt,
+            ToolCallItem(
+              kind: item.kind,
+              label: item.label,
+              target: item.target,
+              detail:
+                  '${matches.length} ${tool.name == 'Glob' ? 'files' : 'results'}',
+              results: matches,
+              status: item.status,
             ),
             parent: tool.parent,
           );
           return;
-        }
-        final stdout = _string(structured?['stdout']) ?? '';
-        final stderr = _string(structured?['stderr']) ?? '';
-        final output = structured == null
-            ? text
-            : [stdout, stderr].where((s) => s.isNotEmpty).join('\n');
-        final interrupted = structured?['interrupted'] == true;
-        _put(
-          id,
-          _toolItem(
-            tool,
-            interrupted ? _Outcome.failed : outcome,
-            output: _tail(output),
-          ),
-          parent: tool.parent,
-        );
-        return;
-      case 'AskUserQuestion' when outcome == _Outcome.done:
-        _answers[id] = questionAnswers(structured?['answers'], text);
-      case 'ExitPlanMode':
-        if (_string(tool.input['plan']) != null) return;
-      case 'TaskCreate':
-        if ((structured?['task'], _string(tool.input['subject'])) case (
-          final Map<Object?, Object?> task,
-          final subject?,
-        )) {
-          _taskSubjects['${task['id']}'] = subject;
-        }
+        case 'Bash':
+          final taskId = structured?['backgroundTaskId'] as String?;
+          if (taskId != null && !replaying) {
+            final outputFile =
+                _string(structured?['outputFile']) ??
+                RegExp(r'Output is being written to: (.+?\.output)(?:\.|\s|$)')
+                    .firstMatch(text)
+                    ?.group(1);
+            if (outputFile != null) {
+              _taskOutputs[taskId] = outputFile;
+              if (_tasks[taskId] case final task?) {
+                _tasks[taskId] = task.copyWith(outputFile: outputFile);
+                _reportTasks();
+              }
+            }
+            _put(
+              id,
+              TerminalItem(
+                command: _string(tool.input['command']) ?? '',
+                description: _string(tool.input['description']),
+                output: 'Running in the background ($taskId)…',
+                status: CommandStatus.running,
+                background: true,
+                startedAt: tool.startedAt,
+              ),
+              parent: tool.parent,
+            );
+            return;
+          }
+          final stdout = _string(structured?['stdout']) ?? '';
+          final stderr = _string(structured?['stderr']) ?? '';
+          final output = structured == null
+              ? text
+              : [stdout, stderr].where((s) => s.isNotEmpty).join('\n');
+          final interrupted = structured?['interrupted'] == true;
+          _put(
+            id,
+            _toolItem(
+              tool,
+              interrupted ? _Outcome.failed : outcome,
+              output: _tail(output),
+            ),
+            parent: tool.parent,
+          );
+          return;
+        case 'AskUserQuestion' when outcome == _Outcome.done:
+          _answers[id] = questionAnswers(structured?['answers'], text);
+        case 'ExitPlanMode':
+          if (_string(tool.input['plan']) != null) return;
+        case 'TaskCreate':
+          if ((structured?['task'], _string(tool.input['subject'])) case (
+            final Map<Object?, Object?> task,
+            final subject?,
+          )) {
+            _taskSubjects['${task['id']}'] = subject;
+          }
+      }
+      _put(
+        id,
+        _toolItem(
+          tool,
+          outcome,
+          output: outcome != _Outcome.done
+              ? _tail(text)
+              : tool.name == 'WebSearch'
+              ? _searchOutput(text)
+              : _short(text),
+          images: _resultImages(block['content']),
+          imageFiles: _savedImages(block['content']),
+        ),
+        parent: tool.parent,
+      );
+    } finally {
+      if (!replaying && tool.parent == null) _syncForegroundActivity();
     }
-    _put(
-      id,
-      _toolItem(
-        tool,
-        outcome,
-        output: outcome != _Outcome.done
-            ? _tail(text)
-            : tool.name == 'WebSearch'
-            ? _searchOutput(text)
-            : _short(text),
-        images: _resultImages(block['content']),
-        imageFiles: _savedImages(block['content']),
-      ),
-      parent: tool.parent,
-    );
   }
 
   /// An edit as its input tells it, for one whose result has no patch (a
@@ -2052,14 +2116,23 @@ class ClaudeTranslator {
         final delay = ((claudeInt(message['retry_delay_ms']) ?? 0) / 1000)
             .ceil();
         final status = message['error_status'];
+        final rawError = _string(message['error'])?.trim() ?? '';
+        final errorBrief = rawError.isEmpty
+            ? ''
+            : rawError.length > 160
+            ? ': ${rawError.substring(0, 160)}…'
+            : ': $rawError';
+        final retryId = 'retry:$turnId';
+        _retryNoticeId = retryId;
         _put(
-          'retry:$turnId',
+          retryId,
           NoticeItem(
             NoticeKind.retry,
-            'Request failed${status == null ? '' : ' ($status)'}; '
+            'Request failed${status == null ? '' : ' ($status)'}$errorBrief; '
             'retrying in ${delay}s (attempt $attempt of $max)',
           ),
         );
+        _report(KernelActivity(KernelActivityKind.retrying, DateTime.now()));
       case 'informational':
         final level = message['level'];
         final content = _string(message['content']);
@@ -2320,6 +2393,7 @@ class ClaudeTranslator {
     if (agent == null || agent.item.background) return;
     agent.item = agent.item.copyWith(background: true);
     _putAgent(toolUseId!);
+    if (!replaying) _syncForegroundActivity();
   }
 
   /// Whether a task sent to the background is at work still: the CLI
@@ -2420,6 +2494,62 @@ class ClaudeTranslator {
   final _shownSwarmPosts = <String>{};
 
   void recordSwarmHistory(SwarmSnapshot snapshot) => _swarmHistory = snapshot;
+
+  /// Records the high-water mark only for historical posts and idle workers in
+  /// [snapshot] that predate [cutoff].
+  ///
+  /// Used as a fallback on resumed sessions when replay could not restore the
+  /// swarm snapshot and the user already sent a new turn before the first live
+  /// `swarm_update` arrived: pre-existing posts older than [cutoff] are not
+  /// re-emitted at the bottom, while posts from a newly started swarm (or
+  /// fresh replies posted after [cutoff]) still render live.
+  ///
+  /// Returns `true` when [snapshot] contained at least one message strictly
+  /// older than [cutoff].
+  bool recordSwarmHistoryBefore(SwarmSnapshot snapshot, DateTime cutoff) {
+    final cutoffUtc = cutoff.toUtc();
+    final historicalMessages = <SwarmMessage>[];
+    final latestMsgTimeByMember = <String, DateTime>{};
+    for (final msg in snapshot.messages) {
+      final ts = msg.timestamp?.toUtc();
+      if (ts == null) continue;
+      final prev = latestMsgTimeByMember[msg.agent];
+      if (prev == null || ts.isAfter(prev)) {
+        latestMsgTimeByMember[msg.agent] = ts;
+      }
+      if (msg.isBrief) {
+        for (final target in msg.mentions) {
+          final targetPrev = latestMsgTimeByMember[target];
+          if (targetPrev == null || ts.isAfter(targetPrev)) {
+            latestMsgTimeByMember[target] = ts;
+          }
+        }
+      }
+      if (ts.isBefore(cutoffUtc)) historicalMessages.add(msg);
+    }
+    if (historicalMessages.isEmpty) return false;
+    _swarmHistory = SwarmSnapshot(
+      swarmId: snapshot.swarmId,
+      title: snapshot.title,
+      brainDir: snapshot.brainDir,
+      members: [
+        for (final member in snapshot.members)
+          if (member.role == SwarmMemberRole.coordinator ||
+              switch (latestMsgTimeByMember[member.name]) {
+                final latest? => latest.isBefore(cutoffUtc),
+                null => true,
+              })
+            member,
+      ],
+      messages: historicalMessages,
+      channels: snapshot.channels,
+      edges: snapshot.edges,
+      plan: snapshot.plan,
+      overview: snapshot.overview,
+      updatedAt: snapshot.updatedAt,
+    );
+    return true;
+  }
 
   void adoptEarlierSwarm(ClaudeTranslator earlier) {
     _shownSwarmPosts.addAll(earlier._shownSwarmPosts);
@@ -2939,19 +3069,50 @@ class ClaudeTranslator {
   }
 
   static final _imageSaved = RegExp(r'^\s*\[Image: source: ([^\]\n]*)\]\s*$');
+  static final _offloadedResource = RegExp(
+    r'^\s*\[Resource offloaded to (file://[^\]\n]+)\]\s*$',
+  );
+  static final _offloadedImageExt = RegExp(
+    r'\.(?:png|jpe?g|gif|webp|bmp)$',
+    caseSensitive: false,
+  );
 
-  /// Where the CLI saved the pictures in a tool's result (see
-  /// [_withoutImageSaved]).
-  static List<String> _savedImages(Object? content) => [
-    if (content is List)
-      for (final block in content.map(_map))
-        if (block['text'] case final String text
-            when text.contains('[Image: source: '))
-          for (final line in text.split('\n'))
-            if (_imageSaved.firstMatch(line)?[1]?.trim() case final path?
-                when path.isNotEmpty)
-              path,
-  ];
+  /// Where the CLI (or Antigravity's offloaded resources) saved the pictures
+  /// in a tool's result (see [_withoutImageSaved]).
+  static List<String> _savedImages(Object? content) {
+    final texts = switch (content) {
+      final String text => [text],
+      final List<Object?> blocks => [
+        for (final block in blocks.map(_map))
+          if (block['text'] case final String text) text,
+      ],
+      _ => const <String>[],
+    };
+    final out = <String>[];
+    for (final text in texts) {
+      final hasSaved = text.contains('[Image: source: ');
+      final hasOffloaded = text.contains('[Resource offloaded to file://');
+      if (!hasSaved && !hasOffloaded) continue;
+      for (final line in text.split('\n')) {
+        if (hasSaved) {
+          if (_imageSaved.firstMatch(line)?[1]?.trim() case final path?
+              when path.isNotEmpty) {
+            out.add(path);
+            continue;
+          }
+        }
+        if (hasOffloaded) {
+          if (_offloadedResource.firstMatch(line)?[1]?.trim() case final uri?) {
+            final path = fileUriToPath(uri);
+            if (path != null && _offloadedImageExt.hasMatch(path)) {
+              out.add(path);
+            }
+          }
+        }
+      }
+    }
+    return out;
+  }
 
   /// The pictures in a tool's result: as the CLI has them (an MCP tool's
   /// made image blocks), or as the tool gave them.

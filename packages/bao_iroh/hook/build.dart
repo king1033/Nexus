@@ -9,9 +9,11 @@ import 'package:native_toolchain_rust/native_toolchain_rust.dart';
 /// be there: it fetches the version rust/rust-toolchain.toml names. The
 /// web has none.
 ///
-/// A library already built, at `build/prebuilt/<target>/`, is taken as it
-/// is: CI's, from the cache bao_iroh.yml fills for the sources as they are
-/// (release.yml and mobile.yml restore it). Nowhere else is there one.
+/// A library already present at `build/prebuilt/<target>/` is taken as it
+/// is, without checking that it was built from the current Rust sources:
+/// CI or a local build may have put it there. A stale prebuilt must be
+/// removed or rebuilt before local tests or the app pick up new Rust
+/// behavior. Without one, the Rust sources are built.
 void main(List<String> arguments) async {
   await build(arguments, (input, output) async {
     if (!input.config.buildCodeAssets) return;

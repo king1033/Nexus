@@ -694,6 +694,24 @@ void main() {
       expect(read, isEmpty);
     });
 
+    testWidgets('unclosed angle-bracket spaced links and images still render', (
+      tester,
+    ) async {
+      const brainDir =
+          '/Users/leokun/Library/Application Support/baocode/antigravity/home/antigravity-cli/brain';
+      const hero =
+          '$brainDir/25f96d45-05bd-4255-a8a7-d80a3b3d213d/scratch/baocode-brand-kit/baocode-hero.webp';
+      const peek =
+          '$brainDir/25f96d45-05bd-4255-a8a7-d80a3b3d213d/scratch/baocode-brand-kit/baocode-peek.webp';
+      const message =
+          '- **主视觉坐姿**：[baocode-hero.webp](<$hero)\n\n'
+          '![趴边预览](<$peek)';
+      await pump(tester, message, seen: const [hero, peek]);
+      expect(read, [hero, peek]);
+      expect(find.byType(FileImageChip), findsOneWidget);
+      expect(find.byType(ContentImage), findsOneWidget);
+    });
+
     testWidgets('of the web is not fetched: a link', (tester) async {
       await pump(tester, '![logo](https://example.com/logo.png?d=secret)');
       expect(find.byType(ContentImage), findsNothing);

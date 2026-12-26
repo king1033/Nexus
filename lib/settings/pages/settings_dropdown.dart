@@ -32,15 +32,26 @@ class SettingsDropdown extends StatefulWidget {
 
 class _SettingsDropdownState extends State<SettingsDropdown> {
   bool _hover = false;
+  Completer<void>? _dismiss;
+
+  @override
+  void dispose() {
+    _dismiss?.complete();
+    super.dispose();
+  }
 
   void _open() {
     final box = context.findRenderObject()! as RenderBox;
+    final dismiss = _dismiss = Completer<void>();
     unawaited(
       showIdeMenu(
         context,
         anchor: box.localToGlobal(Offset.zero) & box.size,
+        dismiss: dismiss.future,
         entries: widget.entries(),
-      ),
+      ).whenComplete(() {
+        if (_dismiss == dismiss) _dismiss = null;
+      }),
     );
   }
 

@@ -61,6 +61,8 @@ class MarkdownView extends StatefulWidget {
     InlineMathSyntax(),
     InlineHtmlElementSyntax(),
     CjkEmphasisSyntax(),
+    _SpacedLocalImageSyntax(),
+    _SpacedLocalLinkSyntax(),
     _FastImageSyntax(),
     _FastLinkSyntax(),
   ]);
@@ -1526,6 +1528,165 @@ class _FastImageSyntax extends md.ImageSyntax {
       getChildren: getChildren,
     );
   }
+}
+
+/// Scans a single-line `[label](dest)` or `![alt](dest)` starting at [pos]
+/// (pointing at `[` or `!`) linearly without regex backtracking.
+({String label, String destination, int end})? _scanSpacedBracketParen(
+  String source,
+  int pos, {
+  required bool isImage,
+}) {
+  final len = source.length;
+  final openBracket = isImage ? pos + 1 : pos;
+  if (openBracket >= len || source.codeUnitAt(openBracket) != 0x5B /* [ */ ) {
+    return null;
+  }
+
+  var i = openBracket + 1;
+  while (i < len) {
+    final c = source.codeUnitAt(i);
+    if (c == 0x5D /* ] */ ) break;
+    if (c == 0x0A /* \n */ ) return null;
+    if (!isImage && c == 0x5B /* [ */ ) return null;
+    if (isImage &&
+        c == 0x21 /* ! */ &&
+        i + 1 < len &&
+        source.codeUnitAt(i + 1) == 0x5B /* [ */ ) {
+      return null;
+    }
+    i++;
+  }
+  if (i >= len || source.codeUnitAt(i) != 0x5D /* ] */ ) return null;
+  final closeBracket = i;
+  if (!isImage && closeBracket == openBracket + 1) return null;
+
+  final openParen = closeBracket + 1;
+  if (openParen >= len || source.codeUnitAt(openParen) != 0x28 /* ( */ ) {
+    return null;
+  }
+
+  var destStart = openParen + 1;
+  if (destStart < len && source.codeUnitAt(destStart) == 0x3C /* < */ ) {
+    destStart++;
+  }
+  var destEnd = destStart;
+  var hasSpace = false;
+  var closeParen = -1;
+  for (var j = destStart; j < len; j++) {
+    final c = source.codeUnitAt(j);
+    if (c == 0x29 /* ) */ ) {
+      destEnd = j;
+      closeParen = j;
+      break;
+    }
+    if (c == 0x3E /* > */ ) {
+      if (j + 1 < len && source.codeUnitAt(j + 1) == 0x29 /* ) */ ) {
+        destEnd = j;
+        closeParen = j + 1;
+        break;
+      }
+      return null;
+    }
+    if (c == 0x28 /* ( */ ||
+        c == 0x3C /* < */ ||
+        c == 0x22 /* " */ ||
+        c == 0x0A /* \n */ ) {
+      return null;
+    }
+    if (c == 0x20 /* space */ ) hasSpace = true;
+  }
+  if (closeParen < 0 || !hasSpace || destEnd <= destStart) return null;
+
+  return (
+    label: source.substring(openBracket + 1, closeBracket),
+    destination: source.substring(destStart, destEnd),
+    end: closeParen + 1,
+  );
+}
+
+/// Parses local image syntax whose path contains spaces without valid
+/// angle-bracket delimiters, such as
+/// `![shot](/Users/me/Application Support/shot.png)` or an unclosed
+/// `![shot](</Users/me/Application Support/shot.png)`: CommonMark rejects
+/// unbracketed spaces and unmatched `<`, leaving raw text.
+class _SpacedLocalImageSyntax extends md.InlineSyntax {
+  _SpacedLocalImageSyntax() : super(r'!\[', startCharacter: 0x21 /* ! */);
+
+  static final _imagePath = RegExp(
+    r'^(?:/(?!/)|[A-Za-z]:[/\\]|~[/\\]|file://).*\.(?:png|jpe?g|gif|webp|bmp|svg)$',
+    caseSensitive: false,
+  );
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final pos = startMatchPos ?? parser.pos;
+    if (pos >= parser.source.length || parser.source.codeUnitAt(pos) != 0x21) {
+      return false;
+    }
+    final scanned = _scanSpacedBracketParen(parser.source, pos, isImage: true);
+    if (scanned == null) return false;
+    final src = scanned.destination.trim();
+    if (src.isEmpty || !src.contains(' ') || !_imagePath.hasMatch(src)) {
+      return false;
+    }
+    parser.writeText();
+    final element = md.Element.empty('img')
+      ..attributes['src'] = src
+      ..attributes['alt'] = scanned.label;
+    parser.addNode(element);
+    parser.consume(scanned.end - pos);
+    return true;
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) => false;
+}
+
+/// Parses markdown links whose local/file path contains spaces without valid
+/// angle-bracket delimiters, such as
+/// `[plan.json](/Users/me/Application Support/.../plan.json)` or an unclosed
+/// `[hero.webp](</Users/me/Application Support/.../hero.webp)`: CommonMark
+/// rejects unescaped spaces in bare destinations and unmatched `<`.
+class _SpacedLocalLinkSyntax extends md.InlineSyntax {
+  _SpacedLocalLinkSyntax() : super(r'\[', startCharacter: 0x5B /* [ */);
+
+  /// A trailing single-quoted markdown link title (` 'title'`), which belongs
+  /// to standard CommonMark links rather than a spaced path.
+  static final _singleQuotedTitle = RegExp(r"\s+'[^']*'$");
+
+  /// Must look like a file/folder path: absolute (`/`, `C:/`, `~/`), file/SSH
+  /// scheme (`file://`, `local:`, `ssh://`), or a relative path with a slash.
+  static final _pathLikeDestination = RegExp(
+    r'^(?:/(?!/)|[A-Za-z]:[/\\]|~[/\\]|file://|local:|ssh://[^/\s]+/|[^/\s][^:]*[/\\])',
+    caseSensitive: false,
+  );
+
+  @override
+  bool tryMatch(md.InlineParser parser, [int? startMatchPos]) {
+    final pos = startMatchPos ?? parser.pos;
+    if (pos >= parser.source.length || parser.source.codeUnitAt(pos) != 0x5B) {
+      return false;
+    }
+    // Do not steal an image (`![alt](...)`) that `_SpacedLocalImageSyntax` declined.
+    if (pos > 0 && parser.source.codeUnitAt(pos - 1) == 0x21) return false;
+    final scanned = _scanSpacedBracketParen(parser.source, pos, isImage: false);
+    if (scanned == null) return false;
+    final label = scanned.label;
+    final href = scanned.destination.trim();
+    if (label.isEmpty || href.isEmpty || !href.contains(' ')) return false;
+    if (_singleQuotedTitle.hasMatch(href)) return false;
+    if (!_pathLikeDestination.hasMatch(href)) return false;
+    if (FileLink.parseHref(href) == null) return false;
+    parser.writeText();
+    final children = md.InlineParser(label, parser.document).parse();
+    parser.addNode(md.Element('a', children)..attributes['href'] = href);
+    parser.consume(scanned.end - pos);
+    return true;
+  }
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) => false;
 }
 
 /// Raw inner markdown (with the outer `>` markers stripped) for each

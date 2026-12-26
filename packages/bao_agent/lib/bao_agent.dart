@@ -23,4 +23,4 @@ export 'src/prompts/system_prompt.dart' show defaultCoreSystemPrompt;
 export 'src/tools/file_index.dart' show FileIndex;
 export 'src/util/processes.dart' show Shell, ShellKind;
 export 'src/util/cancel.dart' show CancelToken, Cancelled;
-export 'src/util/ids.dart' show newUuid;
+export 'src/util/ids.dart' show newUuid, randomId;

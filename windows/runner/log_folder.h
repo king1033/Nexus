@@ -16,7 +16,10 @@
 // NEXUS_DATA_DIR variable, ~/.nexus/config-dir.json). It names the
 // folder over `baocode/logs` as it starts:
 //
-//   setFolder (path)  the logs folder, absolute
+//   setFolder (path)       the logs folder, absolute
+//   presentStall ({...})   Flutter submitted scenes with no FrameTiming back:
+//                          captures thread stacks (hangs\present-…) and
+//                          requests a SwapChain resync on visible windows
 //
 // and the folder is kept (HKCU\Software\Nexus, LogsFolder) for what is
 // written before that, in a later run or by another copy of the app (see

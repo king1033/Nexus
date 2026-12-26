@@ -52,6 +52,7 @@ class ComposerPicker extends StatefulWidget {
     this.searchPlaceholder,
     this.footers = const [],
     this.alwaysShowGroups = false,
+    this.groupTrailingOf,
   }) : assert(settingsOf == null || submenuOf == null);
 
   final List<KernelOption> options;
@@ -116,6 +117,10 @@ class ComposerPicker extends StatefulWidget {
   /// Shows group headings even when all options share a single group (so a
   /// lone custom upstream such as Antigravity is still named above its models).
   final bool alwaysShowGroups;
+
+  /// Text at the end of a group's heading, e.g. the masked account its
+  /// options would use; none for a group without one.
+  final String? Function(KernelOptionGroup group)? groupTrailingOf;
 
   /// Options from which the search shows.
   static const searchFrom = 10;
@@ -1072,6 +1077,7 @@ class ComposerPickerState extends State<ComposerPicker> {
     matches: _matchesIn(group.label),
     collapsed: _collapses ? _collapsed.contains(group.id) : null,
     onTap: _collapses ? () => _toggleGroup(group, stuck: stuck) : null,
+    trailing: widget.groupTrailingOf?.call(group),
   );
 
   Widget _buildOptions() {
@@ -1227,6 +1233,7 @@ class _GroupHeading extends StatelessWidget {
     this.matches = const [],
     this.collapsed,
     this.onTap,
+    this.trailing,
   });
 
   final KernelOptionGroup? group;
@@ -1236,6 +1243,9 @@ class _GroupHeading extends StatelessWidget {
   final List<int> matches;
   final bool? collapsed;
   final VoidCallback? onTap;
+
+  /// Text at the end of its row, e.g. the masked account its options use.
+  final String? trailing;
 
   /// From its top to its line, but for the first's.
   static const lineGap = 4.0;
@@ -1267,35 +1277,60 @@ class _GroupHeading extends StatelessWidget {
                 // The chevron at the end.
                 Expanded(
                   child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Flexible(
-                        child: Text.rich(
-                          TextSpan(
-                            children: ideHighlightSpans(
-                              group?.label ?? '',
-                              matches,
-                              TextStyle(
-                                color: themeColors['list.highlightForeground'],
-                                fontWeight: FontWeight.w600,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text.rich(
+                                TextSpan(
+                                  children: ideHighlightSpans(
+                                    group?.label ?? '',
+                                    matches,
+                                    TextStyle(
+                                      color:
+                                          themeColors['list.highlightForeground'],
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: color, fontSize: 11),
+                              ),
+                            ),
+                            if (warning != null) ...[
+                              const SizedBox(width: 4),
+                              IdeHover(
+                                message: warning,
+                                child: Icon(
+                                  Icons.warning_amber_rounded,
+                                  size: 13,
+                                  color: AppColors.caution,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (trailing case final meta? when meta.isNotEmpty)
+                        Flexible(
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: Text(
+                              meta,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.end,
+                              style: TextStyle(
+                                color: AppColors.textFaint,
+                                fontSize: 10.5,
                               ),
                             ),
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: color, fontSize: 11),
                         ),
-                      ),
-                      if (warning != null) ...[
-                        const SizedBox(width: 4),
-                        IdeHover(
-                          message: warning,
-                          child: Icon(
-                            Icons.warning_amber_rounded,
-                            size: 13,
-                            color: AppColors.caution,
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),

@@ -652,6 +652,26 @@ class _SshSettingsPageState extends State<SshSettingsPage> {
                     host: host,
                     label: workspace.hostLabel(host),
                     details: _details(l10n, workspace, host),
+                    saved: workspace.sshServers[host],
+                    core: workspace.sshServers[host]?.core,
+                    onCoreChanged: (core) {
+                      final server = workspace.sshServers[host];
+                      if (server == null || server.core == core) return;
+                      workspace.saveSshServer(
+                        host,
+                        SshServer(
+                          hostName: server.hostName,
+                          user: server.user,
+                          port: server.port,
+                          auth: server.auth,
+                          identityFile: server.identityFile,
+                          jump: server.jump,
+                          jumpEd25519Fingerprint: server.jumpEd25519Fingerprint,
+                          core: core,
+                        ),
+                        name: workspace.hostLabel(host),
+                      );
+                    },
                     refreshing: _refreshing.contains(SshHosts.instance[host]),
                     onRefresh: () => _refreshClaude(
                       SshHosts.instance[host],
@@ -820,7 +840,6 @@ class _SshSettingsPageState extends State<SshSettingsPage> {
       },
       if (server.jump case final jump?)
         l10n.sshSettingsVia(workspace.hostLabel(jump)),
-      l10n.sshSettingsCore(_coreLabel(l10n, server.core)),
     ];
   }
 }
@@ -846,6 +865,7 @@ class _HostRow extends StatelessWidget {
     required this.agyProbe,
     required this.onAgyProbe,
     required this.onCancelAgy,
+    this.saved,
     this.core,
     this.onCoreChanged,
     this.onEdit,
@@ -861,6 +881,7 @@ class _HostRow extends StatelessWidget {
   final _AgyProbe? agyProbe;
   final Future<void> Function(_AgyProbe) onAgyProbe;
   final VoidCallback onCancelAgy;
+  final SshServer? saved;
   final SshCore? core;
   final ValueChanged<SshCore>? onCoreChanged;
   final VoidCallback? onEdit;
@@ -886,9 +907,18 @@ class _HostRow extends StatelessWidget {
         final connecting =
             state == SshHostState.connecting ||
             state == SshHostState.reconnecting;
-        return SettingsRow(
+        final saved = this.saved;
+        final connected = state == SshHostState.connected;
+        final selected = connected ? saved?.core ?? core : core;
+        Widget row(String? info, List<IdeMenuEntry> updates) => SettingsRow(
           label: label,
-          description: [status, ...details].join(' · '),
+          description: [
+            status,
+            ?info,
+            ...details,
+            if (!connected && saved != null)
+              l10n.sshSettingsCore(_coreLabel(l10n, saved.core)),
+          ].join(' · '),
           below: [
             if (state == SshHostState.connected &&
                 ssh.client?.hello?.agyInstall == true)
@@ -911,19 +941,26 @@ class _HostRow extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
-                if ((core, onCoreChanged) case (
-                  final core?,
+                if (updates.isNotEmpty)
+                  SettingsDropdown(
+                    key: const ValueKey('cli-channel'),
+                    current: l10n.sshCliUpdates,
+                    semanticLabel: '$label, ${l10n.sshCliUpdates}',
+                    entries: () => updates,
+                  ),
+                if ((selected, onCoreChanged) case (
+                  final selected?,
                   final onCoreChanged?,
                 ))
                   SettingsDropdown(
-                    current: l10n.sshSettingsCore(_coreLabel(l10n, core)),
+                    current: l10n.sshSettingsCore(_coreLabel(l10n, selected)),
                     semanticLabel:
-                        '$label, ${l10n.sshSettingsCore(_coreLabel(l10n, core))}',
+                        '$label, ${l10n.sshSettingsCore(_coreLabel(l10n, selected))}',
                     entries: () => [
                       for (final choice in SshCore.values)
                         IdeMenuAction(
                           _coreLabel(l10n, choice),
-                          checked: choice == core,
+                          checked: choice == selected,
                           onSelected: () => onCoreChanged(choice),
                         ),
                     ],
@@ -994,7 +1031,90 @@ class _HostRow extends StatelessWidget {
             ),
           ),
         );
+        final client = ssh.client;
+        if (connected && selected == SshCore.cli && client != null) {
+          return _CliUpdates(key: ObjectKey(client), client: client, row: row);
+        }
+        return row(null, const []);
       },
     );
+  }
+}
+
+/// Bound to one live connection. A disconnect closes the menu and discards
+/// responses from the previous client.
+class _CliUpdates extends StatefulWidget {
+  const _CliUpdates({super.key, required this.client, required this.row});
+  final RemoteClient client;
+  final Widget Function(String?, List<IdeMenuEntry>) row;
+  @override
+  State<_CliUpdates> createState() => _CliUpdatesState();
+}
+
+class _CliUpdatesState extends State<_CliUpdates> {
+  ({bool latest, String version})? _status;
+  bool _busy = false;
+  bool _checked = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load({bool check = false, bool? latest}) async {
+    if (!mounted || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _checked = false;
+    });
+    try {
+      _status = await widget.client.claudeUpdate(check: check, latest: latest);
+      _checked = check;
+    } on Object catch (e) {
+      _error = e.toString();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.l10n;
+    final status = _status;
+    if (!_busy && status == null && _error == null) {
+      return widget.row(null, const []);
+    }
+    final info = [
+      if (status != null) status.version,
+      if (_busy)
+        t.updateChecking
+      else if (_error != null)
+        t.updateCheckFailed(_error!)
+      else if (_checked)
+        t.sshCliCurrent,
+    ].join(' · ');
+    return widget.row(info, [
+      if (status != null) ...[
+        IdeMenuAction(t.sshCliAutoChannel, enabled: false, leadingWidth: 6),
+        for (final latest in [false, true])
+          IdeMenuAction(
+            latest ? t.sshCliAlwaysLatest : t.sshCliOnlyStable,
+            enabled: !_busy,
+            checked: latest == status.latest,
+            onSelected: () => unawaited(_load(check: true, latest: latest)),
+          ),
+        const IdeMenuSeparator(),
+      ],
+      if (status != null || _error != null)
+        IdeMenuAction(
+          t.updateCheckNow,
+          leadingWidth: 6,
+          enabled: !_busy,
+          onSelected: () => unawaited(_load(check: true)),
+        ),
+    ]);
   }
 }

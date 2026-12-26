@@ -5102,6 +5102,24 @@ abstract class AppLocalizations {
   /// **'Planning next move'**
   String get activityPlanning;
 
+  /// No description provided for @activityRetrying.
+  ///
+  /// In en, this message translates to:
+  /// **'Retrying request'**
+  String get activityRetrying;
+
+  /// No description provided for @activityRunningTool.
+  ///
+  /// In en, this message translates to:
+  /// **'Running tool'**
+  String get activityRunningTool;
+
+  /// No description provided for @activityWaitingSubagent.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for subagent'**
+  String get activityWaitingSubagent;
+
   /// What the agent 'does' while the model has yet to answer: whimsical phrases, one per line, shown one at a time with dots after them. Any number of lines.
   ///
   /// In en, this message translates to:
@@ -5309,8 +5327,8 @@ abstract class AppLocalizations {
   /// No description provided for @stripRunningElapsed.
   ///
   /// In en, this message translates to:
-  /// **'Running · {seconds}s'**
-  String stripRunningElapsed(int seconds);
+  /// **'Running · {elapsed}'**
+  String stripRunningElapsed(String elapsed);
 
   /// No description provided for @stripFilesChanged.
   ///
@@ -9237,11 +9255,11 @@ abstract class AppLocalizations {
   /// **'Over {title}, which shows again once this closes'**
   String workspaceCovers(String title);
 
-  /// A pane's button that lists the conversations it covers, to show one again.
+  /// Lists all conversations in this pane, including the current one.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{1 conversation under this one} other{{count} conversations under this one}}'**
-  String workspaceCovered(int count);
+  /// **'{count, plural, =1{1 conversation in this pane} other{{count} conversations in this pane}}'**
+  String workspacePaneConversations(int count);
 
   /// No description provided for @workspaceLoadingProjects.
   ///
@@ -18736,6 +18754,36 @@ abstract class AppLocalizations {
   /// **'The conversations and terminals running there end.'**
   String get sshSettingsDisconnectDetail;
 
+  /// No description provided for @sshCliAutoChannel.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-Update Channel'**
+  String get sshCliAutoChannel;
+
+  /// No description provided for @sshCliUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'CLI Updates'**
+  String get sshCliUpdates;
+
+  /// No description provided for @sshCliOnlyStable.
+  ///
+  /// In en, this message translates to:
+  /// **'Only Stable'**
+  String get sshCliOnlyStable;
+
+  /// No description provided for @sshCliAlwaysLatest.
+  ///
+  /// In en, this message translates to:
+  /// **'Always Latest'**
+  String get sshCliAlwaysLatest;
+
+  /// No description provided for @sshCliCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to date'**
+  String get sshCliCurrent;
+
   /// No description provided for @sshSettingsCore.
   ///
   /// In en, this message translates to:
@@ -23187,6 +23235,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Auto-Use Reset Credits'**
   String get autoResetCreditsToggle;
+
+  /// No description provided for @modelsUseCreditsAfterFiveHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Use Extra Credits After Five-Hour Limit'**
+  String get modelsUseCreditsAfterFiveHours;
+
+  /// No description provided for @modelsUseCreditsAfterFiveHoursDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'When the five-hour window is full and the account still has extra credits, keep selecting it locally unless the server blocks it or returns 429.'**
+  String get modelsUseCreditsAfterFiveHoursDescription;
 
   /// No description provided for @modelsResetCredits.
   ///

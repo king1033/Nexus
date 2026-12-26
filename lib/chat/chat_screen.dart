@@ -356,7 +356,8 @@ class _ChatScreenState extends State<ChatScreen>
 
   void _widthChanged() => setState(() {});
 
-  late final ChatSession _session = widget.session ?? ChatSession();
+  late ChatSession _session = widget.session ?? ChatSession();
+  late bool _ownsSession = widget.session == null;
   final GlobalKey<ChatComposerState> _composerKey = GlobalKey();
 
   /// The suggested replies put in the composer, as put in, each on a line:
@@ -551,14 +552,38 @@ class _ChatScreenState extends State<ChatScreen>
   @override
   void didUpdateWidget(ChatScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      final previous = _session;
+      final ownedPrevious = _ownsSession;
+      if (!previous.isDisposed) {
+        previous.removeListener(_checkStarting);
+        previous.removeListener(_followPlan);
+        previous.detach();
+        if (ownedPrevious) previous.dispose();
+      }
+      for (final layer in _layers) {
+        layer.dispose();
+      }
+      _layers.clear();
+      _leftAgents = null;
+      _session = widget.session ?? ChatSession();
+      _ownsSession = widget.session == null;
+      _session.attach();
+      _planShown = _session.plan?.seq;
+      _session.addListener(_checkStarting);
+      _session.addListener(_followPlan);
+      _restoreAgents();
+    }
     _wasStarting = _starting;
   }
 
   @override
   void dispose() {
     _backMinimapRoom.dispose();
-    _session.removeListener(_checkStarting);
-    _session.removeListener(_followPlan);
+    if (!_session.isDisposed) {
+      _session.removeListener(_checkStarting);
+      _session.removeListener(_followPlan);
+    }
     ChatWidth.current.removeListener(_widthChanged);
     ChatMinimap.enabled.removeListener(_widthChanged);
     _existence?.dispose();
@@ -567,8 +592,10 @@ class _ChatScreenState extends State<ChatScreen>
     for (final layer in _layers) {
       layer.dispose();
     }
-    _session.detach();
-    if (widget.session == null) _session.dispose();
+    if (!_session.isDisposed) {
+      _session.detach();
+      if (_ownsSession) _session.dispose();
+    }
     super.dispose();
   }
 
@@ -1579,7 +1606,7 @@ class _ChatScreenState extends State<ChatScreen>
                     listenable: _session,
                     builder: (context, _) =>
                         _session.loadingHistory && _session.itemCount == 0
-                        ? const _HistoryLoading()
+                        ? const IgnorePointer(child: _HistoryLoading())
                         : const SizedBox.shrink(),
                   ),
                 ],
@@ -2260,7 +2287,9 @@ class _HistoryLoadingState extends State<_HistoryLoading> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer(_HistoryLoading.delay, () => setState(() => _shown = true));
+    _timer = Timer(_HistoryLoading.delay, () {
+      if (mounted) setState(() => _shown = true);
+    });
   }
 
   @override

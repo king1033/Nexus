@@ -251,13 +251,14 @@ class RemoteClient {
       final args = _map(params);
       final id = args['id'] as int;
       final code = args['code'] as int? ?? 0;
+      final reason = args['reason'] as String?;
       final process = _processes.remove(id);
       if (process == null) {
         (_early[('process', id)] ??= []).add(
-          () => _processes.remove(id)?.exit(code),
+          () => _processes.remove(id)?.exit(code, reason: reason),
         );
       } else {
-        process.exit(code);
+        process.exit(code, reason: reason);
       }
     };
     handlers[RemoteProtocol.ptyOutput] = (params) {
@@ -736,13 +737,17 @@ class RemoteClient {
   }
 
   /// Starts [executable] there, in the login shell's environment (under
-  /// [environment]) when [login].
+  /// [environment]) when [login]. Optional [role] (e.g. `'lsp'`) and
+  /// [serverId] enable server-side lifecycle management on newer servers
+  /// while remaining ignored by older ones.
   Future<RemoteProcess> start(
     String executable,
     List<String> arguments, {
     String? cwd,
     Map<String, String>? environment,
     bool login = true,
+    String? role,
+    String? serverId,
   }) async => _process(
     _map(
       await peer.request(RemoteProtocol.processStart, {
@@ -751,6 +756,8 @@ class RemoteClient {
         'cwd': ?cwd,
         'environment': ?environment,
         'login': login,
+        'role': ?role,
+        'serverId': ?serverId,
       }),
     ),
   );
@@ -950,6 +957,29 @@ class RemoteClient {
       root: result['root'] as String?,
       missing: result['missing'] == true,
     );
+  }
+
+  /// Null for older servers without this optional RPC or an unavailable CLI.
+  Future<({bool latest, String version})?> claudeUpdate({
+    bool check = false,
+    bool? latest,
+  }) async {
+    try {
+      final result = _map(
+        await peer.request(RemoteProtocol.claudeUpdate, {
+          'check': check,
+          'latest': ?latest,
+        }),
+      );
+      if (result['version'] == null) return null;
+      return (
+        latest: result['latest'] as bool,
+        version: result['version'] as String,
+      );
+    } on RemoteException catch (error) {
+      if (error.code == RpcError.methodNotFound) return null;
+      rethrow;
+    }
   }
 
   /// Has the server download and install Claude Code where the user has

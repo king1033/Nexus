@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -58,6 +59,9 @@ class _ChatQuotaBarState extends State<ChatQuotaBar>
   Timer? _poll;
   Timer? _reset;
   bool _hidden = false;
+  final ValueNotifier<bool> _refreshing = ValueNotifier<bool>(false);
+  int _refreshingCount = 0;
+  bool _disposed = false;
 
   @override
   void initState() {
@@ -96,10 +100,12 @@ class _ChatQuotaBarState extends State<ChatQuotaBar>
 
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _unlisten(widget.session);
     _poll?.cancel();
     _reset?.cancel();
+    _refreshing.dispose();
     super.dispose();
   }
 
@@ -172,9 +178,9 @@ class _ChatQuotaBarState extends State<ChatQuotaBar>
       _reset = null;
       return;
     }
-    if (ask) _refresh(provider);
+    if (ask) unawaited(_refresh(provider));
     _poll ??= Timer.periodic(CodexService.usageMaxAge, (_) {
-      if (_provider case final provider?) _refresh(provider);
+      if (_provider case final provider?) unawaited(_refresh(provider));
     });
     _reset?.cancel();
     _reset = null;
@@ -202,13 +208,24 @@ class _ChatQuotaBarState extends State<ChatQuotaBar>
     }
   }
 
-  void _refresh(ModelProvider provider, {bool force = false}) {
-    unawaited(
-      _codex.refreshUsage(provider, force: force).catchError((Object error) {
-        // Each account's failure is kept as its error.
-        debugPrint('Quota of ${provider.name} not asked: $error');
-      }),
-    );
+  Future<void> _refresh(ModelProvider provider, {bool force = false}) async {
+    await _codex.refreshUsage(provider, force: force).catchError((
+      Object error,
+    ) {
+      // Each account's failure is kept as its error.
+      debugPrint('Quota of ${provider.name} not asked: $error');
+    });
+  }
+
+  Future<void> _refreshManual(ModelProvider provider) async {
+    _refreshingCount++;
+    if (!_disposed) _refreshing.value = true;
+    try {
+      await _refresh(provider, force: true);
+    } finally {
+      _refreshingCount--;
+      if (!_disposed) _refreshing.value = _refreshingCount > 0;
+    }
   }
 
   @override
@@ -235,7 +252,8 @@ class _ChatQuotaBarState extends State<ChatQuotaBar>
                 codex: _codex,
                 session: widget.session.sessionId,
                 model: _model,
-                onRefresh: () => _refresh(provider, force: true),
+                refreshing: _refreshing,
+                onRefresh: () => _refreshManual(provider),
               ),
             ),
           ),
@@ -252,6 +270,7 @@ class _QuotaPill extends StatefulWidget {
     required this.codex,
     required this.session,
     required this.model,
+    required this.refreshing,
     required this.onRefresh,
   });
 
@@ -262,7 +281,8 @@ class _QuotaPill extends StatefulWidget {
   /// The model picked: where an account's quota is of some models
   /// (Antigravity's groups), only those it draws on show.
   final String? model;
-  final VoidCallback onRefresh;
+  final ValueListenable<bool> refreshing;
+  final Future<void> Function() onRefresh;
 
   @override
   State<_QuotaPill> createState() => _QuotaPillState();
@@ -430,6 +450,7 @@ class _QuotaPillState extends State<_QuotaPill> {
         codex: codex,
         session: widget.session,
         model: widget.model,
+        refreshing: widget.refreshing,
         onRefresh: widget.onRefresh,
       ),
       child: TapRegion(groupId: _tapRegion, child: pill),
@@ -460,6 +481,7 @@ class _QuotaPanel extends StatelessWidget {
     required this.codex,
     required this.session,
     required this.model,
+    required this.refreshing,
     required this.onRefresh,
   });
 
@@ -467,7 +489,8 @@ class _QuotaPanel extends StatelessWidget {
   final CodexService codex;
   final String? session;
   final String? model;
-  final VoidCallback onRefresh;
+  final ValueListenable<bool> refreshing;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -475,7 +498,7 @@ class _QuotaPanel extends StatelessWidget {
     // Its quota as it comes: in the overlay, it is not built again with
     // the pill.
     return ListenableBuilder(
-      listenable: codex,
+      listenable: Listenable.merge([codex, refreshing]),
       builder: (context, _) {
         final current = codex
             .accountForModel(provider, session: session, model: model)
@@ -525,6 +548,7 @@ class _QuotaPanel extends StatelessWidget {
                       icon: Codicons.refresh,
                       tooltip: l10n.quotaBarRefresh,
                       iconSize: 14,
+                      spinning: refreshing.value,
                       onPressed: onRefresh,
                     ),
                   ],

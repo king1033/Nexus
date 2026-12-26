@@ -8,10 +8,11 @@ class ClaudeHistoryPage {
     this.earlier,
     this.swarm,
     this.subagents = const {},
+    this.toolResultTokens,
   });
 
   /// The whole of it: nothing before.
-  const ClaudeHistoryPage.whole(this.entries)
+  const ClaudeHistoryPage.whole(this.entries, {this.toolResultTokens})
     : earlier = null,
       swarm = null,
       subagents = const {};
@@ -23,6 +24,13 @@ class ClaudeHistoryPage {
             (entry as Map).cast<String, Object?>(),
         ],
         earlier: json['earlier'] as String?,
+        toolResultTokens: switch (json['toolResultTokens']) {
+          final Map<Object?, Object?> raw => {
+            for (final MapEntry(:key, :value) in raw.entries)
+              if (key is String && value is num) key: value.toInt(),
+          },
+          _ => null,
+        },
         subagents: {
           if (json['subagents'] case final Map transcripts)
             for (final MapEntry(key: id, value: steps) in transcripts.entries)
@@ -54,9 +62,15 @@ class ClaudeHistoryPage {
   /// Supplemental display steps keyed by the parent Agent tool use ID.
   final Map<String, List<SwarmWorkerStep>> subagents;
 
+  /// Estimated tokens of tool results in the active branch after the last
+  /// compaction, summed by tool name (computed from the session index on page
+  /// 1 so the caller does not need to re-read the entire `.jsonl`).
+  final Map<String, int>? toolResultTokens;
+
   Map<String, Object?> toJson() => {
     'entries': entries,
     'earlier': earlier,
+    if (toolResultTokens != null) 'toolResultTokens': toolResultTokens,
     if (swarm case final snapshot?) 'swarm': snapshot.toJson(),
     if (subagents.isNotEmpty)
       'subagents': {

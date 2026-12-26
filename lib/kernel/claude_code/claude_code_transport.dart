@@ -58,6 +58,8 @@ class ClaudeLaunch {
     this.tools,
     this.userServers = false,
     this.allowed = const [],
+    this.noQuestions = false,
+    this.disallowedTools = const [],
     this.switches = ExtensionSwitches.none,
   });
 
@@ -87,6 +89,14 @@ class ClaudeLaunch {
   /// Built-in tools it uses without asking (permission rules: `WebFetch`,
   /// say), as the flag settings allow them.
   final List<String> allowed;
+
+  /// Tools denied and hidden from the model via `permissions.deny`.
+  final List<String> disallowedTools;
+
+  /// Whether interactive questions and plan prompts are strictly disabled
+  /// (`canAsk: false` on built-in core; immediate non-blocking deny with
+  /// proceed-with-defaults guidance if invoked).
+  final bool noQuestions;
 
   /// Folders it works in besides [cwd] (a multi-folder workspace's): each
   /// an `--add-dir`, their `CLAUDE.md` read as [cwd]'s is.
@@ -239,6 +249,8 @@ class ClaudeLaunch {
     tools: tools,
     userServers: userServers,
     allowed: allowed,
+    noQuestions: noQuestions,
+    disallowedTools: disallowedTools,
     switches: switches,
   );
 
@@ -291,7 +303,7 @@ class ClaudeLaunch {
     bool whole = false,
   }) {
     final allow = [for (final folder in readable) readRule(folder), ...allowed];
-    final deny = switches.denyRules;
+    final deny = [...switches.denyRules, ...disallowedTools];
     final overrides = switches.skillOverrides;
     return {
       if (whole || allow.isNotEmpty || deny.isNotEmpty)
@@ -454,12 +466,31 @@ Use them where they make the answer clearer (a diagram for a flow or a structure
 Keep lists flat in chat replies and favor short headings or bold lead-ins. Use inline code for exact identifiers and commands. Report changes by their user-visible behavior and link relevant files where useful. Preserve the user's requested format for code, documents, and other deliverables.
 </formatting>''';
 
-  /// Lets the host rewind the files a turn changed, and has the CLI say
-  /// when it is at work and when idle (`session_state_changed`).
+  /// Enables todo/task tools on third-party and newer models unless the user
+  /// explicitly overrides it.
+  static const todoToolsVariable = 'CLAUDE_CODE_ENABLE_TODO_TOOLS';
+
+  /// Lets the host rewind the files a turn changed, has the CLI say
+  /// when it is at work and when idle (`session_state_changed`), and enables
+  /// todo/task tools by default (leaving `CLAUDE_CODE_ENABLE_TASKS` unset so
+  /// both modern Task tools and explicit legacy TodoWrite opt-ins work).
   static const environment = {
     'CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING': '1',
     'CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS': '1',
+    todoToolsVariable: '1',
   };
+
+  /// Returns [environment] while preserving an explicit non-empty
+  /// `CLAUDE_CODE_ENABLE_TODO_TOOLS` override from [userEnvironment].
+  static Map<String, String> environmentFor([
+    Map<String, String> userEnvironment = const {},
+  ]) {
+    final override = userEnvironment[todoToolsVariable];
+    if (override != null && override.isNotEmpty) {
+      return {...environment, todoToolsVariable: override};
+    }
+    return environment;
+  }
 }
 
 /// Starts Claude Code; throws [ClaudeUnavailable] when it cannot.

@@ -15,6 +15,7 @@ import '../../theme/workbench_theme.dart' show themeColors;
 import '../../workspace/islands.dart';
 import '../chat_models.dart';
 import '../session_links.dart';
+import '../widgets/agent_step.dart' show AgentStep;
 import '../widgets/flip_switcher.dart';
 import '../widgets/hover_builder.dart';
 import '../widgets/pixel_loader.dart';
@@ -407,7 +408,8 @@ class _TaskRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final elapsed = DateTime.now().difference(task.startedAt).inSeconds;
+    final elapsed = DateTime.now().difference(task.startedAt);
+    final l10n = context.l10n;
     return _StripRow(
       onTap: onOpen,
       semanticLabel: onOpen == null
@@ -473,8 +475,17 @@ class _TaskRow extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          context.l10n.stripRunningElapsed(elapsed),
-          style: TextStyle(color: AppColors.textMuted, fontSize: 11.5),
+          l10n.stripRunningElapsed(
+            AgentStep.formatDuration(
+              elapsed.isNegative ? Duration.zero : elapsed,
+              l10n: l10n,
+            ),
+          ),
+          style: TextStyle(
+            color: AppColors.textMuted,
+            fontSize: 11.5,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
         const SizedBox(width: 8),
         if (onStop case final stop?)

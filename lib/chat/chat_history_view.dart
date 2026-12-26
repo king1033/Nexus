@@ -53,7 +53,7 @@ import 'widgets/chat_item_view.dart';
 import 'widgets/chat_minimap.dart';
 import 'widgets/edge_fade_mask.dart';
 import 'widgets/own_selection.dart';
-import 'widgets/content_image.dart' show ChatImage, ChatImages;
+import 'widgets/content_image.dart' show ChatImage, ChatImages, foldImageFiles;
 import 'widgets/fold_line.dart';
 import 'widgets/hover_builder.dart';
 import 'widgets/markdown_view.dart';
@@ -358,7 +358,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   Future<void> _loadUsageCalls(String id) async {
     final ledger = UsageLedger.current;
     final version = ledger.sessionVersion(id);
-    final calls = await ledger.ofSession(id);
+    final calls = await ledger.ofSessionCosts(id);
     if (!mounted || id != _usageSessionId) return;
     _usageSessionVersion = version;
     _usageCalls = calls;
@@ -1241,7 +1241,11 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
       _long = _longFeeds[widget.feed] ?? false;
       _noteLeft(oldWidget.feed);
       _shownFirst = null;
-      oldWidget.feed.removeListener(_handleSessionChanged);
+      if (oldWidget.feed case final ChatSession s when s.isDisposed) {
+        // Already disposed before unmount/swap.
+      } else {
+        oldWidget.feed.removeListener(_handleSessionChanged);
+      }
       widget.feed.addListener(_handleSessionChanged);
       _statusIndex = _lastStatusIndex();
       _find.feed = widget.feed;
@@ -1333,7 +1337,11 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
     _noteLeft(_feed);
     _steady.dispose();
     _wordsCooldown?.cancel();
-    _feed.removeListener(_handleSessionChanged);
+    if (_feed case final ChatSession s when s.isDisposed) {
+      // Already disposed before unmount.
+    } else {
+      _feed.removeListener(_handleSessionChanged);
+    }
     _find
       ..removeListener(_findChanged)
       ..dispose();
@@ -4033,6 +4041,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                       stopped: fold.stopped,
                       edits: turnEdits(_itemsIn(fold)),
                       images: foldImages(_itemsIn(fold)),
+                      imageFiles: foldImageFiles(_itemsIn(fold)),
                       webIcons: foldWebIcons(_itemsIn(fold)),
                       expanded: _isFoldOpen(fold),
                       onToggle: () => _toggleFold(fold),
@@ -4045,6 +4054,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                     StepsFoldLine(
                       tally: StepTally(_itemsIn(fold)),
                       images: foldImages(_itemsIn(fold)),
+                      imageFiles: foldImageFiles(_itemsIn(fold)),
                       webIcons: foldWebIcons(_itemsIn(fold)),
                       expanded: _isFoldOpen(fold),
                       onToggle: () => _toggleFold(fold),
@@ -4514,6 +4524,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                       // Another conversation's: its glass not sprung over
                       // from where the last one's was.
                       key: ObjectKey(_feed),
+                      cacheKey: _feed,
                       rowCount: _feed.itemCount,
                       rowAt: _minimapRow,
                       span: _spanInView,

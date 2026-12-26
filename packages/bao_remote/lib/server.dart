@@ -4,6 +4,7 @@ library;
 export 'protocol.dart';
 export 'src/acp/server_agy_runtime.dart' show ServerAgyRuntime;
 export 'src/claude/claude_settings_file.dart';
+export 'src/server/remote_lsp_registry.dart';
 export 'src/server/remote_server.dart';
 export 'src/server/server_builds.dart' show ServerBuilds;
 export 'src/server/server_claude.dart' show ServerClaude;

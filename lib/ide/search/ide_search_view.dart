@@ -1474,6 +1474,7 @@ class IdeSearchViewState extends State<IdeSearchView>
                   context.l10n.commonRefresh,
                   'search.action.refreshSearchResults',
                 ),
+                spinning: session.searching,
                 onPressed: session.query.text.isEmpty
                     ? null
                     : () => session.search(_root),

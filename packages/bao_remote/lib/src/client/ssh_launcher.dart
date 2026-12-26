@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 
 import '../../protocol.dart' show nexusServerBuildRoot;
+import '../platform/process_isolate.dart';
 import '../protocol.dart';
 import '../rpc/resumable_channel.dart';
 import '../rpc/rpc_peer.dart';
@@ -1311,7 +1312,12 @@ class SshLauncher {
   void _killProcessTree(Process process) {
     if (_usesRealProcess && Platform.isWindows) {
       unawaited(
-        Process.run('taskkill', ['/PID', '${process.pid}', '/T', '/F'])
+        runCommandOnProcessIsolate('taskkill', [
+              '/PID',
+              '${process.pid}',
+              '/T',
+              '/F',
+            ], timeout: const Duration(seconds: 5))
             .catchError((Object _) => ProcessResult(process.pid, 1, '', ''))
             .whenComplete(() {
               try {
@@ -1407,10 +1413,12 @@ class SshLauncher {
 
   Future<void> _checkForced() => _checked ??= () async {
     try {
-      final result = await Process.run(ssh, const ['-V']);
+      final result = await runCommandOnProcessIsolate(ssh, const [
+        '-V',
+      ], timeout: const Duration(seconds: 5));
       _version = '${result.stderr}${result.stdout}'.trim();
       _forced = takesForcedAskpass(_version!);
-    } on ProcessException {
+    } on Object {
       // No ssh: said when it is started.
     }
   }();
@@ -1636,10 +1644,13 @@ class SshLauncher {
     }
     for (final entry in entries) {
       try {
-        await Process.run(ssh, ['-O', 'exit', '-S', entry.path, '_']).timeout(
-          const Duration(seconds: 2),
-          onTimeout: () => ProcessResult(0, 1, '', ''),
-        );
+        await runCommandOnProcessIsolate(ssh, [
+          '-O',
+          'exit',
+          '-S',
+          entry.path,
+          '_',
+        ], timeout: const Duration(seconds: 2));
       } on Object {
         // Already gone.
       }
@@ -3301,10 +3312,12 @@ Future<String?> chooseSsh(
   }
   if (system == null) return bundled;
   try {
-    final result = await Process.run(system, const ['-V']);
+    final result = await runCommandOnProcessIsolate(system, const [
+      '-V',
+    ], timeout: const Duration(seconds: 5));
     final version = '${result.stderr}${result.stdout}';
     return SshLauncher.takesForcedAskpass(version) ? system : bundled;
-  } on ProcessException {
+  } on Object {
     return bundled;
   }
 }

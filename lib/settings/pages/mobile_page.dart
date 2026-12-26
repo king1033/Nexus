@@ -38,6 +38,7 @@ class MobileSettingsPage extends StatefulWidget {
 class _MobileSettingsPageState extends State<MobileSettingsPage> {
   bool _copied = false;
   Timer? _copiedTimer;
+  bool _pairingBusy = false;
 
   /// The relays' settings shown: folded at first, as few change them.
   bool _relaysOpen = false;
@@ -65,6 +66,16 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
     _ticker = Timer.periodic(const Duration(seconds: 15), (_) {
       if (_host.offer != null || _host.phones.any(_connected)) setState(() {});
     });
+  }
+
+  Future<void> _beginPairing() async {
+    if (_pairingBusy) return;
+    setState(() => _pairingBusy = true);
+    try {
+      await _host.beginPairing();
+    } finally {
+      if (mounted) setState(() => _pairingBusy = false);
+    }
   }
 
   bool _connected(PairedPhone phone) => _host.isConnected(phone.id);
@@ -635,7 +646,10 @@ class _MobileSettingsPageState extends State<MobileSettingsPage> {
                 label: l10n.mobilePairNewCode,
                 icon: Codicons.refresh,
                 secondary: true,
-                onPressed: () => unawaited(host.beginPairing()),
+                spinning: _pairingBusy,
+                onPressed: _pairingBusy
+                    ? null
+                    : () => unawaited(_beginPairing()),
               ),
               if (!expired)
                 IdeButton(

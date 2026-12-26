@@ -212,7 +212,10 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
     _subscription = _kernel.events.listen(_apply);
   }
 
+  bool _replayNotifyDeferred = false;
+
   void _apply(KernelEvent event) {
+    if (_disposed) return;
     if (event is SessionRenamed) {
       if (!event.automatic || _renamed?.automatic != false) _renamed = event;
       notifyListeners();
@@ -226,8 +229,22 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
       _cache.clear();
       _timeQuiet();
       _reviewEvent(event);
+      if (event is! KernelInfoChanged && loadingHistory) {
+        if (!_replayNotifyDeferred) {
+          _replayNotifyDeferred = true;
+          scheduleMicrotask(_flushReplayNotify);
+        }
+        return;
+      }
+      _replayNotifyDeferred = false;
       notifyListeners();
     }
+  }
+
+  void _flushReplayNotify() {
+    if (!_replayNotifyDeferred || _disposed) return;
+    _replayNotifyDeferred = false;
+    notifyListeners();
   }
 
   // --- The review of its changes ----------------------------------------------
@@ -850,6 +867,24 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
         output: output,
         startedAt: _transcript.turnStartedAt,
       ),
+      KernelActivityKind.retrying => LiveStatusItem(
+        'Retrying request',
+        visible: _statusVisible,
+        output: output,
+        startedAt: _transcript.turnStartedAt,
+      ),
+      KernelActivityKind.runningTool => LiveStatusItem(
+        'Running tool',
+        visible: _statusVisible,
+        output: output,
+        startedAt: _transcript.turnStartedAt,
+      ),
+      KernelActivityKind.waitingSubagent => LiveStatusItem(
+        'Waiting for subagent',
+        visible: _statusVisible,
+        output: output,
+        startedAt: _transcript.turnStartedAt,
+      ),
       _ => LiveStatusItem(
         'Planning next move',
         whimsical: true,
@@ -863,9 +898,14 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
 
   /// Not while the agent waits on the user; nor after a thought under way,
   /// which says so itself; nor after its text, unless all has been quiet
-  /// for [quietAfterText].
+  /// for [quietAfterText]. Always shown while retrying so an active retry
+  /// behind a streaming block stays visible.
   bool get _statusVisible {
     if (pendingInteraction != null) return false;
+    final kind = _transcript.activity?.kind;
+    if (kind == KernelActivityKind.retrying) {
+      return true;
+    }
     return switch (_last) {
       ThinkingItem() => !_transcript.isStreamingAt(_transcript.length - 1),
       AssistantTextItem() => _quiet,
@@ -906,6 +946,12 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
       task.stoppable &&
       task.status == CommandStatus.running &&
       _kernel is RunsBackgroundTasks;
+
+  /// Whether stopping the running turn also stops running background tasks.
+  bool get stopEndsBackgroundTasks => switch (_kernel) {
+    final RunsBackgroundTasks kernel => kernel.interruptStopsBackgroundTasks,
+    _ => false,
+  };
 
   void stopTask(KernelTask task) {
     if (!canStopTask(task)) return;
@@ -1560,6 +1606,9 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   void discardChanges() => unawaited(_review?.discard());
 
   bool _disposed = false;
+
+  /// Whether [dispose] has been called on this session.
+  bool get isDisposed => _disposed;
 
   @override
   void dispose() {
