@@ -892,6 +892,7 @@
     "description": "Button that starts a new agent."
   },
   "sidebarGroupingProject": "Project",
+  "sidebarFolderTree": "Folder tree",
   "sidebarGroupingDate": "Date",
   "sidebarGroupingStatus": "Status",
   "sidebarByProject": "By project",
@@ -986,9 +987,9 @@
   "sidebarAgents": "Agents",
   "sidebarCollapseAll": "Collapse All",
   "sidebarExpandAll": "Expand All",
-  "sidebarAttentionTitle": "Recent attention",
+  "sidebarAttentionTitle": "Priority",
   "@sidebarAttentionTitle": {
-    "description": "Tooltip and header for the sidebar megaphone popover showing conversations needing attention or recently completed."
+    "description": "Button label and tooltip for the sidebar attention popover showing conversations needing attention, pinned, running, or recently completed."
   },
   "sidebarAttentionNeedsYou": "Needs attention",
   "sidebarAttentionRecentCompleted": "Recently completed",
@@ -998,6 +999,9 @@
   "sidebarAttentionQuestion": "Needs answer",
   "sidebarAttentionPlan": "Plan ready",
   "sidebarAttentionNewReply": "New reply",
+  "sidebarAttentionSearchPlaceholder": "Search conversations…",
+  "sidebarAttentionFilterAll": "All",
+  "sidebarAttentionNoMatch": "No matching conversations",
   "sidebarNoMatchingAgents": "No matching agents",
   "sidebarNoAgentsYet": "No agents yet",
   "sidebarHideArchived": "Hide archived",
@@ -1435,6 +1439,8 @@
     }
   },
   "todoAllDone": "All done",
+  "todoBoardExpand": "Show the plan",
+  "todoBoardCollapse": "Hide the plan",
   "todoNone": "List empty",
   "todoAdded": "Added todo",
   "todoStarted": "Started todo",
@@ -1643,6 +1649,14 @@
   "turnCopy": "Copy reply",
   "@turnCopy": {
     "description": "Hint of the button at the end of a finished turn that copies its answer."
+  },
+  "turnCopyAsImage": "Copy as Image",
+  "@turnCopyAsImage": {
+    "description": "Hint of the button at the end of a finished turn that copies the rendered markdown reply as an image."
+  },
+  "turnCopyImageFailed": "Couldn't copy image",
+  "@turnCopyImageFailed": {
+    "description": "Hint shown briefly when copying a reply as an image fails."
   },
   "turnFork": "Fork from here",
   "turnRetry": "Run this turn again",
@@ -5776,6 +5790,26 @@
       }
     }
   },
+  "appearanceSettingsPreferredLightTheme": "Preferred Light Theme",
+  "appearanceSettingsPreferredLightThemeDescription": "Used in Auto mode when your system is in light appearance.",
+  "appearanceSettingsPreferredLightThemeLabel": "Preferred light theme: {theme}",
+  "@appearanceSettingsPreferredLightThemeLabel": {
+    "placeholders": {
+      "theme": {
+        "type": "String"
+      }
+    }
+  },
+  "appearanceSettingsPreferredDarkTheme": "Preferred Dark Theme",
+  "appearanceSettingsPreferredDarkThemeDescription": "Used in Auto mode when your system is in dark appearance.",
+  "appearanceSettingsPreferredDarkThemeLabel": "Preferred dark theme: {theme}",
+  "@appearanceSettingsPreferredDarkThemeLabel": {
+    "placeholders": {
+      "theme": {
+        "type": "String"
+      }
+    }
+  },
   "appearanceSettingsChatWidth": "Conversation Width",
   "appearanceSettingsChatWidthDescription": "How wide the conversation, the message box and the settings grow in a wide window.",
   "appearanceSettingsChatWidthDefault": "Default",
@@ -5878,6 +5912,8 @@
   "appearanceSettingsSidebarTimesDescription": "Each agent in the sidebar ends with when it last did something. Off: only its hover tells it.",
   "appearanceSettingsMessageTimes": "Message Times",
   "appearanceSettingsMessageTimesDescription": "Show when each message and reply was sent, and date dividers across days. Hover or click a time for the full date and time.",
+  "appearanceSettingsReplyImageBranding": "Reply Image Branding",
+  "appearanceSettingsReplyImageBrandingDescription": "Show the Nexus mark in the bottom-right corner when copying a reply as an image.",
   "chatDateYearMonthDay": "{month, select, 1{Jan {day}, {year}} 2{Feb {day}, {year}} 3{Mar {day}, {year}} 4{Apr {day}, {year}} 5{May {day}, {year}} 6{Jun {day}, {year}} 7{Jul {day}, {year}} 8{Aug {day}, {year}} 9{Sep {day}, {year}} 10{Oct {day}, {year}} 11{Nov {day}, {year}} 12{Dec {day}, {year}} other{{year}-{month}-{day}}}",
   "@chatDateYearMonthDay": {
     "description": "A full date with year for a chat date divider: month is 1 to 12.",
@@ -9612,5 +9648,46 @@
         "type": "int"
       }
     }
-  }
+  },
+  "remoteFilterConfig": "Config",
+  "remoteGitHostsCollapsed": "{count, plural, =1{1 Git host hidden} other{{count} Git hosts hidden}}",
+  "@remoteGitHostsCollapsed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "remoteSourceConfig": "From ~/.ssh/config",
+  "remoteSourceWsl": "WSL Distribution",
+  "remoteConfigManagedHint": "Connection address and credentials are managed in ~/.ssh/config.",
+  "remoteWslHint": "Connects directly to this local WSL distribution without SSH credentials.",
+  "remoteOpenSshConfig": "Open ~/.ssh/config",
+  "remoteDialogShortcutHint": "↑↓ Switch · ↵ Connect",
+  "customizeSearchKind": "Search {kind}…",
+  "@customizeSearchKind": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "customizeSaveIn": "Save in",
+  "customizeReadOnlyShort": "Read only",
+  "mcpConnectionHeading": "Connection",
+  "mcpToolsHeading": "Tools",
+  "stashResetFilters": "Reset",
+  "stashListHint": "{modifier}-click to select multiple · Click status to mark done · Drag to reference",
+  "@stashListHint": {
+    "placeholders": {
+      "modifier": {
+        "type": "String"
+      }
+    }
+  },
+  "pluginsClearSearch": "Clear search",
+  "pluginsConfigHeading": "Configuration",
+  "pluginsFilterAll": "All",
+  "sidebarPlugins": "Plugins",
+  "stashGroupingDefault": "Default"
 }

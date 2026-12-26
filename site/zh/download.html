@@ -28,20 +28,20 @@
     <a href="/zh/changelog#v2.0.13">查看版本更新</a>
   </div>
 
-  <h2>校验安装包</h2>
+  <h2 id="verify-the-installer"><a class="anchor" href="#verify-the-installer">校验安装包</a></h2>
   <p>在下载目录打开 PowerShell，运行以下命令。</p>
   <pre><code>$installer = '.\Nexus-2.0.13-setup.exe'
 Get-FileHash -LiteralPath $installer -Algorithm SHA256
 Get-AuthenticodeSignature -LiteralPath $installer | Select-Object Status, SignerCertificate</code></pre>
   <p>将安装包的 SHA-256 和 Authenticode 签名状态与该版本的发布说明逐项比对。有一项不一致就停止安装。<code>NotSigned</code> 表示安装包未签名。哈希一致只验证文件与发布说明中的记录一致，不验证发布者身份。</p>
 
-  <h2>安装或升级</h2>
+  <h2 id="install-or-upgrade"><a class="anchor" href="#install-or-upgrade">安装或升级</a></h2>
   <p>运行校验通过的安装包，然后从开始菜单打开 Nexus。覆盖安装前先退出 Nexus；如果关闭窗口后应用仍在运行，从系统托盘菜单选择「退出 Nexus」。</p>
 
-  <h2 id="browser">可选：加载浏览器扩展</h2>
+  <h2 id="browser"><a class="anchor" href="#browser">可选：加载浏览器扩展</a></h2>
   <p>在 Chrome 或 Edge 的扩展管理页启用开发者模式，选择「加载已解压的扩展程序」，选中 Nexus 安装目录中的 <code>browser_extension</code> 文件夹。</p>
 
-  <h2 class="plain">平台支持</h2>
+  <h2 class="plain" id="platform-support"><a class="anchor" href="#platform-support">平台支持</a></h2>
   <p>这里的 Windows x64 要求只针对运行 Nexus 客户端的电脑，不是对 SSH 远程主机的要求。手机版、macOS、Linux 和 Windows Arm64 客户端，Nexus 暂不支持，敬请期待。</p>
 
   <footer><a href="https://baocode.dev/" rel="noopener">BaoCode 官网（第三方）</a></footer>

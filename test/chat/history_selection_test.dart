@@ -8,6 +8,7 @@ import 'package:baocode/chat/chat_find.dart' show ChatFindMarks;
 import 'package:baocode/chat/chat_history_view.dart';
 import 'package:baocode/chat/chat_models.dart';
 import 'package:baocode/chat/chat_session.dart';
+import 'package:baocode/chat/chat_word_wrap.dart';
 import 'package:baocode/chat/selection/chat_selection.dart';
 import 'package:baocode/chat/composer/composer_draft.dart';
 import 'package:baocode/chat/widgets/code_citation.dart';
@@ -81,6 +82,7 @@ class _Feed extends ChangeNotifier implements ChatFeed {
 }
 
 void main() {
+  tearDown(ChatWordWrap.reset);
   testWidgets('a selection holds while the status row changes under it', (
     tester,
   ) async {

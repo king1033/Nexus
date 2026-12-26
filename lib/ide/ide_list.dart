@@ -267,6 +267,7 @@ class IdeListRow extends StatefulWidget {
     this.focusedItem,
     this.focused = false,
     this.keepSelectionActive = false,
+    this.highlighted = false,
     this.height = IdeListColors.rowHeight,
     this.tooltip,
   });
@@ -287,6 +288,10 @@ class IdeListRow extends StatefulWidget {
   /// Keeps the active selection colors and outline when opening a row
   /// moves keyboard focus to its content.
   final bool keepSelectionActive;
+
+  /// Whether this row keeps its hover highlight even without the pointer over
+  /// it (for example while its context menu is open).
+  final bool highlighted;
   final double height;
   final String? tooltip;
 
@@ -349,12 +354,13 @@ class _IdeListRowState extends State<IdeListRow> {
       return contrast ??
           (focusedItem ? colors.get('list.inactiveFocusOutline') : null);
     }
-    return _hover ? contrast : null;
+    return (_hover || widget.highlighted) ? contrast : null;
   }
 
   @override
   Widget build(BuildContext context) {
     final selected = widget.selected;
+    final active = _hover || widget.highlighted;
     final outline = _outline;
     // Rounder where the parts are islands (see [IslandStyle]).
     final radius = BorderRadius.circular(
@@ -384,7 +390,7 @@ class _IdeListRowState extends State<IdeListRow> {
                   ? (widget.focused || widget.keepSelectionActive
                         ? IdeListColors.activeSelection
                         : IdeListColors.inactiveSelection)
-                  : _hover
+                  : active
                   ? IdeListColors.hover
                   : null,
             ),

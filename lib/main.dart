@@ -20,7 +20,10 @@ import 'bots/bots.dart';
 import 'browser/browser_bridge.dart';
 import 'browser/browser_tools.dart' show BrowserHistory;
 import 'chat/composer/composer_files.dart' show ComposerFile, pastedAsPicture;
+import 'chat/composer/session_model_picker.dart'
+    show ModelPickerRailOrderSetting;
 import 'chat/chat_width.dart';
+import 'chat/chat_word_wrap.dart';
 import 'chat/reply_scroll.dart';
 import 'chat/edit_detail.dart';
 import 'chat/message_times.dart';
@@ -30,6 +33,7 @@ import 'chat/widgets/pixel_loader.dart';
 import 'chat/resume_after_reset.dart';
 import 'chat/auto_keep_changes_setting.dart';
 import 'chat/rewind_files_setting.dart';
+import 'chat/widgets/reply_image.dart' show ReplyImageBranding;
 import 'chat/widgets/turn_footer.dart' show LiveTurnStatsSetting;
 import 'customize/customization_store.dart';
 import 'diagnostics/app_event_watch.dart';
@@ -443,6 +447,8 @@ Future<void> main(List<String> arguments) async {
       setting: colorTheme.colorThemeSetting,
       data: colorTheme.colorThemeData,
       autoDetectColorScheme: colorTheme.autoDetectColorScheme,
+      preferredLightColorTheme: colorTheme.preferredLightColorTheme,
+      preferredDarkColorTheme: colorTheme.preferredDarkColorTheme,
     )
     ..storage = colorTheme
     // A theme of an extension applies once they are read.
@@ -567,6 +573,23 @@ void followSettingsFiles(SettingsFiles files) {
           // A settings file that does not parse is left as it is; its
           // error is shown.
           debugPrint('${ResumeAfterResetSetting.settingKey} not kept: $error');
+        }),
+  );
+  // Order of the model picker's left source rail, set by dragging rows.
+  ModelPickerRailOrderSetting.current = () => ModelPickerRailOrderSetting.parse(
+    files.settings[ModelPickerRailOrderSetting.settingKey],
+  );
+  ModelPickerRailOrderSetting.changes = files.settings;
+  ModelPickerRailOrderSetting.write = (order) => unawaited(
+    files.settings
+        .update(
+          ModelPickerRailOrderSetting.settingKey,
+          order.isEmpty ? null : order,
+        )
+        .catchError((Object error) {
+          debugPrint(
+            '${ModelPickerRailOrderSetting.settingKey} not kept: $error',
+          );
         }),
   );
   // A message edited and sent again: whether the files changed after it
@@ -709,6 +732,13 @@ void followSettingsFiles(SettingsFiles files) {
     files.settings,
     () => files.settings[MessageTimes.settingKey],
   );
+  // Settings → Appearance: whether copied reply images show the Nexus mark.
+  ReplyImageBranding.follow(
+    files.settings,
+    () => files.settings[ReplyImageBranding.settingKey],
+  );
+  // Whether overflowing code blocks and tables in chat messages wrap.
+  ChatWordWrap.follow(files.settings);
   // Settings → Browser: whether the agents may use the user's browsers,
   // and which one they use.
   BrowserBridge.instance

@@ -25,6 +25,7 @@ class ClaudeSessionSummary {
     required this.updatedAt,
     required this.cwd,
     required this.path,
+    this.lastPrompt,
   });
 
   factory ClaudeSessionSummary.fromJson(Map<String, Object?> json) =>
@@ -36,6 +37,7 @@ class ClaudeSessionSummary {
         ),
         cwd: json['cwd'] as String,
         path: json['path'] as String,
+        lastPrompt: json['lastPrompt'] as String?,
       );
 
   final String id;
@@ -51,12 +53,16 @@ class ClaudeSessionSummary {
   /// Its JSON-lines file.
   final String path;
 
+  /// Plain-text preview of the user's most recent non-empty message, if any.
+  final String? lastPrompt;
+
   Map<String, Object?> toJson() => {
     'id': id,
     'title': title,
     'updatedAt': updatedAt.microsecondsSinceEpoch,
     'cwd': cwd,
     'path': path,
+    if (lastPrompt != null) 'lastPrompt': lastPrompt,
   };
 }
 
@@ -786,7 +792,7 @@ class _SummaryCache {
   _SummaryCache._(this._path, this._root, this._old);
 
   /// Raise it whenever [_Summary] makes something else of a file.
-  static const _version = 6;
+  static const _version = 7;
 
   factory _SummaryCache.load(String path, String root) {
     var old = const <String, Object?>{};
@@ -881,6 +887,7 @@ class _Summary {
   const _Summary({
     this.cwd,
     this.prompt,
+    this.lastPrompt,
     this.command,
     this.replied = false,
     this.named,
@@ -910,6 +917,7 @@ class _Summary {
       return _Summary(
         cwd: cwd,
         prompt: prompt,
+        lastPrompt: json['lastPrompt'] as String?,
         command: command,
         replied: replied,
         named: named,
@@ -930,6 +938,10 @@ class _Summary {
   /// The first line of the first thing the user typed, cut to 120
   /// characters: its title until it has one.
   final String? prompt;
+
+  /// Plain-text snippet of the most recent message the user typed, folded to
+  /// one line and capped at 240 characters.
+  final String? lastPrompt;
 
   /// The first argument-less slash command the user ran (e.g. `/review`):
   /// used as a fallback title when the assistant actually replied and no
@@ -962,6 +974,7 @@ class _Summary {
   _Summary at({required int size, required int modified}) => _Summary(
     cwd: cwd,
     prompt: prompt,
+    lastPrompt: lastPrompt,
     command: command,
     replied: replied,
     named: named,
@@ -980,6 +993,7 @@ class _Summary {
     'mark': mark,
     'cwd': cwd,
     'prompt': prompt,
+    if (lastPrompt != null) 'lastPrompt': lastPrompt,
     'command': command,
     'replied': replied,
     'named': named,
@@ -1010,6 +1024,7 @@ class _Summary {
       updatedAt: DateTime.fromMicrosecondsSinceEpoch(said ?? modified ?? 0),
       cwd: cwd,
       path: path,
+      lastPrompt: lastPrompt,
     );
   }
 
@@ -1057,8 +1072,10 @@ class _Summary {
     (int, int)? named;
     (int, int)? generated;
     final said = ListQueue<(int, int)>();
+    final userLines = ListQueue<(int, int)>();
     void line(Uint8List bytes, int start, int end) {
-      if (prompt == null && _has(bytes, _userType)) {
+      final isUser = _has(bytes, _userType);
+      if (prompt == null && isUser) {
         if (SessionIndex.decodeBytes(bytes) case final entry?) {
           cwd ??= entry['cwd'] as String?;
           if (entry['isSidechain'] != true && entry['isMeta'] != true) {
@@ -1073,6 +1090,10 @@ class _Summary {
           }
         }
       }
+      if (isUser && !_has(bytes, _toolResultType)) {
+        userLines.add((start, end));
+        if (userLines.length > 24) userLines.removeFirst();
+      }
       if (!replied &&
           _has(bytes, _assistantType) &&
           !_has(bytes, _syntheticModel)) {
@@ -1080,8 +1101,7 @@ class _Summary {
       }
       if (_has(bytes, _customTitleType)) named = (start, end);
       if (_has(bytes, _aiTitleType)) generated = (start, end);
-      if (_has(bytes, _timestamp) &&
-          (_has(bytes, _userType) || _has(bytes, _assistantType))) {
+      if (_has(bytes, _timestamp) && (isUser || _has(bytes, _assistantType))) {
         said.add((start, end));
         // Each one reads, but for a line cut short.
         if (said.length > 16) said.removeFirst();
@@ -1147,12 +1167,36 @@ class _Summary {
       return null;
     }
 
+    String? lastUserPrompt() {
+      for (final where in userLines.toList().reversed) {
+        final entry = entryAt(where);
+        if (entry == null) continue;
+        if (entry['type'] != 'user' ||
+            entry['isSidechain'] == true ||
+            entry['isMeta'] == true ||
+            entry['isCompactSummary'] == true ||
+            entry['isVisibleInTranscriptOnly'] == true) {
+          continue;
+        }
+        final typed = _userMessageOnlyText(entry);
+        if (typed == null || typed.isEmpty) continue;
+        final compact = typed
+            .replaceAll(_imageRef, '')
+            .replaceAll(_whitespace, ' ')
+            .trim();
+        if (compact.isEmpty) continue;
+        return compact.length > 240 ? '${compact.substring(0, 240)}…' : compact;
+      }
+      return null;
+    }
+
     final markFrom = math.max(from, scanned - _markLength);
     file.setPositionSync(markFrom);
     final before = file.readSync(scanned - markFrom);
     return _Summary(
       cwd: cwd,
       prompt: prompt,
+      lastPrompt: lastUserPrompt() ?? kept.lastPrompt,
       command: command,
       replied: replied,
       named: title(named, 'customTitle') ?? kept.named,
@@ -1164,6 +1208,7 @@ class _Summary {
   }
 
   static final _userType = utf8.encode('"type":"user"');
+  static final _toolResultType = utf8.encode('"type":"tool_result"');
   static final _assistantType = utf8.encode('"type":"assistant"');
   static final _syntheticModel = utf8.encode('"<synthetic>"');
   static final _customTitleType = utf8.encode('"type":"custom-title"');
@@ -1300,8 +1345,44 @@ bool _isCliNote(String trimmed) =>
     trimmed.startsWith('<ide_opened_file>') ||
     trimmed.startsWith('<ide_selection>');
 
+/// The text typed directly by the user (excluding bot events, cross-agent
+/// handoffs, tool results, and CLI wrappers); null when [entry] is not one.
+String? _userMessageOnlyText(Map<String, Object?> entry) {
+  final message = entry['message'];
+  if (message is! Map) return null;
+  final content = message['content'];
+  final blocks = content is List<Object?> ? content : const <Object?>[];
+  final text = switch (content) {
+    final String text => text,
+    _ => [
+      for (final block in blocks)
+        if (block is Map && block['type'] == 'text')
+          if (block['text'] as String? ?? '' case final text
+              when !_imageName.hasMatch(text) &&
+                  !text.trimLeft().startsWith('<system-reminder>'))
+            text,
+    ].join('\n'),
+  };
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) return null;
+  if (_botEvent.hasMatch(trimmed) || trimmed.startsWith('<agent-message')) {
+    return null;
+  }
+  if (_isCommandWrapper(trimmed)) {
+    final name = _commandName.firstMatch(trimmed)?[1]?.trim();
+    final args = _commandArgs.firstMatch(trimmed)?[1]?.trim();
+    if (name == null || args == null || args.isEmpty) return null;
+    return '${name.startsWith('/') ? name : '/$name'} $args';
+  }
+  if (_isCliNote(trimmed)) return null;
+  if (trimmed.startsWith('[Request interrupted')) return null;
+  return trimmed;
+}
+
 /// A text block that is only an image's name, as the CLI puts ahead of it.
 final _imageName = RegExp(r'^\s*\[Image #\d+\]\s*$');
+final _imageRef = RegExp(r'\[Image #\d+\]');
+final _whitespace = RegExp(r'\s+');
 
 /// A note of the app's to a bot (`bot_prompt.dart`'s `botEventMessage`).
 final _botEvent = RegExp(r'^<bao-event>([\s\S]*?)(?:</bao-event>|$)');

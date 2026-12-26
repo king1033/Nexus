@@ -1962,7 +1962,8 @@ void main() {
     expect(find.text('Max'), findsOneWidget);
     final opus = tester.getRect(find.text('Opus 5.5'));
     final settings = tester.getRect(find.text('Context'));
-    expect(settings.left, greaterThan(opus.right));
+    // Beside the menu: to its right when there is room, else to its left.
+    expect(settings.left > opus.right || settings.right < opus.left, isTrue);
 
     // Picking one picks the model with it.
     await tester.tap(find.text('1M'));
@@ -2065,10 +2066,16 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Max'), findsOneWidget);
+    final settingsOnLeft =
+        tester.getRect(find.text('Context')).right < opus.left;
 
     // Down and across towards it, over Sonnet: still Opus's.
     final sonnet = row('Sonnet 5');
-    await mouse.moveTo(Offset(sonnet.right - 6, sonnet.center.dy));
+    await mouse.moveTo(
+      settingsOnLeft
+          ? Offset(sonnet.left + 6, sonnet.center.dy)
+          : Offset(sonnet.right - 6, sonnet.center.dy),
+    );
     await tester.pump();
     expect(find.text('Max'), findsOneWidget);
     // Resting on Sonnet: its settings (no Max), in the same menu.

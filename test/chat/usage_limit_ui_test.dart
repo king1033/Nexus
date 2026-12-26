@@ -230,6 +230,11 @@ void main() {
     expect(toggle, findsOneWidget);
     expect(tester.widget<IdeSwitch>(switches.last).value, isTrue);
 
+    // Its provider's models live in their own category: viewing them does
+    // not switch the picked model.
+    await tester.tap(find.text('Gateway'));
+    await settle();
+    expect(session.models!.selected.id, isNot('@gw/gpt-5'));
     final gateway = models.firstWhere((model) => model.id == '@gw/gpt-5');
     await mouse.moveTo(tester.getCenter(find.text(gateway.label).last));
     await settle();

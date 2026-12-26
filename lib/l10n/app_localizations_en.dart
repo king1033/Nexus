@@ -1857,6 +1857,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sidebarGroupingProject => 'Project';
 
   @override
+  String get sidebarFolderTree => 'Folder tree';
+
+  @override
   String get sidebarGroupingDate => 'Date';
 
   @override
@@ -1973,7 +1976,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sidebarExpandAll => 'Expand All';
 
   @override
-  String get sidebarAttentionTitle => 'Recent attention';
+  String get sidebarAttentionTitle => 'Priority';
 
   @override
   String get sidebarAttentionNeedsYou => 'Needs attention';
@@ -1998,6 +2001,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get sidebarAttentionNewReply => 'New reply';
+
+  @override
+  String get sidebarAttentionSearchPlaceholder => 'Search conversations…';
+
+  @override
+  String get sidebarAttentionFilterAll => 'All';
+
+  @override
+  String get sidebarAttentionNoMatch => 'No matching conversations';
 
   @override
   String get sidebarNoMatchingAgents => 'No matching agents';
@@ -2509,6 +2521,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get todoAllDone => 'All done';
 
   @override
+  String get todoBoardExpand => 'Show the plan';
+
+  @override
+  String get todoBoardCollapse => 'Hide the plan';
+
+  @override
   String get todoNone => 'List empty';
 
   @override
@@ -2777,6 +2795,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get turnCopy => 'Copy reply';
+
+  @override
+  String get turnCopyAsImage => 'Copy as Image';
+
+  @override
+  String get turnCopyImageFailed => 'Couldn\'t copy image';
 
   @override
   String get turnFork => 'Fork from here';
@@ -8165,6 +8189,30 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get appearanceSettingsPreferredLightTheme => 'Preferred Light Theme';
+
+  @override
+  String get appearanceSettingsPreferredLightThemeDescription =>
+      'Used in Auto mode when your system is in light appearance.';
+
+  @override
+  String appearanceSettingsPreferredLightThemeLabel(String theme) {
+    return 'Preferred light theme: $theme';
+  }
+
+  @override
+  String get appearanceSettingsPreferredDarkTheme => 'Preferred Dark Theme';
+
+  @override
+  String get appearanceSettingsPreferredDarkThemeDescription =>
+      'Used in Auto mode when your system is in dark appearance.';
+
+  @override
+  String appearanceSettingsPreferredDarkThemeLabel(String theme) {
+    return 'Preferred dark theme: $theme';
+  }
+
+  @override
   String get appearanceSettingsChatWidth => 'Conversation Width';
 
   @override
@@ -8348,6 +8396,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceSettingsMessageTimesDescription =>
       'Show when each message and reply was sent, and date dividers across days. Hover or click a time for the full date and time.';
+
+  @override
+  String get appearanceSettingsReplyImageBranding => 'Reply Image Branding';
+
+  @override
+  String get appearanceSettingsReplyImageBrandingDescription =>
+      'Show the Nexus mark in the bottom-right corner when copying a reply as an image.';
 
   @override
   String chatDateYearMonthDay(int year, String month, int day) {
@@ -15447,4 +15502,78 @@ class AppLocalizationsEn extends AppLocalizations {
   String claudeSettingsGuardBannerBoth(int fileCount, int envCount) {
     return '$fileCount in ~/.claude/settings.json and $envCount in system environment variables may interfere with model or context choices.';
   }
+
+  @override
+  String get remoteFilterConfig => 'Config';
+
+  @override
+  String remoteGitHostsCollapsed(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Git hosts hidden',
+      one: '1 Git host hidden',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get remoteSourceConfig => 'From ~/.ssh/config';
+
+  @override
+  String get remoteSourceWsl => 'WSL Distribution';
+
+  @override
+  String get remoteConfigManagedHint =>
+      'Connection address and credentials are managed in ~/.ssh/config.';
+
+  @override
+  String get remoteWslHint =>
+      'Connects directly to this local WSL distribution without SSH credentials.';
+
+  @override
+  String get remoteOpenSshConfig => 'Open ~/.ssh/config';
+
+  @override
+  String get remoteDialogShortcutHint => '↑↓ Switch · ↵ Connect';
+
+  @override
+  String customizeSearchKind(String kind) {
+    return 'Search $kind…';
+  }
+
+  @override
+  String get customizeSaveIn => 'Save in';
+
+  @override
+  String get customizeReadOnlyShort => 'Read only';
+
+  @override
+  String get mcpConnectionHeading => 'Connection';
+
+  @override
+  String get mcpToolsHeading => 'Tools';
+
+  @override
+  String get stashResetFilters => 'Reset';
+
+  @override
+  String stashListHint(String modifier) {
+    return '$modifier-click to select multiple · Click status to mark done · Drag to reference';
+  }
+
+  @override
+  String get pluginsClearSearch => 'Clear search';
+
+  @override
+  String get pluginsConfigHeading => 'Configuration';
+
+  @override
+  String get pluginsFilterAll => 'All';
+
+  @override
+  String get sidebarPlugins => 'Plugins';
+
+  @override
+  String get stashGroupingDefault => 'Default';
 }

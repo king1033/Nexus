@@ -34,6 +34,17 @@ class MermaidCodeBlock extends StatefulWidget {
   /// How long a fence left open is still taken to be being written.
   static const quietFor = Duration(seconds: 3);
 
+  /// Whether any diagram is queued to lay out on an upcoming frame.
+  ///
+  /// Nexus lays diagrams out synchronously in [_MermaidCodeBlockState._render],
+  /// so none are ever left queued; kept for offscreen reply snapshots that
+  /// share the settle loop with upstream.
+  static bool get hasPendingRenders => false;
+
+  /// Synchronously lays out the next queued diagram (used by offscreen reply
+  /// image snapshots so uncached diagrams paint without waiting for vsync).
+  static void drainNextRender() {}
+
   @override
   State<MermaidCodeBlock> createState() => _MermaidCodeBlockState();
 }

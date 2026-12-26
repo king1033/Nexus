@@ -9,8 +9,9 @@ import '../../l10n/l10n.dart';
 import '../../theme/app_theme.dart';
 import 'hover_builder.dart';
 
-/// Lucide's icons it shows.
+/// Lucide's icons copy actions show.
 const _copyIcon = 'assets/icons/lucide-copy.svg';
+const _imageIcon = 'assets/icons/lucide-image.svg';
 const _checkIcon = 'assets/icons/lucide-check.svg';
 
 /// A faint icon that copies [text], a check for a moment after: a reply's,
@@ -45,13 +46,116 @@ class _CopyButtonState extends State<CopyButton> {
   }
 
   @override
+  Widget build(BuildContext context) => _CopyIconButton(
+    icon: _copied ? _checkIcon : _copyIcon,
+    tooltip: _copied ? context.l10n.turnCopied : widget.tooltip,
+    active: _copied,
+    onTap: _copy,
+  );
+}
+
+/// A faint icon beside [CopyButton] that copies a rendered reply as an image,
+/// showing a check for a moment after it succeeds or a failure hint when it
+/// does not.
+class CopyImageButton extends StatefulWidget {
+  const CopyImageButton({
+    super.key,
+    required this.tooltip,
+    required this.onCopy,
+  });
+
+  final String tooltip;
+
+  /// Copies this item as a rendered image; returns whether the copy succeeded.
+  final Future<bool> Function(BuildContext context) onCopy;
+
+  @override
+  State<CopyImageButton> createState() => _CopyImageButtonState();
+}
+
+class _CopyImageButtonState extends State<CopyImageButton> {
+  bool _copied = false;
+  bool _failed = false;
+  bool _copying = false;
+  Timer? _resetTimer;
+
+  void _markResult(bool ok) {
+    _resetTimer?.cancel();
+    setState(() {
+      _copied = ok;
+      _failed = !ok;
+    });
+    _resetTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) {
+        setState(() {
+          _copied = false;
+          _failed = false;
+        });
+      }
+    });
+  }
+
+  Future<void> _copy() async {
+    if (_copying || !mounted) return;
+    _copying = true;
+    try {
+      final copied = await widget.onCopy(context);
+      if (mounted) _markResult(copied);
+    } catch (_) {
+      if (mounted) _markResult(false);
+    } finally {
+      _copying = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final tooltip = _copied
+        ? l10n.turnCopied
+        : _failed
+        ? l10n.turnCopyImageFailed
+        : widget.tooltip;
+    return _CopyIconButton(
+      icon: _copied
+          ? _checkIcon
+          : _failed
+          ? _copyIcon
+          : _imageIcon,
+      tooltip: tooltip,
+      active: _copied,
+      onTap: () => unawaited(_copy()),
+    );
+  }
+}
+
+class _CopyIconButton extends StatelessWidget {
+  const _CopyIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String tooltip;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
   Widget build(BuildContext context) {
     return IdeHover(
-      message: _copied ? context.l10n.turnCopied : widget.tooltip,
+      message: tooltip,
       child: HoverBuilder(
         cursor: SystemMouseCursors.click,
         builder: (context, hovered) => GestureDetector(
-          onTap: _copy,
+          onTap: onTap,
           behavior: HitTestBehavior.opaque,
           child: Container(
             padding: const EdgeInsets.all(3),
@@ -60,11 +164,11 @@ class _CopyButtonState extends State<CopyButton> {
               borderRadius: BorderRadius.circular(4),
             ),
             child: SvgPicture.asset(
-              _copied ? _checkIcon : _copyIcon,
+              icon,
               width: 13,
               height: 13,
               colorFilter: ColorFilter.mode(
-                hovered || _copied ? AppColors.text : AppColors.textFaint,
+                hovered || active ? AppColors.text : AppColors.textFaint,
                 BlendMode.srcIn,
               ),
             ),

@@ -841,6 +841,7 @@ class IdeWorkbenchState extends State<IdeWorkbench> {
           child: Stack(
             children: [
               Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (!WindowControls.drawsHeader)
                     TitleBarPart(options: widget),

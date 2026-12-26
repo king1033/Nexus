@@ -548,4 +548,101 @@ void main() {
     },
     skip: Platform.isWindows ? 'POSIX directory permissions only' : false,
   );
+
+  test('extracts lastPrompt skipping tool results, compaction summaries, meta, and agent handoffs', () async {
+    final cwd = temp.path;
+    final file = writeSession('last-prompt', [
+      {...user('u1', null, 'Initial prompt'), 'cwd': cwd},
+      assistant('a1', 'u1', 'Answer 1'),
+      {
+        'type': 'user',
+        'uuid': 'u2',
+        'parentUuid': 'a1',
+        'cwd': cwd,
+        'message': {
+          'role': 'user',
+          'content': [
+            {'type': 'text', 'text': '[Image #1]'},
+            {'type': 'text', 'text': '[Image #1] First line\nSecond line'},
+          ],
+        },
+      },
+      // Non-user-typed lines after u2 must be ignored.
+      {
+        'type': 'user',
+        'uuid': 'tr1',
+        'parentUuid': 'u2',
+        'cwd': cwd,
+        'message': {
+          'role': 'user',
+          'content': [
+            {
+              'type': 'tool_result',
+              'tool_use_id': 't1',
+              'content': 'Tool output',
+            },
+          ],
+        },
+      },
+      {
+        'type': 'user',
+        'uuid': 'cmp1',
+        'parentUuid': 'tr1',
+        'cwd': cwd,
+        'isCompactSummary': true,
+        'message': {
+          'role': 'user',
+          'content':
+              'This session is being continued from a previous conversation',
+        },
+      },
+      {
+        'type': 'user',
+        'uuid': 'meta1',
+        'parentUuid': 'cmp1',
+        'cwd': cwd,
+        'isMeta': true,
+        'message': {'role': 'user', 'content': 'Meta injection'},
+      },
+      {
+        'type': 'user',
+        'uuid': 'agent1',
+        'parentUuid': 'meta1',
+        'cwd': cwd,
+        'message': {
+          'role': 'user',
+          'content': '<agent-message from="worker">Done</agent-message>',
+        },
+      },
+      {
+        'type': 'user',
+        'uuid': 'cmd1',
+        'parentUuid': 'agent1',
+        'cwd': cwd,
+        'message': {
+          'role': 'user',
+          'content': '<command-name>/compact</command-name>',
+        },
+      },
+    ]);
+
+    final sessions = ClaudeSessions(
+      cacheFile: p.join(temp.path, 'cache.json'),
+      configDir: temp.path,
+    );
+    final first = (await sessions.projects()).single.sessions.single;
+    expect(first.lastPrompt, 'First line Second line');
+
+    // Reading from cache preserves lastPrompt.
+    final cached = (await sessions.projects()).single.sessions.single;
+    expect(cached.lastPrompt, 'First line Second line');
+
+    // Incremental append updates lastPrompt.
+    file.writeAsStringSync(
+      '\n${jsonEncode({...user('u3', 'cmd1', 'Follow up question'), 'cwd': cwd})}',
+      mode: FileMode.append,
+    );
+    final updated = (await sessions.projects()).single.sessions.single;
+    expect(updated.lastPrompt, 'Follow up question');
+  });
 }

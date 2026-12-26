@@ -2,26 +2,44 @@ import 'dart:convert';
 import 'dart:io';
 
 class AgyQuota {
-  const AgyQuota(this.groups);
+  const AgyQuota(this.groups, {this.fetchedAt, this.description});
 
   final List<AgyQuotaGroup> groups;
+  final DateTime? fetchedAt;
+  final String? description;
 
-  factory AgyQuota.fromJson(Map<String, Object?> json) => AgyQuota([
-    if (json['groups'] case final List groups)
-      for (final item in groups)
-        if (item case final Map entry) ?AgyQuotaGroup._parse(entry),
-  ]);
+  factory AgyQuota.fromJson(Map<String, Object?> json) => AgyQuota(
+    [
+      if (json['groups'] case final List groups)
+        for (final item in groups)
+          if (item case final Map entry) ?AgyQuotaGroup._parse(entry),
+    ],
+    fetchedAt: switch (json['fetched_at']) {
+      final String s => DateTime.tryParse(s),
+      final int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+      _ => DateTime.now(),
+    },
+    description: _optionalText(json['description']),
+  );
 
   Map<String, Object?> toJson() => {
+    if (fetchedAt != null) 'fetched_at': fetchedAt!.toUtc().toIso8601String(),
+    if (description != null) 'description': description,
     'groups': [for (final group in groups) group.toJson()],
   };
 }
 
+String? _optionalText(Object? value) => switch (value) {
+  final String s when s.trim().isNotEmpty => s.trim(),
+  _ => null,
+};
+
 class AgyQuotaGroup {
-  const AgyQuotaGroup(this.name, this.buckets);
+  const AgyQuotaGroup(this.name, this.buckets, {this.description});
 
   final String name;
   final List<AgyQuotaBucket> buckets;
+  final String? description;
 
   static AgyQuotaGroup? _parse(Map item) {
     if (item case {'name': final String name, 'buckets': final List raw}
@@ -31,13 +49,20 @@ class AgyQuotaGroup {
           if (entry case final Map bucketJson)
             ?AgyQuotaBucket._parse(bucketJson),
       ];
-      if (buckets.isNotEmpty) return AgyQuotaGroup(name, buckets);
+      if (buckets.isNotEmpty) {
+        return AgyQuotaGroup(
+          name,
+          buckets,
+          description: _optionalText(item['description']),
+        );
+      }
     }
     return null;
   }
 
   Map<String, Object?> toJson() => {
     'name': name,
+    if (description != null) 'description': description,
     'buckets': [for (final bucket in buckets) bucket.toJson()],
   };
 }
@@ -46,14 +71,19 @@ class AgyQuotaBucket {
   const AgyQuotaBucket({
     required this.id,
     required this.window,
+    this.name = '',
     required this.remainingFraction,
     this.resetTime,
   });
 
   final String id;
   final String window;
+  final String name;
   final double remainingFraction;
   final DateTime? resetTime;
+
+  /// Consumed fraction in `[0.0, 1.0]`.
+  double get usedFraction => (1.0 - remainingFraction).clamp(0.0, 1.0);
 
   static AgyQuotaBucket? _parse(Map item) {
     if (item
@@ -71,6 +101,7 @@ class AgyQuotaBucket {
       return AgyQuotaBucket(
         id: id,
         window: window,
+        name: (item['name'] as String? ?? '').trim(),
         remainingFraction: fraction.toDouble(),
         resetTime: time != null && time.millisecondsSinceEpoch > 0
             ? time
@@ -83,6 +114,7 @@ class AgyQuotaBucket {
   Map<String, Object?> toJson() => {
     'id': id,
     'window': window,
+    'name': name,
     'remaining_fraction': remainingFraction,
     'reset_time': ?resetTime?.toUtc().toIso8601String(),
   };

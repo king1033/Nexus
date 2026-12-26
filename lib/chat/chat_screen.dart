@@ -63,9 +63,11 @@ import 'panels/queue_panel.dart';
 import 'panels/reply_suggestion_bar.dart';
 import 'panels/reset_credits_hint.dart';
 import 'panels/swarm_overview_panel.dart';
+import 'panels/todo_panel.dart';
 import 'side_panel/file_link.dart';
 import 'side_panel/file_open.dart';
 import 'stop_confirmation.dart';
+import 'todo_board.dart';
 import 'widgets/agent_step.dart';
 import 'widgets/chat_minimap.dart';
 import 'widgets/code_citation.dart';
@@ -85,6 +87,7 @@ class ChatScreen extends StatefulWidget {
     this.title = 'Optimize virtual list scrolling',
     this.session,
     this.leading,
+    this.titleBarCenter,
     this.trailing,
     this.cardLeading,
     this.cardTrailing,
@@ -136,6 +139,10 @@ class ChatScreen extends StatefulWidget {
 
   /// Before the title, e.g. a button to show the sidebar.
   final Widget? leading;
+
+  /// Centred in the window title bar when the conversation's own title lives
+  /// inside its card (e.g. the Go Back/Forward + Search command center).
+  final Widget? titleBarCenter;
 
   /// At the right of the title bar, e.g. a button to open the project.
   final Widget? trailing;
@@ -796,18 +803,28 @@ class _ChatScreenState extends State<ChatScreen>
       [final one] => one,
       _ => Row(mainAxisSize: MainAxisSize.min, children: buttons),
     };
+    final centered = !title && widget.titleBarCenter != null;
     final bar = SizedBox(
       height: AppMetrics.titleBarHeight,
       child: CustomMultiChildLayout(
-        delegate: _TitleBarLayout(inset: inset, end: widget.titleBarEnd),
+        delegate: _TitleBarLayout(
+          inset: inset,
+          end: widget.titleBarEnd,
+          centerTitle: centered,
+        ),
         children: [
           if (widget.leading case final leading?)
             LayoutId(id: _TitleBarSlot.leading, child: leading),
           LayoutId(
             id: _TitleBarSlot.title,
             // The title at the bar's start, as the row macOS draws has it
-            // (Windows draws none of it: see window_header/).
-            child: title ? _buildTitle() : const SizedBox.shrink(),
+            // (Windows draws none of it: see window_header/). When the title
+            // lives on the card instead, show the centred command center if any.
+            child: title
+                ? _buildTitle()
+                : centered
+                ? TitleBarControls(child: widget.titleBarCenter!)
+                : const SizedBox.shrink(),
           ),
           if (trailing != null)
             LayoutId(
@@ -964,6 +981,7 @@ class _ChatScreenState extends State<ChatScreen>
             ),
           );
     return ActivityStrip(
+      stateKey: _session,
       tasks: tasks,
       changes: changes,
       handed: handed,
@@ -1651,6 +1669,7 @@ class _ChatScreenState extends State<ChatScreen>
               _PanelSlot(
                 child: HealthBanner.shows(_session.health)
                     ? HealthBanner(
+                        stateKey: _session,
                         health: _session.health,
                         kernelName: _session.kernel.label,
                         onRetry: _session.restart,
@@ -1682,6 +1701,7 @@ class _ChatScreenState extends State<ChatScreen>
                 child: switch (_session.pendingInteraction) {
                   final request? => InteractionPanel(
                     key: ObjectKey(request),
+                    stateKey: _session,
                     request: request,
                     onAnswer: _answer,
                   ),
@@ -1819,6 +1839,16 @@ class _ChatScreenState extends State<ChatScreen>
           listenable: _session.draft,
           builder: (context, _) => _SoftSlot(child: _buildReplySuggestions()),
         ),
+        // Right beneath suggestions and above all cards: the agent's live plan.
+        TodoDock(
+          key: ObjectKey(_session),
+          stateKey: _session,
+          board: todoBoardOf(
+            _session.itemCount,
+            _session.itemAt,
+            running: _session.isStreaming,
+          ),
+        ),
         // Then: the agent stopped, till the usage limit resets.
         ListenableBuilder(
           listenable: ResumeAfterReset.current,
@@ -1828,6 +1858,7 @@ class _ChatScreenState extends State<ChatScreen>
         _PanelSlot(
           child: switch (_session.goal) {
             final goal? => GoalPanel(
+              stateKey: _session,
               goal: goal,
               activity: switch (_session) {
                 ChatSession(pendingInteraction: _?) => GoalActivity.needsYou,
@@ -1869,6 +1900,7 @@ class _ChatScreenState extends State<ChatScreen>
         _PanelSlot(
           child: switch (_session.queued) {
             final queued when queued.isNotEmpty => QueuePanel(
+              stateKey: _session,
               messages: queued,
               onMove: _session.moveQueued,
               onEdit: (id) => unawaited(_session.editQueued(id)),
@@ -1952,12 +1984,20 @@ double _columnWidth(double width, double maxWidth, {required bool minimap}) =>
 /// column; the buttons ([_TitleBarSlot.trailing]) at the bar's right end,
 /// the window's as the IDE's title bar has them, not the column's.
 class _TitleBarLayout extends MultiChildLayoutDelegate {
-  _TitleBarLayout({required this.inset, required this.end});
+  _TitleBarLayout({
+    required this.inset,
+    required this.end,
+    this.centerTitle = false,
+  });
 
   final double inset;
 
   /// From the right side to the buttons.
   final double end;
+
+  /// Centres [_TitleBarSlot.title] across the full bar width while keeping
+  /// clear of the leading and trailing controls when space gets tight.
+  final bool centerTitle;
 
   /// Between the leading and the title.
   static const _gap = 6.0;
@@ -1992,6 +2032,19 @@ class _TitleBarLayout extends MultiChildLayoutDelegate {
       end += trailing.width + _gap;
     }
     final width = math.max(0.0, size.width - start - end);
+    if (centerTitle) {
+      final center = layoutChild(
+        _TitleBarSlot.title,
+        BoxConstraints(maxWidth: width, maxHeight: size.height),
+      );
+      final maxLeft = math.max(start, size.width - end - center.width);
+      final left = ((size.width - center.width) / 2).clamp(start, maxLeft);
+      positionChild(
+        _TitleBarSlot.title,
+        Offset(left, (size.height - center.height) / 2),
+      );
+      return;
+    }
     layoutChild(
       _TitleBarSlot.title,
       BoxConstraints.tightFor(width: width, height: size.height),
@@ -2001,7 +2054,9 @@ class _TitleBarLayout extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_TitleBarLayout oldDelegate) =>
-      oldDelegate.inset != inset || oldDelegate.end != end;
+      oldDelegate.inset != inset ||
+      oldDelegate.end != end ||
+      oldDelegate.centerTitle != centerTitle;
 }
 
 /// [child] across the conversation's column (see [_columnWidth]), level

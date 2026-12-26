@@ -276,7 +276,14 @@ void main() {
         swarm: true,
       );
       expect(first.earlier, 'u2');
-      expect(first.entries.map((row) => row['uuid']), ['u2']);
+      // The first page carries the plugin sync marker (without a uuid) so the
+      // host can restore Swarm state held off the visible branch (C-172).
+      expect(first.entries.first['type'], 'antigravity-session');
+      expect(first.entries.first['agySessionId'], agy);
+      expect(
+        first.entries.map((row) => row['uuid']).whereType<String>().toList(),
+        ['u2'],
+      );
       expect(first.swarm?.title, 'Remote fixture');
       expect(first.swarm?.members.single.name, 'parser');
       final earlier = await client.claudeHistoryPage(

@@ -27,6 +27,10 @@ import 'agy_runtime.dart';
 
 AgyRuntime localAgyRuntime() => LocalAgyRuntime();
 
+/// Broadcast stream emitting updated local Antigravity quotas (or `null`
+/// after sign-out), so open quota bars and settings stay in sync.
+Stream<AgyQuota?> get localAgyQuotaUpdates => LocalAgyRuntime.quotaUpdates;
+
 /// agy on this machine, kept under `<data>/antigravity`: its builds in
 /// `bin/<version>`, its conversations and settings in `home` (agy's
 /// `--gemini-dir`).
@@ -521,6 +525,13 @@ class LocalAgyRuntime implements AgyRuntime, AgyCredentialSync {
   ({AgyQuota quota, DateTime time})? _quota;
   Future<AgyQuota>? _quotaRequest;
 
+  /// Broadcasts quota updates (or `null` after sign-out) so both the settings
+  /// page and open chat quota bars stay in sync without re-spawning `agy`.
+  static final StreamController<AgyQuota?> _quotaUpdates =
+      StreamController<AgyQuota?>.broadcast();
+
+  static Stream<AgyQuota?> get quotaUpdates => _quotaUpdates.stream;
+
   @override
   Stream<void> get quotaChanges => _quotaChanges.stream;
 
@@ -575,6 +586,7 @@ class LocalAgyRuntime implements AgyRuntime, AgyCredentialSync {
         if (parseAgyUsageOutput(output) case final result? when code == 0) {
           _quota = (quota: result, time: DateTime.now());
           _quotaChanges.add(null);
+          _quotaUpdates.add(result);
           return result;
         }
         said = '$output\n$errors';
@@ -620,6 +632,7 @@ class LocalAgyRuntime implements AgyRuntime, AgyCredentialSync {
     if (_quota == null) return;
     _quota = null;
     _quotaChanges.add(null);
+    _quotaUpdates.add(null);
   }
 
   @override

@@ -53,6 +53,7 @@ import '../../keybindings/keybinding_service.dart';
 import '../../l10n/l10n.dart';
 import '../../sidebar/sidebar.dart' show SidebarIconButton;
 import '../../theme/app_theme.dart';
+import '../../theme/thickness_border.dart';
 import '../../theme/codicons.dart';
 import '../../theme/material_file_icons.dart';
 import '../../theme/workbench_theme.dart' show themeColors;
@@ -1590,10 +1591,10 @@ class SidePanelRail extends StatelessWidget {
       key: const ValueKey('side-panel-rail'),
       width: width,
       padding: const EdgeInsets.all(_padding),
-      decoration: BoxDecoration(
+      decoration: ThicknessBorderDecoration.fromSurface(
         color: AppColors.surface,
-        border: Border.all(color: AppColors.partBorder),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: 10,
+        isDark: Theme.of(context).brightness == Brightness.dark,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

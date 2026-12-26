@@ -456,7 +456,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(SessionModelPicker));
     await tester.pumpAndSettle();
+    // Categories: Claude Code's own models first, then Antigravity's host
+    // models; viewing a category does not pick a model.
     expect(find.text('Antigravity'), findsOneWidget);
+    expect(find.text('Fixture GPU'), findsNothing);
+    final pickedBefore = session.models!.selected.id;
+    await tester.tap(find.text('Antigravity'));
+    await tester.pumpAndSettle();
+    expect(session.models!.selected.id, pickedBefore);
     expect(find.text('Fixture GPU'), findsOneWidget);
     expect(find.text('Fixture CPU'), findsNothing);
     if (shots != null) {

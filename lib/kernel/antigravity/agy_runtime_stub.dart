@@ -4,6 +4,8 @@ import 'agy_runtime.dart';
 /// No processes here (the web): agy never runs.
 AgyRuntime localAgyRuntime() => const _NoAgy();
 
+Stream<AgyQuota?> get localAgyQuotaUpdates => const Stream.empty();
+
 class _NoAgy implements AgyRuntime {
   const _NoAgy();
 

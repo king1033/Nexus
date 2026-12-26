@@ -1816,6 +1816,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidebarGroupingProject => '项目';
 
   @override
+  String get sidebarFolderTree => '文件夹层级';
+
+  @override
   String get sidebarGroupingDate => '日期';
 
   @override
@@ -1917,7 +1920,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidebarExpandAll => '全部展开';
 
   @override
-  String get sidebarAttentionTitle => '最近关注';
+  String get sidebarAttentionTitle => '优先关注';
 
   @override
   String get sidebarAttentionNeedsYou => '需要关注';
@@ -1942,6 +1945,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sidebarAttentionNewReply => '新回复';
+
+  @override
+  String get sidebarAttentionSearchPlaceholder => '搜索对话…';
+
+  @override
+  String get sidebarAttentionFilterAll => '全部';
+
+  @override
+  String get sidebarAttentionNoMatch => '暂无匹配的对话';
 
   @override
   String get sidebarNoMatchingAgents => '没有匹配的智能体';
@@ -2435,6 +2447,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get todoAllDone => '全部完成';
 
   @override
+  String get todoBoardExpand => '展开计划';
+
+  @override
+  String get todoBoardCollapse => '收起计划';
+
+  @override
   String get todoNone => '列表为空';
 
   @override
@@ -2694,6 +2712,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get turnCopy => '复制回复';
+
+  @override
+  String get turnCopyAsImage => '复制为图片';
+
+  @override
+  String get turnCopyImageFailed => '复制图片失败';
 
   @override
   String get turnFork => '从这里 Fork';
@@ -7686,6 +7710,30 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get appearanceSettingsPreferredLightTheme => '日间首选主题';
+
+  @override
+  String get appearanceSettingsPreferredLightThemeDescription =>
+      '处于自动模式且系统为浅色外观时使用的主题。';
+
+  @override
+  String appearanceSettingsPreferredLightThemeLabel(String theme) {
+    return '日间首选主题：$theme';
+  }
+
+  @override
+  String get appearanceSettingsPreferredDarkTheme => '夜间首选主题';
+
+  @override
+  String get appearanceSettingsPreferredDarkThemeDescription =>
+      '处于自动模式且系统为深色外观时使用的主题。';
+
+  @override
+  String appearanceSettingsPreferredDarkThemeLabel(String theme) {
+    return '夜间首选主题：$theme';
+  }
+
+  @override
   String get appearanceSettingsChatWidth => '对话宽度';
 
   @override
@@ -7868,6 +7916,13 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get appearanceSettingsMessageTimesDescription =>
       '在对话中的用户消息和助手回复旁显示发送时间，并在跨天对话中插入日期分隔线。悬停或点击时间可查看完整日期时间。';
+
+  @override
+  String get appearanceSettingsReplyImageBranding => '复制图片品牌标识';
+
+  @override
+  String get appearanceSettingsReplyImageBrandingDescription =>
+      '将回复复制为图片时，在右下角显示 Nexus 品牌标识。';
 
   @override
   String chatDateYearMonthDay(int year, String month, int day) {
@@ -14549,4 +14604,70 @@ class AppLocalizationsZh extends AppLocalizations {
   String claudeSettingsGuardBannerBoth(int fileCount, int envCount) {
     return '检测到 ~/.claude/settings.json 中有 $fileCount 项、本机环境变量中有 $envCount 项外部接管或覆盖配置，可能干扰模型或上下文选择。';
   }
+
+  @override
+  String get remoteFilterConfig => 'Config';
+
+  @override
+  String remoteGitHostsCollapsed(int count) {
+    return '$count 个 Git 主机已折叠';
+  }
+
+  @override
+  String get remoteSourceConfig => '来自 ~/.ssh/config';
+
+  @override
+  String get remoteSourceWsl => 'WSL 子系统';
+
+  @override
+  String get remoteConfigManagedHint => '连接地址与登录凭据由 ~/.ssh/config 管理。';
+
+  @override
+  String get remoteWslHint => '直接连接本机 WSL 发行版，无需 SSH 凭据。';
+
+  @override
+  String get remoteOpenSshConfig => '打开 ~/.ssh/config';
+
+  @override
+  String get remoteDialogShortcutHint => '↑↓ 切换 · ↵ 连接';
+
+  @override
+  String customizeSearchKind(String kind) {
+    return '搜索$kind…';
+  }
+
+  @override
+  String get customizeSaveIn => '保存位置';
+
+  @override
+  String get customizeReadOnlyShort => '只读';
+
+  @override
+  String get mcpConnectionHeading => '连接状态';
+
+  @override
+  String get mcpToolsHeading => '工具';
+
+  @override
+  String get stashResetFilters => '重置';
+
+  @override
+  String stashListHint(String modifier) {
+    return '$modifier 点击多选 · 点击左侧图标快速完成 · 拖拽条目到输入框可引用';
+  }
+
+  @override
+  String get pluginsClearSearch => '清除搜索';
+
+  @override
+  String get pluginsConfigHeading => '配置';
+
+  @override
+  String get pluginsFilterAll => '全部';
+
+  @override
+  String get sidebarPlugins => '插件';
+
+  @override
+  String get stashGroupingDefault => '默认';
 }

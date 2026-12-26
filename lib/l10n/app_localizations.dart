@@ -3380,6 +3380,12 @@ abstract class AppLocalizations {
   /// **'Project'**
   String get sidebarGroupingProject;
 
+  /// No description provided for @sidebarFolderTree.
+  ///
+  /// In en, this message translates to:
+  /// **'Folder tree'**
+  String get sidebarFolderTree;
+
   /// No description provided for @sidebarGroupingDate.
   ///
   /// In en, this message translates to:
@@ -3554,10 +3560,10 @@ abstract class AppLocalizations {
   /// **'Expand All'**
   String get sidebarExpandAll;
 
-  /// Tooltip and header for the sidebar megaphone popover showing conversations needing attention or recently completed.
+  /// Button label and tooltip for the sidebar attention popover showing conversations needing attention, pinned, running, or recently completed.
   ///
   /// In en, this message translates to:
-  /// **'Recent attention'**
+  /// **'Priority'**
   String get sidebarAttentionTitle;
 
   /// No description provided for @sidebarAttentionNeedsYou.
@@ -3607,6 +3613,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New reply'**
   String get sidebarAttentionNewReply;
+
+  /// No description provided for @sidebarAttentionSearchPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'Search conversations…'**
+  String get sidebarAttentionSearchPlaceholder;
+
+  /// No description provided for @sidebarAttentionFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get sidebarAttentionFilterAll;
+
+  /// No description provided for @sidebarAttentionNoMatch.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching conversations'**
+  String get sidebarAttentionNoMatch;
 
   /// No description provided for @sidebarNoMatchingAgents.
   ///
@@ -4472,6 +4496,18 @@ abstract class AppLocalizations {
   /// **'All done'**
   String get todoAllDone;
 
+  /// No description provided for @todoBoardExpand.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the plan'**
+  String get todoBoardExpand;
+
+  /// No description provided for @todoBoardCollapse.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide the plan'**
+  String get todoBoardCollapse;
+
   /// No description provided for @todoNone.
   ///
   /// In en, this message translates to:
@@ -4843,6 +4879,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copy reply'**
   String get turnCopy;
+
+  /// Hint of the button at the end of a finished turn that copies the rendered markdown reply as an image.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy as Image'**
+  String get turnCopyAsImage;
+
+  /// Hint shown briefly when copying a reply as an image fails.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t copy image'**
+  String get turnCopyImageFailed;
 
   /// Hint of the button at the end of a finished turn that copies the conversation up to there into a new one.
   ///
@@ -13194,6 +13242,42 @@ abstract class AppLocalizations {
   /// **'Color theme: {theme}'**
   String appearanceSettingsColorThemeLabel(String theme);
 
+  /// No description provided for @appearanceSettingsPreferredLightTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferred Light Theme'**
+  String get appearanceSettingsPreferredLightTheme;
+
+  /// No description provided for @appearanceSettingsPreferredLightThemeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Used in Auto mode when your system is in light appearance.'**
+  String get appearanceSettingsPreferredLightThemeDescription;
+
+  /// No description provided for @appearanceSettingsPreferredLightThemeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferred light theme: {theme}'**
+  String appearanceSettingsPreferredLightThemeLabel(String theme);
+
+  /// No description provided for @appearanceSettingsPreferredDarkTheme.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferred Dark Theme'**
+  String get appearanceSettingsPreferredDarkTheme;
+
+  /// No description provided for @appearanceSettingsPreferredDarkThemeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Used in Auto mode when your system is in dark appearance.'**
+  String get appearanceSettingsPreferredDarkThemeDescription;
+
+  /// No description provided for @appearanceSettingsPreferredDarkThemeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Preferred dark theme: {theme}'**
+  String appearanceSettingsPreferredDarkThemeLabel(String theme);
+
   /// No description provided for @appearanceSettingsChatWidth.
   ///
   /// In en, this message translates to:
@@ -13517,6 +13601,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show when each message and reply was sent, and date dividers across days. Hover or click a time for the full date and time.'**
   String get appearanceSettingsMessageTimesDescription;
+
+  /// No description provided for @appearanceSettingsReplyImageBranding.
+  ///
+  /// In en, this message translates to:
+  /// **'Reply Image Branding'**
+  String get appearanceSettingsReplyImageBranding;
+
+  /// No description provided for @appearanceSettingsReplyImageBrandingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the Nexus mark in the bottom-right corner when copying a reply as an image.'**
+  String get appearanceSettingsReplyImageBrandingDescription;
 
   /// A full date with year for a chat date divider: month is 1 to 12.
   ///
@@ -24993,6 +25089,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{fileCount} in ~/.claude/settings.json and {envCount} in system environment variables may interfere with model or context choices.'**
   String claudeSettingsGuardBannerBoth(int fileCount, int envCount);
+
+  /// No description provided for @remoteFilterConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'Config'**
+  String get remoteFilterConfig;
+
+  /// No description provided for @remoteGitHostsCollapsed.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 Git host hidden} other{{count} Git hosts hidden}}'**
+  String remoteGitHostsCollapsed(int count);
+
+  /// No description provided for @remoteSourceConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'From ~/.ssh/config'**
+  String get remoteSourceConfig;
+
+  /// No description provided for @remoteSourceWsl.
+  ///
+  /// In en, this message translates to:
+  /// **'WSL Distribution'**
+  String get remoteSourceWsl;
+
+  /// No description provided for @remoteConfigManagedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection address and credentials are managed in ~/.ssh/config.'**
+  String get remoteConfigManagedHint;
+
+  /// No description provided for @remoteWslHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Connects directly to this local WSL distribution without SSH credentials.'**
+  String get remoteWslHint;
+
+  /// No description provided for @remoteOpenSshConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'Open ~/.ssh/config'**
+  String get remoteOpenSshConfig;
+
+  /// No description provided for @remoteDialogShortcutHint.
+  ///
+  /// In en, this message translates to:
+  /// **'↑↓ Switch · ↵ Connect'**
+  String get remoteDialogShortcutHint;
+
+  /// No description provided for @customizeSearchKind.
+  ///
+  /// In en, this message translates to:
+  /// **'Search {kind}…'**
+  String customizeSearchKind(String kind);
+
+  /// No description provided for @customizeSaveIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Save in'**
+  String get customizeSaveIn;
+
+  /// No description provided for @customizeReadOnlyShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Read only'**
+  String get customizeReadOnlyShort;
+
+  /// No description provided for @mcpConnectionHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection'**
+  String get mcpConnectionHeading;
+
+  /// No description provided for @mcpToolsHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Tools'**
+  String get mcpToolsHeading;
+
+  /// No description provided for @stashResetFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get stashResetFilters;
+
+  /// No description provided for @stashListHint.
+  ///
+  /// In en, this message translates to:
+  /// **'{modifier}-click to select multiple · Click status to mark done · Drag to reference'**
+  String stashListHint(String modifier);
+
+  /// No description provided for @pluginsClearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get pluginsClearSearch;
+
+  /// No description provided for @pluginsConfigHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Configuration'**
+  String get pluginsConfigHeading;
+
+  /// No description provided for @pluginsFilterAll.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get pluginsFilterAll;
+
+  /// No description provided for @sidebarPlugins.
+  ///
+  /// In en, this message translates to:
+  /// **'Plugins'**
+  String get sidebarPlugins;
+
+  /// No description provided for @stashGroupingDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get stashGroupingDefault;
 }
 
 class _AppLocalizationsDelegate

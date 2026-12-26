@@ -23,3 +23,8 @@ abstract interface class AgyRuntime implements shared.AgyRuntime {
 
   static set local(AgyRuntime runtime) => _local = runtime;
 }
+
+/// Broadcast stream emitting updated local Antigravity quotas (or `null`
+/// after sign-out), so open quota bars and settings stay in sync.
+Stream<shared.AgyQuota?> get agyLocalQuotaUpdates =>
+    platform.localAgyQuotaUpdates;

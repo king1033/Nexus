@@ -25,6 +25,7 @@ import 'package:baocode/chat/widgets/live_selectable_text.dart';
 import 'package:baocode/chat/widgets/shimmer_text.dart';
 import 'package:baocode/chat/widgets/thinking_section.dart';
 import 'package:baocode/chat/widgets/chat_item_view.dart';
+import 'package:baocode/chat/widgets/fold_line.dart';
 import 'package:baocode/chat/widgets/user_message_bubble.dart';
 import 'package:baocode/chat/chat_find.dart';
 import 'package:baocode/chat/chat_history_view.dart';
@@ -470,6 +471,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 800));
       session.stop();
       await tester.pump(const Duration(seconds: 1));
+      // Stopped, the lone thinking step settles into the turn's work fold
+      // (see C-318); opening the fold shows its settled duration.
+      expect(find.byType(ThinkingSection), findsNothing);
+      final fold = find.byType(WorkFoldLine);
+      expect(fold, findsOneWidget);
+      expect(tester.widget<WorkFoldLine>(fold).stopped, isTrue);
+      final foldLabel = find.descendant(
+        of: fold,
+        matching: find.textContaining('Stopped after', findRichText: true),
+      );
+      expect(foldLabel, findsOneWidget);
+      await tester.tap(foldLabel);
+      await settleAnimations(tester);
       expect(section(tester).seconds, isNotNull);
       expect(find.byType(ShimmerText), findsNothing);
     });

@@ -1448,7 +1448,8 @@ void main() {
       of: actions,
       matching: find.byIcon(Codicons.wordWrap),
     );
-    expect(encoding.hitTestable(), findsOneWidget);
+    // Moved out of the header bar into the header's right-click menu.
+    expect(encoding, findsNothing);
     await tester.scrollUntilVisible(
       wrap,
       40,
@@ -1473,6 +1474,35 @@ void main() {
       });
     }
   });
+
+  testWidgets(
+    'encoding and language mode are moved out of the preview header into right-click menus',
+    (tester) async {
+      final (:panel, :session, files: _) = await _pumpChat(tester);
+      panel.open(session, FileOpenRequest(_local('p/lib/main.dart')));
+      await tester.pumpAndSettle();
+
+      final preview = find.byType(FilePreview);
+      expect(
+        find.descendant(of: preview, matching: find.text('UTF-8')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: preview, matching: find.text('Dart')),
+        findsNothing,
+      );
+
+      // Right-clicking the header bar offers encoding and language mode actions.
+      await tester.tapAt(
+        tester.getTopLeft(preview) + const Offset(80, 15),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Select Encoding (UTF-8)'), findsOneWidget);
+      expect(find.text('Change Language Mode (Dart)'), findsOneWidget);
+    },
+  );
 
   testWidgets('the files page lists the project as the IDE\'s explorer; a '
       'file opens in a tab beside it', (tester) async {

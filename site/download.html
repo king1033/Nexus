@@ -28,20 +28,20 @@
     <a href="/changelog#v2.0.13">What’s new</a>
   </div>
 
-  <h2>Verify the installer</h2>
+  <h2 id="verify-the-installer"><a class="anchor" href="#verify-the-installer">Verify the installer</a></h2>
   <p>Open PowerShell in your download folder and run these commands.</p>
   <pre><code>$installer = '.\Nexus-2.0.13-setup.exe'
 Get-FileHash -LiteralPath $installer -Algorithm SHA256
 Get-AuthenticodeSignature -LiteralPath $installer | Select-Object Status, SignerCertificate</code></pre>
   <p>Compare the installer’s SHA-256 hash and Authenticode signature status with the release notes. If either differs, stop before installing. <code>NotSigned</code> means the package is unsigned. A matching hash confirms that the file matches the release notes; it does not verify the publisher’s identity.</p>
 
-  <h2>Install or upgrade</h2>
+  <h2 id="install-or-upgrade"><a class="anchor" href="#install-or-upgrade">Install or upgrade</a></h2>
   <p>Run the verified installer, then open Nexus from the Start menu. Before running a new installer over an existing installation, exit Nexus. If it’s still running after you close the window, choose <strong>Quit Nexus</strong> from the system tray menu.</p>
 
-  <h2 id="browser">Optional: load the browser extension</h2>
+  <h2 id="browser"><a class="anchor" href="#browser">Optional: load the browser extension</a></h2>
   <p>In Chrome or Edge, open the extensions page, enable developer mode, and choose <strong>Load unpacked</strong>. Select the <code>browser_extension</code> folder in your Nexus installation directory.</p>
 
-  <h2 class="plain">Platform support</h2>
+  <h2 class="plain" id="platform-support"><a class="anchor" href="#platform-support">Platform support</a></h2>
   <p>Windows x64 is required for the Nexus desktop app, not for the remote host you connect to over SSH. Nexus does not support clients for phones, macOS, Linux, or Windows Arm64 yet.</p>
 
   <footer>Third-party link: <a href="https://baocode.dev/" rel="noopener">BaoCode website</a></footer>

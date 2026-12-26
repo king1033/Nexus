@@ -100,6 +100,7 @@ class ClaudeStorage implements SessionCatalog, MovesSessions {
             updatedAt: session.updatedAt,
             cwd: cwd,
             path: session.path,
+            lastUserMessage: session.lastPrompt,
           ),
     ];
   }
@@ -172,6 +173,7 @@ class ClaudeStorage implements SessionCatalog, MovesSessions {
           updatedAt: session.updatedAt,
           cwd: location?.call(session.cwd) ?? session.cwd,
           path: session.path,
+          lastUserMessage: session.lastPrompt,
         ),
     ],
   );

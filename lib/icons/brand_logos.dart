@@ -77,6 +77,21 @@ class BrandLogo extends StatelessWidget {
   }
 }
 
+/// Claude's mark in its own color (Iconify `logos:claude-icon`,
+/// `assets/provider_logos/claude.svg`), for Claude Code as a model source:
+/// like the plugins' colored icons, not tinted to the text around it.
+class ClaudeColorLogo extends StatelessWidget {
+  const ClaudeColorLogo({super.key, this.size = 16});
+
+  static const asset = 'assets/provider_logos/claude.svg';
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) =>
+      SvgPicture.asset(asset, width: size, height: size);
+}
+
 /// Nexus's standalone mark, with the same palette in light and dark themes.
 class NexusLogo extends StatelessWidget {
   const NexusLogo({super.key, this.size = 16});
