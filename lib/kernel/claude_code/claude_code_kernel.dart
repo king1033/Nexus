@@ -328,6 +328,11 @@ class ClaudeCodeKernel
 
   String? _turn;
   bool _turnUnprompted = false;
+  String? _turnContinuesId;
+  String? _lastPromptTurnId;
+  Duration? _lastPromptWorked;
+  TurnUsage? _lastPromptUsage;
+  bool _pendingTaskNotification = false;
 
   /// When [_turn] began, to time it if the CLI does not.
   DateTime? _turnStarted;
@@ -1246,9 +1251,14 @@ class ClaudeCodeKernel
     _applyMode();
   }
 
+  static final _swarmSlashPattern = RegExp(r'^/swarm(?:\s|$)');
+
   @override
   void send(KernelTurn sent) {
     if (_sent.containsKey(sent.id)) return;
+    if (_work == 'plan' && _swarmSlashPattern.hasMatch(sent.text.trimLeft())) {
+      startBuilding();
+    }
     _pinRemoteAgyModel();
     if (_remoteAgyUnavailable) {
       _sent[sent.id] = sent;
@@ -1432,16 +1442,41 @@ class ClaudeCodeKernel
     );
   }
 
-  void _beginTurn(String id, {bool unprompted = false}) {
+  void _beginTurn(
+    String id, {
+    bool unprompted = false,
+    String? continuesTurnId,
+  }) {
     if (!unprompted) _turnRuntimes.putIfAbsent(id, () => null);
     _turn = id;
     _turnUnprompted = unprompted;
+    _turnContinuesId = continuesTurnId;
+    _pendingTaskNotification = false;
+    if (!unprompted) {
+      _lastPromptTurnId = id;
+      _lastPromptWorked = null;
+      _lastPromptUsage = null;
+    }
     _limitHit(null);
     _turnStarted = DateTime.now();
     _usage?.requested();
     _translator.turnId = id;
-    emit(TurnStarted(nextSeq, id, unprompted: unprompted));
+    emit(
+      TurnStarted(
+        nextSeq,
+        id,
+        unprompted: unprompted,
+        continuesTurnId: continuesTurnId,
+      ),
+    );
     _translator.begin();
+  }
+
+  void _clearLastPrompt() {
+    _lastPromptTurnId = null;
+    _lastPromptWorked = null;
+    _lastPromptUsage = null;
+    _pendingTaskNotification = false;
   }
 
   void _endTurn({
@@ -1452,8 +1487,11 @@ class ClaudeCodeKernel
     final turn = _turn;
     if (turn == null) return;
     final unprompted = _turnUnprompted;
+    final continuesTurnId = _turnContinuesId;
     _turn = null;
     _turnUnprompted = false;
+    _turnContinuesId = null;
+    _pendingTaskNotification = false;
     if (interrupted) _cancelSdkCalls();
     worked ??= switch (_turnStarted) {
       final started? => DateTime.now().difference(started),
@@ -1485,14 +1523,36 @@ class ClaudeCodeKernel
     }
     _permissions.clear();
     // Stopped too: its work folds all the same (the session file tells it
-    // was stopped).
+    // was stopped). Unprompted turns have no prompt uuid in the session file,
+    // so key them by the final assistant message's uuid instead — unless they
+    // continue an earlier user prompt after a background task_notification.
     if (worked != null) {
-      if ((_turnStats, _sessionId) case (final stats?, final session?)) {
+      if (continuesTurnId != null) {
+        final combinedWorked = (_lastPromptWorked ?? Duration.zero) + worked;
+        final combinedUsage = TurnUsage.merge(_lastPromptUsage, usage);
+        _lastPromptWorked = combinedWorked;
+        _lastPromptUsage = combinedUsage;
+        if ((_turnStats, _sessionId) case (final stats?, final session?)) {
+          stats.write(session, continuesTurnId, (
+            worked: combinedWorked,
+            usage: combinedUsage,
+          ));
+        }
+      } else {
+        if (!unprompted) {
+          _lastPromptWorked = worked;
+          _lastPromptUsage = usage;
+        }
         final key = unprompted ? _translator.lastReplyEventId : turn;
-        if (key != null) {
-          stats.write(session, key, (worked: worked, usage: usage));
+        if ((_turnStats, _sessionId) case (final stats?, final session?)) {
+          if (key != null) {
+            stats.write(session, key, (worked: worked, usage: usage));
+          }
         }
       }
+    }
+    if (interrupted && (!unprompted || continuesTurnId != null)) {
+      _clearLastPrompt();
     }
     emit(
       TurnEnded(
@@ -1714,6 +1774,7 @@ class ClaudeCodeKernel
             _lastRuntime =
                 _turnRuntimes.values.nonNulls.lastOrNull ?? _headRuntime;
           }
+          _clearLastPrompt();
           emit(Rewound(nextSeq, itemId: itemId, index: index));
           // Its last request held what is rewound too.
           _usage?.clearContext();
@@ -2334,7 +2395,12 @@ class ClaudeCodeKernel
         // It is at work all the same: shown, and stopped, as any turn.
         if (message['status'] == 'requesting' && _turn == null) {
           _scheduled.woke();
-          _beginTurn('${message['uuid'] ?? 'own:$nextSeq'}', unprompted: true);
+          final continues = _pendingTaskNotification ? _lastPromptTurnId : null;
+          _beginTurn(
+            '${message['uuid'] ?? 'own:$nextSeq'}',
+            unprompted: true,
+            continuesTurnId: continues,
+          );
         }
         _translator.translate(message);
       case 'system' when message['subtype'] == 'compact_boundary':
@@ -2411,11 +2477,54 @@ class ClaudeCodeKernel
         _result(message);
       case 'rate_limit_event':
         _rateLimits(message['rate_limit_info']);
+      case 'system' when message['subtype'] == 'task_notification':
+        if (_turn == null) _pendingTaskNotification = true;
+        _translator.translate(message);
       case 'command_lifecycle':
         _lifecycle(message);
       default:
+        if (message['type'] == 'user' &&
+            message['parent_tool_use_id'] == null) {
+          if (_isUserTrigger(
+            message,
+            'task-notification',
+            '<task-notification>',
+          )) {
+            if (_turn == null) _pendingTaskNotification = true;
+          } else if (_isUserTrigger(
+            message,
+            'teammate-message',
+            '<teammate-message',
+          )) {
+            _pendingTaskNotification = false;
+          }
+        }
         _translator.translate(message);
     }
+  }
+
+  static bool _isUserTrigger(
+    Map<String, Object?> message,
+    String originKind,
+    String prefix,
+  ) {
+    final origin = message['origin'];
+    if (origin is Map && origin['kind'] == originKind) return true;
+    final body = message['message'];
+    if (body is! Map) return false;
+    final content = body['content'];
+    if (content is String) return content.trimLeft().startsWith(prefix);
+    if (content is List) {
+      for (final block in content) {
+        if (block is Map &&
+            block['type'] == 'text' &&
+            block['text'] is String &&
+            (block['text'] as String).trimLeft().startsWith(prefix)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   void _controlRequest(Map<String, Object?> message) {
@@ -2763,10 +2872,16 @@ class ClaudeCodeKernel
 
   /// The plan's limits as last told, by their type (`five_hour`…), for the
   /// calls kept.
-  static Map<String, double> get _quota => {
-    for (final limit in _limits)
-      _limitTypes[limit.label] ?? limit.label: limit.utilization,
-  };
+  static ClaudeQuotaReading get _quota {
+    final utilization = <String, double>{};
+    final resetsAt = <String, DateTime>{};
+    for (final limit in _limits) {
+      final type = _limitTypes[limit.label] ?? limit.label;
+      utilization[type] = limit.utilization;
+      if (limit.resetsAt case final at?) resetsAt[type] = at;
+    }
+    return (utilization: utilization, resetsAt: resetsAt);
+  }
 
   static final _limitTypes = {
     for (final type in const [
@@ -2944,6 +3059,14 @@ class ClaudeCodeKernel
     ];
   }
 
+  @override
+  String? get usageAccount {
+    if (!_localAgy) return null;
+    final raw = AgyRuntime.local.signedInAccount?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return maskEmail(raw);
+  }
+
   Future<void> _refreshAgyQuota() async {
     final runtime = AgyRuntime.local;
     _agyQuotaSubscription ??= runtime.quotaChanges.listen((_) {
@@ -3109,6 +3232,7 @@ class ClaudeCodeKernel
             ? LimitsState.idle
             : _limitsState,
         limitsOffBy: _onAgy ? null : _limitsOffBy,
+        account: usageAccount,
         cache: switch (_requests[_lastRequest]) {
           final last? when _cachingModels.contains(_lastModel) => PromptCache(
             last: last,
@@ -4331,80 +4455,117 @@ class ClaudeCodeKernel
     _ => 'default',
   };
 
+  bool _modelOptionsDirty = true;
+  bool? _modelOptionsBuiltinOffered;
+  bool? _modelOptionsAgyOffered;
+  String? _modelOptionsPicked;
+  ModelProvider? _modelOptionsRemoteAgy;
+  bool? _modelOptionsRemoteAgyUnavailable;
+  List<_ModelInfo>? _modelOptionsCatalogModels;
+  List<KernelOption> _modelOptionsCache = const [];
+
+  // The options as last built while every input they read stayed the same:
+  // rebuilds during streaming do not scan providers or rebuild option icons.
+  List<KernelOption> _modelOptions() {
+    final builtinOffered = _builtinOffered;
+    final agyOffered = _agyOffered;
+    final picked = _pickedModel;
+    final remoteAgy = _remoteAgy;
+    final remoteAgyUnavailable = _remoteAgyUnavailable;
+    final catalogModels = _catalog.models;
+    if (!_modelOptionsDirty &&
+        builtinOffered == _modelOptionsBuiltinOffered &&
+        agyOffered == _modelOptionsAgyOffered &&
+        picked == _modelOptionsPicked &&
+        identical(remoteAgy, _modelOptionsRemoteAgy) &&
+        remoteAgyUnavailable == _modelOptionsRemoteAgyUnavailable &&
+        identical(catalogModels, _modelOptionsCatalogModels)) {
+      return _modelOptionsCache;
+    }
+    final providers = [
+      for (final provider in _providers.enabled)
+        if ((provider.protocol != ProviderProtocol.agy || _agyOffered) &&
+            !(_agyHost != null && provider.id == _sshAgyId))
+          provider,
+      ?_remoteAgy,
+    ];
+    final fresh = [
+      // Shown unless turned off in Settings → Models; never on BaoCode's
+      // own core, which runs on the upstreams alone.
+      if (_builtinOffered)
+        if (_models.isEmpty)
+          // Its models not known (it is not logged in, or no session has
+          // started on it yet): picking this starts one, which lists them.
+          KernelOption(
+            _uncataloguedModel,
+            _uncataloguedModel == 'default' ? 'Default' : _uncataloguedModel,
+            Icons.bolt_rounded,
+            '',
+            group: _builtinGroup,
+            iconBuilder: _modelIcon(builtinProviderId, _uncataloguedModel),
+          )
+        else
+          for (final MapEntry(key: id, value: variants) in _models.entries)
+            KernelOption(
+              id,
+              // "Default (recommended)": the recommending goes without
+              // saying.
+              variants.first.label.replaceFirst(
+                RegExp(r'\s*\(recommended\)$', caseSensitive: false),
+                '',
+              ),
+              Icons.bolt_rounded,
+              variants.first.description,
+              group: _builtinGroup,
+              iconBuilder: _modelIcon(builtinProviderId, id),
+            ),
+      for (final provider in providers)
+        for (final info in provider.enabledModels)
+          if (provider.id == _sshAgyId ||
+              provider.protocolOf(info) != ProviderProtocol.agy ||
+              _agyOffered)
+            KernelOption(
+              modelRef(provider.id, info.id),
+              provider.labelOf(info),
+              Icons.hub_outlined,
+              [
+                info.id,
+                if (info.contextWindow case final tokens?
+                    when provider.protocolOf(info) != ProviderProtocol.agy)
+                  formatTokens(tokens),
+              ].join(' · '),
+              group: KernelOptionGroup(
+                provider.id,
+                provider.name,
+                warning: _providers.error(provider.id),
+                iconBuilder: _providerIcon(provider.id),
+              ),
+              iconBuilder: _modelIcon(provider.id, info.id),
+            ),
+      if (_remoteAgyUnavailable)
+        KernelOption(
+          _pickedModel!,
+          '${parseModelRef(_pickedModel)!.model} (unavailable)',
+          Icons.warning_amber_rounded,
+          _checkRemoteAgyHint,
+          caution: true,
+          group: const KernelOptionGroup(_sshAgyId, 'Antigravity'),
+        ),
+    ];
+    _modelOptionsDirty = false;
+    _modelOptionsBuiltinOffered = builtinOffered;
+    _modelOptionsAgyOffered = agyOffered;
+    _modelOptionsPicked = picked;
+    _modelOptionsRemoteAgy = remoteAgy;
+    _modelOptionsRemoteAgyUnavailable = remoteAgyUnavailable;
+    _modelOptionsCatalogModels = catalogModels;
+    if (!listEquals(fresh, _modelOptionsCache)) _modelOptionsCache = fresh;
+    return _modelOptionsCache;
+  }
+
   @override
   late final KernelChoiceSource model = _Choice(
-    options: () {
-      final providers = [
-        for (final provider in _providers.enabled)
-          if ((provider.protocol != ProviderProtocol.agy || _agyOffered) &&
-              !(_agyHost != null && provider.id == _sshAgyId))
-            provider,
-        ?_remoteAgy,
-      ];
-      return [
-        // Shown unless turned off in Settings → Models; never on BaoCode's
-        // own core, which runs on the upstreams alone.
-        if (_builtinOffered)
-          if (_models.isEmpty)
-            // Its models not known (it is not logged in, or no session has
-            // started on it yet): picking this starts one, which lists them.
-            KernelOption(
-              _uncataloguedModel,
-              _uncataloguedModel == 'default' ? 'Default' : _uncataloguedModel,
-              Icons.bolt_rounded,
-              '',
-              group: _builtinGroup,
-              iconBuilder: _modelIcon(builtinProviderId, _uncataloguedModel),
-            )
-          else
-            for (final MapEntry(key: id, value: variants) in _models.entries)
-              KernelOption(
-                id,
-                // "Default (recommended)": the recommending goes without
-                // saying.
-                variants.first.label.replaceFirst(
-                  RegExp(r'\s*\(recommended\)$', caseSensitive: false),
-                  '',
-                ),
-                Icons.bolt_rounded,
-                variants.first.description,
-                group: _builtinGroup,
-                iconBuilder: _modelIcon(builtinProviderId, id),
-              ),
-        for (final provider in providers)
-          for (final info in provider.enabledModels)
-            if (provider.id == _sshAgyId ||
-                provider.protocolOf(info) != ProviderProtocol.agy ||
-                _agyOffered)
-              KernelOption(
-                modelRef(provider.id, info.id),
-                provider.labelOf(info),
-                Icons.hub_outlined,
-                [
-                  info.id,
-                  if (info.contextWindow case final tokens?
-                      when provider.protocolOf(info) != ProviderProtocol.agy)
-                    formatTokens(tokens),
-                ].join(' · '),
-                group: KernelOptionGroup(
-                  provider.id,
-                  provider.name,
-                  warning: _providers.error(provider.id),
-                  iconBuilder: _providerIcon(provider.id),
-                ),
-                iconBuilder: _modelIcon(provider.id, info.id),
-              ),
-        if (_remoteAgyUnavailable)
-          KernelOption(
-            _pickedModel!,
-            '${parseModelRef(_pickedModel)!.model} (unavailable)',
-            Icons.warning_amber_rounded,
-            _checkRemoteAgyHint,
-            caution: true,
-            group: const KernelOptionGroup(_sshAgyId, 'Antigravity'),
-          ),
-      ];
-    },
+    options: _modelOptions,
     selected: () {
       if (_custom != null || _remoteAgyUnavailable) return _model;
       // BaoCode's own core with no upstream: none to run on.
@@ -4828,6 +4989,7 @@ class ClaudeCodeKernel
   @override
   void emitInfoChanged() {
     _commandCache = null;
+    _modelOptionsDirty = true;
     super.emitInfoChanged();
   }
 }
@@ -4955,7 +5117,9 @@ class _Choice implements KernelChoiceSource {
   @override
   List<KernelOption> get options {
     final fresh = _options();
-    if (!listEquals(fresh, _cache)) _cache = fresh;
+    if (!identical(fresh, _cache) && !listEquals(fresh, _cache)) {
+      _cache = fresh;
+    }
     return _cache;
   }
 

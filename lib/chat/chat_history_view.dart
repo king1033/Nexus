@@ -427,9 +427,12 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
     if (message is! UserMessageItem) return null;
     // The answer: the words after the turn's last step.
     final words = <String>[];
+    final tail = _feed.itemAt(index);
+    final tailFinal = tail is AssistantTextItem && tail.finalReply;
     for (var i = index; i > prompt; i--) {
       final item = _feed.itemAt(i);
       if (item is AssistantTextItem) {
+        if (tailFinal && !item.finalReply) break;
         words.insert(0, item.text);
       } else if (item is! ThinkingItem) {
         break;
@@ -880,7 +883,8 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   // What came meanwhile is in the feed already: only showing it waits.
 
   /// The least time between showings of streamed words: while watched (at
-  /// the end of the conversation, the app in front), and otherwise.
+  /// the end of the conversation in a visible window), and otherwise (scrolled
+  /// up or hidden).
   static const _wordsGap = Duration(milliseconds: 66);
   static const _wordsGapUnwatched = Duration(milliseconds: 250);
 
@@ -896,8 +900,10 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   bool get _watched =>
       _atBottom &&
       switch (SchedulerBinding.instance.lifecycleState) {
-        null || AppLifecycleState.resumed => true,
-        _ => false,
+        null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        AppLifecycleState.hidden ||
+        AppLifecycleState.paused ||
+        AppLifecycleState.detached => false,
       };
 
   /// Shows a change at once; streamed words waiting show with it.
@@ -3452,6 +3458,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   Widget _buildEditorLayer(int index) {
     final closing = _editingIndex == null;
     return Positioned.fill(
+      key: const ValueKey('editor'),
       // The editor's text area scrolls on its own. It is not inside the list,
       // so its scroll notifications would reach the history's scrollbar as
       // if they were the list's (depth 0) and move its thumb: keep them here.
@@ -4398,6 +4405,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                 // Beside the list, not over it: a press on it selects nothing.
                 if (widget.minimap)
                   Positioned.fill(
+                    key: const ValueKey('minimap'),
                     child: ChatMinimap(
                       // Another conversation's: its glass not sprung over
                       // from where the last one's was.
@@ -4425,6 +4433,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                   ),
                 // By the selection (see [_placeBubbleBy]).
                 Positioned.fill(
+                  key: const ValueKey('selectionBubble'),
                   child: SelectionBubbleFollower(
                     place: _placeBubble,
                     repaint: Listenable.merge([
@@ -4439,6 +4448,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                 // Over the history's top right, as the editor's; over the
                 // side panel's rail too, where it floats there.
                 Positioned(
+                  key: const ValueKey('findBar'),
                   top: 0,
                   left: _gutter,
                   right: _gutter,

@@ -1380,7 +1380,6 @@ class _AllStashesState extends State<_AllStashes> {
     final store = _controller.store;
     final focused = widget.focusNode.hasFocus;
     final selected = _selection.contains(note.id);
-    final active = selected && focused;
     final done = note.status == StashStatus.done;
     final headline = store.headline(note);
     final title = note.isDraft
@@ -1388,10 +1387,8 @@ class _AllStashesState extends State<_AllStashes> {
         : headline.isEmpty
         ? l10n.stashNew
         : headline;
-    final foreground = active
+    final foreground = selected
         ? IdeListColors.activeSelectionForeground
-        : selected
-        ? IdeListColors.inactiveSelectionForeground
         : AppColors.text;
     var known = _icons[note.id];
     if (known == null || known.$1 != note.body) {
@@ -1412,6 +1409,7 @@ class _AllStashesState extends State<_AllStashes> {
       selected: selected,
       focusedItem: note.id == _editing,
       focused: focused,
+      keepSelectionActive: true,
       tooltip: _dragging == null ? tooltip : null,
       onTap: () => _click(notes, note),
       onDoubleTap: widget.onEdit,
@@ -1454,7 +1452,7 @@ class _AllStashesState extends State<_AllStashes> {
                       child: Text(
                         note.tag,
                         style: TextStyle(
-                          color: active
+                          color: selected
                               ? foreground.withValues(alpha: 0.75)
                               : AppColors.textMuted,
                           // The title's size: on its baseline.
@@ -1486,7 +1484,7 @@ class _AllStashesState extends State<_AllStashes> {
                             ? Icon(
                                 Codicons.note,
                                 size: 14,
-                                color: active
+                                color: selected
                                     ? foreground
                                     : AppColors.textFaint,
                               )
@@ -1520,7 +1518,7 @@ class _AllStashesState extends State<_AllStashes> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: note.isDraft && !active
+                                color: note.isDraft && !selected
                                     ? AppColors.textMuted
                                     : foreground,
                                 fontSize: 12.5,
@@ -1536,7 +1534,7 @@ class _AllStashesState extends State<_AllStashes> {
                         child: Icon(
                           Codicons.pinned,
                           size: 12,
-                          color: active ? foreground : AppColors.textFaint,
+                          color: selected ? foreground : AppColors.textFaint,
                         ),
                       ),
                   ],

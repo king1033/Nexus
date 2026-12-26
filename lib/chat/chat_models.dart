@@ -113,6 +113,24 @@ class TurnUsage {
   int? get totalTokens => inputTokens == null && outputTokens == null
       ? null
       : (inputTokens ?? 0) + (outputTokens ?? 0);
+
+  /// Combines two usage summaries from sequential sub-turns of the same prompt.
+  static TurnUsage? merge(TurnUsage? first, TurnUsage? second) {
+    if (first == null) return second;
+    if (second == null) return first;
+    return TurnUsage(
+      inputTokens: first.inputTokens == null && second.inputTokens == null
+          ? null
+          : (first.inputTokens ?? 0) + (second.inputTokens ?? 0),
+      outputTokens: first.outputTokens == null && second.outputTokens == null
+          ? null
+          : (first.outputTokens ?? 0) + (second.outputTokens ?? 0),
+      tokensPerSecond: second.tokensPerSecond ?? first.tokensPerSecond,
+      costUsd: first.costUsd == null && second.costUsd == null
+          ? null
+          : (first.costUsd ?? 0) + (second.costUsd ?? 0),
+    );
+  }
 }
 
 /// What the model has written so far in the turn under way, and how fast it
@@ -451,6 +469,9 @@ enum NoticeKind {
   /// The conversation was summarized to free the context.
   compaction,
 
+  /// The runtime switched to another account mid-conversation.
+  accountSwitch,
+
   /// A request failed and will be retried.
   retry,
   error,
@@ -541,7 +562,7 @@ class PlanItem extends ChatItem {
 
 /// A line from the runtime, not the agent: shown apart from its messages.
 class NoticeItem extends ChatItem {
-  const NoticeItem(this.kind, this.text, {this.compaction});
+  const NoticeItem(this.kind, this.text, {this.compaction, this.accountSwitch});
 
   final NoticeKind kind;
 
@@ -550,6 +571,20 @@ class NoticeItem extends ChatItem {
 
   /// What a compaction divider tells, to be said in the app's language.
   final CompactionNote? compaction;
+
+  /// What an account-switch divider tells, to be said in the app's language.
+  final AccountSwitchNote? accountSwitch;
+}
+
+/// An account switch within a runtime: the masked account it moved to.
+class AccountSwitchNote {
+  const AccountSwitchNote({required this.target, this.account});
+
+  /// The runtime's name shown in the divider.
+  final String target;
+
+  /// The masked account (`al***th@gmail.com`), when known.
+  final String? account;
 }
 
 /// A compaction: why, and how far the context came down.

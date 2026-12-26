@@ -347,7 +347,7 @@ class ServerAgyRuntime implements AgySessionRuntime {
   );
 
   Future<AgyQuota> quota(Future<void> cancel) => _probe(
-    const ['--print', '/usage', '--output-format', 'json'],
+    const ['usage', '--json'],
     parseAgyUsageOutput,
     cancel,
     failure: 'Antigravity did not report its quota on this host',
@@ -551,65 +551,112 @@ class ServerAgyRuntime implements AgySessionRuntime {
     if (binary == null) throw _missing;
     final env = processEnvironment(base, linux: Platform.isLinux);
     await Directory(_home).create(recursive: true);
-    return _withGeminiHome(env, (effective) async {
-      if (cancelled) throw const RpcCancelled();
-      final Process child;
-      try {
-        child = await Process.start(
-          binary,
-          args,
-          workingDirectory: _home,
-          environment: effective,
-          includeParentEnvironment: false,
-        );
-      } on ProcessException {
-        throw const AgyUnavailable('Antigravity could not start on this host');
-      }
-      unawaited(child.stdin.done.catchError((Object _) {}));
-      unawaited(child.stdin.close().catchError((Object _) {}));
-      final output = _limitedOutput(child.stdout);
-      final errors = _limitedOutput(child.stderr);
-      var exited = false;
-      final exit = child.exitCode.then((code) {
-        exited = true;
-        return code;
-      });
-      final done = (exit, output, errors).wait;
-      var finished = false;
-      try {
-        final (code, stdout, stderr) = await Future.any([
-          done,
-          cancel.then<Never>((_) => throw const RpcCancelled()),
-        ]).timeout(probeTimeout);
-        finished = true;
-        if (code == 0) {
-          final result = parse(stdout);
-          if (result != null) return result;
+    Directory? temporary;
+    try {
+      temporary = await Directory.systemTemp.createTemp('nexus-agy-probe-');
+    } on FileSystemException {
+      // Still probe without the optional diagnostics log.
+    }
+    final log = temporary == null
+        ? null
+        : File(p.join(temporary.path, 'probe.log'));
+    try {
+      return await _withGeminiHome(env, (effective) async {
+        if (cancelled) throw const RpcCancelled();
+        Future<(int, String, String)> runOnce(List<String> arguments) async {
+          final Process child;
+          try {
+            child = await Process.start(
+              binary,
+              arguments,
+              workingDirectory: _home,
+              environment: effective,
+              includeParentEnvironment: false,
+            );
+          } on ProcessException {
+            throw const AgyUnavailable(
+              'Antigravity could not start on this host',
+            );
+          }
+          unawaited(child.stdin.done.catchError((Object _) {}));
+          unawaited(child.stdin.close().catchError((Object _) {}));
+          final output = _limitedOutput(child.stdout);
+          final errors = _limitedOutput(child.stderr);
+          var exited = false;
+          final exit = child.exitCode.then((code) {
+            exited = true;
+            return code;
+          });
+          final done = (exit, output, errors).wait;
+          var finished = false;
+          try {
+            final (code, stdout, stderr) = await Future.any([
+              done,
+              cancel.then<Never>((_) => throw const RpcCancelled()),
+            ]).timeout(probeTimeout);
+            finished = true;
+            return (code, stdout, stderr);
+          } on TimeoutException {
+            throw AgyUnavailable(timeout);
+          } finally {
+            if (!finished) {
+              if (!exited) {
+                if (Platform.isWindows) {
+                  killProcessTree(child.pid);
+                } else {
+                  child.kill(ProcessSignal.sigkill);
+                }
+              }
+              await done
+                  .timeout(const Duration(seconds: 3))
+                  .then<void>((_) {}, onError: (Object _) {});
+            }
+          }
         }
-        if (isAgySignInRequired('$stdout\n$stderr')) {
+
+        var said = '';
+        Future<T?> attempt(List<String> arguments) async {
+          final (code, stdout, stderr) = await runOnce(arguments);
+          if (code == 0) {
+            final result = parse(stdout);
+            if (result != null) return result;
+          }
+          said = '$stdout\n$stderr';
+          return null;
+        }
+
+        final first = await attempt([
+          if (log != null) ...['--log-file', log.path],
+          ...args,
+        ]);
+        if (first != null) return first;
+        if (log != null && !isAgySignInRequired(said) && !log.existsSync()) {
+          // Older CLIs do not support --log-file: retry without it.
+          final fallback = await attempt(args);
+          if (fallback != null) return fallback;
+        }
+        if (isAgySignInRequired(said)) {
+          // A network failure while refreshing or validating the cached token
+          // prints a sign-in prompt too: keep the signed-in state.
+          if (log != null && agyLogHasNetworkAuthError(log.path)) {
+            throw AgyUnavailable(failure);
+          }
           throw const AgyUnavailable(
             'Sign in to Antigravity on the SSH host',
             signIn: true,
           );
         }
         throw AgyUnavailable(failure);
-      } on TimeoutException {
-        throw AgyUnavailable(timeout);
-      } finally {
-        if (!finished) {
-          if (!exited) {
-            if (Platform.isWindows) {
-              killProcessTree(child.pid);
-            } else {
-              child.kill(ProcessSignal.sigkill);
-            }
-          }
-          await done
-              .timeout(const Duration(seconds: 3))
-              .then<void>((_) {}, onError: (Object _) {});
+      });
+    } finally {
+      if (temporary != null) {
+        try {
+          await temporary.delete(recursive: true);
+        } on FileSystemException {
+          // Best-effort cleanup of the temporary diagnostics directory.
         }
       }
-    });
+    }
   }
 
   static Future<String> _limitedOutput(Stream<List<int>> stream) async {

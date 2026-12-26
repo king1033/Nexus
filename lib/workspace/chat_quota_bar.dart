@@ -480,8 +480,20 @@ class _QuotaPanel extends StatelessWidget {
         final current = codex
             .accountForModel(provider, session: session, model: model)
             ?.id;
+        final hasNamedWindows =
+            provider.protocol == ProviderProtocol.antigravity ||
+            provider.accounts.any(
+              (account) =>
+                  codex
+                      .usage(provider.id, account.id)
+                      ?.windows
+                      .any((w) => w.name != null) ??
+                  false,
+            );
+        final labelWidth = hasNamedWindows ? 128.0 : 56.0;
+        final panelWidth = hasNamedWindows ? 424.0 : 352.0;
         return Container(
-          width: 320,
+          width: panelWidth,
           constraints: const BoxConstraints(maxHeight: 420),
           decoration: BoxDecoration(
             color: IdeMenuColors.background,
@@ -537,6 +549,7 @@ class _QuotaPanel extends StatelessWidget {
                             account.id,
                             model: model,
                           ),
+                          labelWidth: labelWidth,
                         ),
                     ],
                   ),
@@ -558,6 +571,7 @@ class _AccountQuota extends StatelessWidget {
     required this.usage,
     required this.error,
     required this.limitedUntil,
+    required this.labelWidth,
   });
 
   final ProviderAccount account;
@@ -565,6 +579,7 @@ class _AccountQuota extends StatelessWidget {
   final CodexUsage? usage;
   final String? error;
   final DateTime? limitedUntil;
+  final double labelWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -619,6 +634,7 @@ class _AccountQuota extends StatelessWidget {
                 _WindowLine(
                   name: _windowName(l10n, usage, window, i),
                   window: window,
+                  labelWidth: labelWidth,
                 ),
             if (error case final error?)
               Text(
@@ -646,10 +662,15 @@ class _AccountQuota extends StatelessWidget {
 
 /// A window: a bar of what is left, how much, and when it starts over.
 class _WindowLine extends StatelessWidget {
-  const _WindowLine({required this.name, required this.window});
+  const _WindowLine({
+    required this.name,
+    required this.window,
+    required this.labelWidth,
+  });
 
   final String name;
   final CodexWindow window;
+  final double labelWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -666,7 +687,7 @@ class _WindowLine extends StatelessWidget {
       child: Row(
         children: [
           SizedBox(
-            width: window.name == null ? 52 : 112,
+            width: labelWidth,
             child: Text(
               name,
               maxLines: 1,
@@ -674,8 +695,9 @@ class _WindowLine extends StatelessWidget {
               style: style,
             ),
           ),
+          const SizedBox(width: 8),
           Container(
-            width: 72,
+            width: 64,
             height: 4,
             alignment: AlignmentDirectional.centerStart,
             decoration: BoxDecoration(
@@ -702,7 +724,9 @@ class _WindowLine extends StatelessWidget {
               ].join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: style,
+              style: style.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],

@@ -41,6 +41,22 @@ void main() {
     expect(ModelBrand.ofModel('my-model'), isNull);
     expect(ModelBrand.ofModel('photo3-large'), isNull);
     expect(ModelBrand.ofModel('foo-o1x'), isNull);
+    // Repeated lookups (hits and misses, mixed case) stay consistent via cache.
+    expect(ModelBrand.ofModel('CLAUDE-SONNET-4-5'), 'claude');
+    expect(ModelBrand.ofModel('DeepSeek-AI/deepseek-v3.1'), 'deepseek');
+    expect(ModelBrand.ofModel('MY-MODEL'), isNull);
+  });
+
+  test('brand lookups stay correct once the cache bound is exceeded', () {
+    expect(ModelBrand.ofModel('claude-sonnet-4-5'), 'claude');
+    expect(ModelBrand.ofModel('my-model'), isNull);
+    for (var i = 0; i < 4100; i++) {
+      expect(ModelBrand.ofModel('custom-model-$i'), isNull);
+    }
+    expect(ModelBrand.ofModel('custom-model-0'), isNull);
+    expect(ModelBrand.ofModel('custom-model-4099'), isNull);
+    expect(ModelBrand.ofModel('claude-sonnet-4-5'), 'claude');
+    expect(ModelBrand.ofModel('gpt-5'), 'openai');
   });
 
   test('an upstream is its maker\'s, as its base URL says', () {

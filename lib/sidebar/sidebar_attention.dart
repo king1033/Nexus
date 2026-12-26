@@ -8,6 +8,7 @@ import '../chat/floating/floating_registry.dart';
 import '../chat/widgets/hover_builder.dart';
 import '../icons/project_icon_view.dart';
 import '../ide/ide_hover.dart';
+import '../ide/ide_menu.dart' show IdeMenuColors;
 import '../kernel/kernel_types.dart';
 import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
@@ -575,9 +576,12 @@ class _AttentionRowState extends State<_AttentionRow> {
     final entry = widget.entry;
     final thread = entry.thread;
     final project = thread.project;
-    final titleColor =
-        colors[_hovered ? 'menu.selectionForeground' : 'menu.foreground'];
-    final outline = _hovered ? colors.get('menu.selectionBorder') : null;
+    final titleColor = _hovered
+        ? IdeMenuColors.selectionForeground
+        : IdeMenuColors.foreground;
+    final outline = _hovered && colors.highContrast
+        ? IdeMenuColors.selectionBorder
+        : null;
     final host = project.host;
     final hostLabel = host == null ? null : widget.workspace.hostLabel(host);
     final reason = _reasonLabel(l10n);
@@ -598,7 +602,7 @@ class _AttentionRowState extends State<_AttentionRow> {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
             color: _hovered
-                ? colors['menu.selectionBackground']
+                ? IdeMenuColors.selectionBackground
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(5),
           ),

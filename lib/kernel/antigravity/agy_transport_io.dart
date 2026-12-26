@@ -19,6 +19,17 @@ class AgyTransport implements ClaudeCodeTransport {
   @visibleForTesting
   static set stallAfter(Duration value) => AgyTransportCore.stallAfter = value;
   @visibleForTesting
+  static Duration get backgroundStallAfter =>
+      AgyTransportCore.backgroundStallAfter;
+  @visibleForTesting
+  static set backgroundStallAfter(Duration value) =>
+      AgyTransportCore.backgroundStallAfter = value;
+  @visibleForTesting
+  static Duration get subagentPollInterval => AgySubagentLog.interval;
+  @visibleForTesting
+  static set subagentPollInterval(Duration value) =>
+      AgySubagentLog.interval = value;
+  @visibleForTesting
   static Duration get checkEvery => AgyTransportCore.checkEvery;
   @visibleForTesting
   static set checkEvery(Duration value) => AgyTransportCore.checkEvery = value;

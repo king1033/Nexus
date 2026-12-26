@@ -1410,6 +1410,12 @@
   "toolSearched": "Searched",
   "toolEditing": "Editing",
   "toolEdited": "Edited",
+  "toolEditFailed": "Edit failed",
+  "toolEditDenied": "Edit denied",
+  "toolWriting": "Writing",
+  "toolWrote": "Wrote",
+  "toolWriteFailed": "Write failed",
+  "toolWriteDenied": "Write denied",
   "toolRunning": "Running",
   "toolRan": "Ran",
   "toolFetching": "Fetching",
@@ -1756,6 +1762,27 @@
   "activityCompacting": "Compacting conversation",
   "noticeKernelSwitched": "Kernel switched: {from} → {to}",
   "@noticeKernelSwitched": {"placeholders": {"from": {"type": "String"}, "to": {"type": "String"}}},
+  "noticeAccountSwitch": "{target} account switched to {account}",
+  "@noticeAccountSwitch": {
+    "description": "Shown on the inline divider when a runtime switches accounts mid-conversation, with a masked email.",
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeAccountSwitchUnknown": "{target} account switched",
+  "@noticeAccountSwitchUnknown": {
+    "description": "Shown on the inline divider when a runtime switches accounts mid-conversation without a known email.",
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
   "noticeCompacted": "Conversation compacted",
   "noticeCompactedAuto": "Conversation compacted automatically",
   "noticeCompactedTooLong": "Conversation compacted early: the provider refused it as too long for the model",
@@ -2000,6 +2027,7 @@
     }
   },
   "usageReservedForCompaction": "Reserved for compaction",
+  "usageCompactContext": "Compact context",
   "usagePromptCache": "Prompt cache",
   "usageCacheLast": "Last request: {read} read · {written} written · {uncached} uncached",
   "@usageCacheLast": {
@@ -2977,6 +3005,19 @@
   "scmInstallGit": "Install Git, a popular source control system, to track code changes and collaborate with others.",
   "scmNoRepository": "The folder currently open doesn't have a Git repository. You can initialize a repository which will enable source control features powered by Git.",
   "scmInitializeRepository": "Initialize Repository",
+  "scmRefusedOwnership": "The folder currently open has a Git repository that Git refuses to read: its .git folder is owned by another user. This happens after reinstalling the system, switching accounts, or restoring from a backup. Git refuses such repositories for security (CVE-2022-24765).",
+  "scmMarkSafe": "Mark Repository as Safe",
+  "scmMarkSafeConfirmTitle": "Mark this repository as safe?",
+  "scmMarkSafeConfirmAction": "Mark as Safe",
+  "scmMarkSafeConfirmDetail": "Git will add this exact folder to its safe.directory list:\n\n{path}\n\nGit will then trust this repository's configuration and hooks. Only mark a folder you trust.",
+  "@scmMarkSafeConfirmDetail": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "scmGitUnavailable": "Source Control needs Git, and Git could not be run.",
   "scmChanges": "Changes",
   "scmTooManyChanges": "This repository has too many changes: only the first {count} are shown, and file changes no longer refresh them. Use Refresh to read them again.",
   "@scmTooManyChanges": {
@@ -3765,6 +3806,7 @@
   "termKillOtherTerminals": "Kill Other Terminals",
   "termKillAllTerminals": "Kill All Terminals",
   "termStopAllTasks": "Stop All Running Tasks",
+  "termStopTaskUnsupported": "Cannot stop directly; ask the agent to stop it",
   "termRunInNewTerminal": "Run in New Terminal",
   "termNoTerminals": "No terminals",
   "termNewTerminal": "New Terminal",
@@ -9149,6 +9191,8 @@
   "modelsAutoResetCreditsAnyDescription": "An account out of any window, five hours too, uses a reset credit at once and goes on. Credits go faster.",
   "ustatQuota": "Claude Plan",
   "ustatQuotaDetail": "How much of the plan's limits Claude Code's own models took in this time, from the limits as they stood after each call.",
+  "ustatNextResetAt": "Next reset: {value}",
+  "@ustatNextResetAt": {"placeholders": {"value": {"type": "String"}}},
   "ustatQuotaFiveHour": "5-hour limit",
   "ustatQuotaWeek": "Weekly limit",
   "ustatQuotaWeekOf": "Weekly {model} limit",

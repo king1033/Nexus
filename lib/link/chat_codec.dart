@@ -367,7 +367,7 @@ abstract final class ChatCodec {
       'result': ?item.result,
       if (item.background) 'background': true,
     },
-    NoticeItem(:final compaction) => {
+    NoticeItem(:final compaction, :final accountSwitch) => {
       't': 'notice',
       'kind': item.kind.name,
       'text': item.text,
@@ -378,6 +378,11 @@ abstract final class ChatCodec {
           'before': ?compaction.before,
           'after': ?compaction.after,
           'window': ?compaction.window,
+        },
+      if (accountSwitch != null)
+        'accountSwitch': {
+          'target': accountSwitch.target,
+          'account': ?accountSwitch.account,
         },
     },
     PlanItem() => {
@@ -543,6 +548,16 @@ abstract final class ChatCodec {
             after: (note['after'] as num?)?.toInt(),
             window: (note['window'] as num?)?.toInt(),
           ),
+          _ => null,
+        },
+        accountSwitch: switch (json['accountSwitch']) {
+          final Map<String, Object?> note when note['target'] is String =>
+            AccountSwitchNote(
+              target: note['target'] as String,
+              account: note['account'] is String
+                  ? note['account'] as String
+                  : null,
+            ),
           _ => null,
         },
       ),

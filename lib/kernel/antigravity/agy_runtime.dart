@@ -6,11 +6,15 @@ import 'agy_runtime_stub.dart'
 
 export 'package:bao_remote/acp.dart'
     show
+        AgyCredentialSync,
+        AgyCredentialSyncResult,
         AgyModel,
         AgyQuota,
         AgyUnavailable,
         agyHello,
         agyEfforts,
+        extractJwtEmail,
+        maskEmail,
         parseAgyModels;
 
 abstract interface class AgyRuntime implements shared.AgyRuntime {

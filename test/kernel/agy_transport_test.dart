@@ -3,13 +3,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bao_agent/bao_agent.dart' show AgentPaths, ForeignBrief;
-import 'package:bao_remote/acp.dart' show AgyTransportCore;
+import 'package:bao_remote/acp.dart'
+    show AgySubagentLog, AgyTransportCore, SwarmWatcher;
 import 'package:baocode/chat/chat_models.dart'
     show
         AgentItem,
         AssistantTextItem,
         CommandStatus,
         NoticeItem,
+        NoticeKind,
         TerminalItem,
         ThinkingItem,
         ToolCallItem;
@@ -21,6 +23,8 @@ import 'package:baocode/kernel/claude_code/claude_code_transport.dart';
 import 'package:baocode/kernel/kernel_event.dart';
 import 'package:baocode/kernel/kernel_types.dart';
 import 'package:baocode/kernel/claude_code/claude_environment.dart';
+import 'package:baocode/usage/agy_usage_meter.dart';
+import 'package:baocode/usage/usage_record.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// An `agy acp` in memory: answers what the client asks as [onRequest]
@@ -146,6 +150,15 @@ class FakeRuntime implements AgyRuntime {
 
   @override
   Future<void> stopAll() async {}
+}
+
+class _SyncingFakeRuntime extends FakeRuntime implements AgyCredentialSync {
+  _SyncingFakeRuntime(super.agent, {required this.onSync});
+
+  final AgyCredentialSyncResult Function() onSync;
+
+  @override
+  Future<AgyCredentialSyncResult> syncCredentials() async => onSync();
 }
 
 /// The kernel's side: what the transport printed, and answers to what it
@@ -992,6 +1005,120 @@ void main() {
     expect(modeRequests.map((r) => r.$2['modeId']), ['plan', 'default']);
     expect(requests.indexOf(modeRequests.last), lessThan(requests.length - 1));
     expect(kernel.results.last['is_error'], false);
+  });
+
+  test('plan mode forwards workspace edits to can_use_tool; denials are told '
+      'and brain plan writes stay auto-allowed', () async {
+    final brainDir = Directory.systemTemp.createTempSync('agy-plan-perms');
+    addTearDown(() => brainDir.deleteSync(recursive: true));
+    const session = '12345678-1234-1234-1234-123456789abc';
+    Directory('${brainDir.path}/$session').createSync(recursive: true);
+    final planFile = '${brainDir.path}/$session/implementation_plan.md';
+    final workspaceFile = '$cwd/lib/app.dart';
+
+    Future<({Map<String, Object?> outcomes, Kernel kernel})> run({
+      required bool allow,
+    }) async {
+      final outcomes = <String, Object?>{};
+      final runtime = FakeRuntime(
+        () => FakeAgent((agent, method, params) async {
+          switch (method) {
+            case 'initialize':
+              return {'protocolVersion': 1};
+            case 'session/new':
+              return {
+                'sessionId': session,
+                'modes': {'currentModeId': 'default'},
+              };
+            case 'session/set_mode':
+              return {};
+            case 'session/prompt':
+              const opts = [
+                {'optionId': 'allow', 'kind': 'allow_once', 'name': 'Allow'},
+                {'optionId': 'deny', 'kind': 'reject_once', 'name': 'Deny'},
+              ];
+              agent.say(session, {
+                'sessionUpdate': 'tool_call',
+                'toolCallId': 'brain-md',
+                'name': 'write_file',
+                'kind': 'edit',
+                'status': 'pending',
+                'rawInput': {'Path': planFile, 'Content': '# Plan\nStep 1'},
+              });
+              outcomes['brain-md'] = await agent.ask(
+                'session/request_permission',
+                {
+                  'sessionId': session,
+                  'toolCall': {'toolCallId': 'brain-md'},
+                  'options': opts,
+                },
+              );
+              agent.say(session, {
+                'sessionUpdate': 'tool_call_update',
+                'toolCallId': 'brain-md',
+                'status': 'completed',
+              });
+              agent.say(session, {
+                'sessionUpdate': 'tool_call',
+                'toolCallId': 'ws-edit',
+                'name': 'write_file',
+                'kind': 'edit',
+                'status': 'pending',
+                'rawInput': {'Path': workspaceFile, 'Content': 'x'},
+              });
+              outcomes['ws-edit'] = await agent.ask(
+                'session/request_permission',
+                {
+                  'sessionId': session,
+                  'toolCall': {'toolCallId': 'ws-edit'},
+                  'options': opts,
+                },
+              );
+              agent.say(session, {
+                'sessionUpdate': 'tool_call_update',
+                'toolCallId': 'ws-edit',
+                'status': allow ? 'completed' : 'failed',
+              });
+              return {'stopReason': 'end_turn'};
+          }
+          return {};
+        }),
+      );
+      final transport = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, model: 'gemini-4-neon', permissionMode: 'plan'),
+        runtime: runtime,
+        brainDir: brainDir.path,
+      );
+      final kernel = Kernel(transport, allow: allow);
+      await kernel.send('inspect and plan');
+      transport.close();
+      return (outcomes: outcomes, kernel: kernel);
+    }
+
+    String? picked(Map<String, Object?> outcomes, String key) =>
+        ((outcomes[key] as Map?)?['outcome'] as Map?)?['optionId'] as String?;
+    List<Object?> askedTools(Kernel kernel) => [
+      for (final r in kernel.asked)
+        if (r['subtype'] == 'can_use_tool') r['tool_name'],
+    ];
+
+    final allowed = await run(allow: true);
+    expect(picked(allowed.outcomes, 'brain-md'), 'allow');
+    expect(picked(allowed.outcomes, 'ws-edit'), 'allow');
+    expect(askedTools(allowed.kernel), ['Write']);
+
+    final denied = await run(allow: false);
+    expect(picked(denied.outcomes, 'brain-md'), 'allow');
+    expect(picked(denied.outcomes, 'ws-edit'), 'deny');
+    expect(askedTools(denied.kernel), ['Write']);
+    expect(
+      [
+        for (final m in denied.kernel.seen)
+          if (m['type'] == 'system' && m['subtype'] == 'permission_denied')
+            (m['tool_name'], m['tool_use_id']),
+      ],
+      [('Write', 'toolu_agy_ws-edit')],
+    );
   });
 
   for (final outcome in [
@@ -2417,6 +2544,7 @@ void main() {
     );
     final knownSteps = Completer<void>();
     final ending = Completer<void>();
+    final usageEvents = <Map<String, Object?>>[];
     final events = <KernelEvent>[];
     var sequence = 0;
     final translator = ClaudeTranslator(
@@ -2472,6 +2600,7 @@ void main() {
         if (row['parent_tool_use_id'] == parent && row['type'] == 'assistant') {
           liveToolSeen.complete();
         }
+        if (row['subtype'] == 'agy_subagent_usage') usageEvents.add(row);
         if (row['subtype'] == 'subagent_transcript') {
           expect(row['tool_use_id'], parent);
           if (jsonEncode(row).contains('disk-only thought') &&
@@ -2489,6 +2618,11 @@ void main() {
       'type': 'PLANNER_RESPONSE',
       'step_index': 1,
       'status': 'RUNNING',
+      'created_at': '2026-12-04T08:37:43Z',
+      'model': 'gemini-4-hydrogen-medium',
+      'input_tokens': 1500,
+      'cache_read_tokens': 12000,
+      'output_tokens': 250,
       'thinking': 'disk-only thought',
       'tool_calls': [
         for (final n in [1, 1, 5])
@@ -2517,6 +2651,17 @@ void main() {
       ],
     });
     await liveToolSeen.future.timeout(timeout);
+    final firstUsage = usageEvents.single;
+    expect(firstUsage['source'], 'subagent');
+    expect(firstUsage['conv_id'], child);
+    expect(firstUsage['agent_id'], parent);
+    expect(firstUsage['agent_type'], 'Reader');
+    expect(firstUsage['task'], 'Review the sample');
+    expect(firstUsage['model'], 'gemini-4-hydrogen-medium');
+    expect(firstUsage['step_index'], 1);
+    expect(firstUsage['input_tokens'], 1500);
+    expect(firstUsage['cache_read_tokens'], 12000);
+    expect(firstUsage['output_tokens'], 250);
     AgentItem card() =>
         events
                 .whereType<ItemUpserted>()
@@ -2547,10 +2692,20 @@ void main() {
       'type': 'PLANNER_RESPONSE',
       'step_index': 2,
       'status': 'DONE',
+      'created_at': '2026-12-04T08:37:50Z',
+      'model': 'gemini-4-hydrogen-medium',
+      'input_tokens': 400,
+      'cache_read_tokens': 13750,
+      'output_tokens': 90,
       'content': 'Final disk reply',
     });
     log.writeAsStringSync('$finalLine\n', mode: FileMode.append);
     await ending.future.timeout(timeout);
+    expect(usageEvents, hasLength(2));
+    expect(usageEvents.last['step_index'], 2);
+    expect(usageEvents.last['cache_read_tokens'], 13750);
+    expect(usageEvents.last['input_tokens'], 400);
+    expect(usageEvents.last['output_tokens'], 90);
     expect(
       card().children.whereType<AssistantTextItem>().single.text,
       'Final disk reply',
@@ -2980,6 +3135,170 @@ void main() {
     );
   }
 
+  test('swarm worker transcripts stream agy_subagent_usage into AgyUsageMeter without duplicating coordinator', () async {
+    SwarmWatcher.clearDiskCache();
+    addTearDown(SwarmWatcher.clearDiskCache);
+    const session = '12345678-0000-0000-0000-000000000020';
+    const backend = '12345678-0000-0000-0000-000000000021';
+    const frontend = '12345678-0000-0000-0000-000000000022';
+    final brain = '${home.path}/brain';
+    final reply = Completer<Object?>();
+    final agentReady = Completer<void>();
+    final usageReady = Completer<void>();
+    final runtime = FakeRuntime(
+      () => FakeAgent((agent, method, params) async {
+        if (method == 'session/new') return {'sessionId': session};
+        if (method != 'session/prompt') {
+          return agentSaying('')(agent, method, params);
+        }
+        final swarmDir = Directory('$brain/$session/.system_generated/swarm')
+          ..createSync(recursive: true);
+        File('${swarmDir.path}/members.json').writeAsStringSync(
+          jsonEncode({
+            'title': 'Usage Swarm',
+            'members': {
+              'coordinator': {
+                'conversation_id': session,
+                'role': 'coordinator',
+                'model': 'gemini-4-neon-high',
+                'phase': 'RUNNING',
+                'wake_mode': 'working',
+                'killed': false,
+              },
+              'backend': {
+                'conversation_id': backend,
+                'role': 'worker',
+                'model': 'gemini-4-carbon-medium',
+                'phase': 'RUNNING',
+                'wake_mode': 'working',
+                'killed': false,
+              },
+              'frontend': {
+                'conversation_id': frontend,
+                'role': 'worker',
+                'model': 'gemini-4-hydrogen-medium',
+                'phase': 'RUNNING',
+                'wake_mode': 'working',
+                'killed': false,
+              },
+            },
+          }),
+        );
+        File('${swarmDir.path}/board.jsonl').writeAsStringSync(
+          '${jsonEncode({'seq': 1, 'agent': 'coordinator', 'kind': 'brief', 'text': '@backend build api'})}\n'
+          '${jsonEncode({'seq': 2, 'agent': 'coordinator', 'kind': 'brief', 'text': '@frontend build ui'})}\n',
+        );
+        File('$brain/$session/.system_generated/logs/transcript.jsonl')
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(
+            '${jsonEncode({'step_index': 1, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'created_at': '2026-12-04T08:30:00Z', 'model': 'gemini-4-neon-high', 'input_tokens': 9999, 'cache_read_tokens': 88888, 'output_tokens': 777, 'content': 'Dispatched.'})}\n',
+          );
+        for (final (conv, model, input, cacheRead, output, content) in [
+          (backend, 'gemini-4-carbon-medium', 4000, 60000, 500, 'API ready'),
+          (frontend, 'gemini-4-hydrogen-medium', 3000, 20000, 400, 'UI ready'),
+        ]) {
+          File('$brain/$conv/.system_generated/logs/transcript.jsonl')
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(
+              '${jsonEncode({'step_index': 1, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'created_at': '2026-12-04T08:30:05Z', 'model': model, 'input_tokens': input, 'cache_read_tokens': cacheRead, 'output_tokens': output, 'content': content})}\n',
+            );
+        }
+        agent.say(session, {
+          'sessionUpdate': 'agent_message_chunk',
+          'content': {'type': 'text', 'text': 'All done.'},
+        });
+        agentReady.complete();
+        return reply.future;
+      }),
+    );
+    final transport = await AgyTransport.start(
+      ClaudeLaunch(cwd: cwd, model: 'gemini-4-neon', effort: 'high'),
+      runtime: runtime,
+      brainDir: brain,
+    );
+    addTearDown(transport.close);
+
+    final recorded = <UsageCall>[];
+    String? sessionId;
+    final meter = AgyUsageMeter(
+      record: (call, {trace}) => recorded.add(call),
+      session: () => sessionId,
+      provider: 'agy-1',
+      providerName: 'Antigravity',
+      effort: 'high',
+    );
+    final kernel = Kernel(
+      transport,
+      onMessage: (row) {
+        sessionId ??= row['session_id'] as String?;
+        meter.receive(row);
+        if (row['subtype'] == 'agy_subagent_usage' &&
+            recorded.any((call) => call.agentType == 'backend') &&
+            recorded.any((call) => call.agentType == 'frontend') &&
+            !usageReady.isCompleted) {
+          usageReady.complete();
+        }
+      },
+    );
+    meter.requested();
+    final turn = kernel.send('/swarm build feature');
+    await agentReady.future.timeout(const Duration(seconds: 5));
+    await usageReady.future.timeout(const Duration(seconds: 8));
+    reply.complete({
+      'stopReason': 'end_turn',
+      'usage': {
+        'inputTokens': 1000,
+        'cachedReadTokens': 5000,
+        'outputTokens': 200,
+      },
+    });
+    await turn.timeout(const Duration(seconds: 5));
+    await pumpEventQueue();
+
+    final mainCalls = recorded
+        .where((call) => call.requestClass == UsageClass.main)
+        .toList();
+    final workerCalls = recorded
+        .where((call) => call.requestClass == UsageClass.subagent)
+        .toList();
+
+    expect(mainCalls, hasLength(1));
+    expect(mainCalls.single.model, 'gemini-4-neon');
+    expect(
+      (
+        mainCalls.single.input,
+        mainCalls.single.cacheRead,
+        mainCalls.single.output,
+      ),
+      (1000, 5000, 200),
+    );
+
+    expect(workerCalls, hasLength(2));
+    final byAgent = <String?, UsageCall>{
+      for (final call in workerCalls) call.agentType: call,
+    };
+    expect(byAgent.keys, containsAll(['backend', 'frontend']));
+    expect(byAgent.containsKey('coordinator'), isFalse);
+
+    final backendCall = byAgent['backend']!;
+    expect(backendCall.session, sessionId);
+    expect(backendCall.agentId, 'swarm-worker:backend');
+    expect(backendCall.model, 'gemini-4-carbon-medium');
+    expect(
+      (backendCall.input, backendCall.cacheRead, backendCall.output),
+      (4000, 60000, 500),
+    );
+
+    final frontendCall = byAgent['frontend']!;
+    expect(frontendCall.session, sessionId);
+    expect(frontendCall.agentId, 'swarm-worker:frontend');
+    expect(frontendCall.model, 'gemini-4-hydrogen-medium');
+    expect(
+      (frontendCall.input, frontendCall.cacheRead, frontendCall.output),
+      (3000, 20000, 400),
+    );
+  });
+
   test('a message to wait for the turn: sent once it ends', () async {
     final runtime = FakeRuntime(() => FakeAgent(agentSaying('Done.')));
     final transport = await AgyTransport.start(
@@ -3110,14 +3429,19 @@ void main() {
   group('a turn agy goes silent in', () {
     setUp(() {
       AgyTransport.stallAfter = const Duration(milliseconds: 200);
+      AgyTransport.backgroundStallAfter = const Duration(milliseconds: 600);
       AgyTransport.checkEvery = const Duration(milliseconds: 20);
       AgyTransport.cancelGrace = const Duration(milliseconds: 100);
+      AgyTransport.subagentPollInterval = const Duration(milliseconds: 25);
     });
 
     tearDown(() {
       AgyTransport.stallAfter = const Duration(minutes: 15);
+      AgyTransport.backgroundStallAfter = const Duration(minutes: 45);
       AgyTransport.checkEvery = const Duration(minutes: 1);
       AgyTransport.cancelGrace = const Duration(seconds: 15);
+      AgyTransport.subagentPollInterval = const Duration(seconds: 1);
+      AgySubagentLog.interval = const Duration(seconds: 1);
     });
 
     /// An agent whose prompt does as [prompt] says.
@@ -3209,6 +3533,231 @@ void main() {
       expect(runtime.started.single.exited, completes);
       transport.close();
     });
+
+    test('active background subagent silent within backgroundStallAfter is waited for', () async {
+      const subConv = '11111111-1111-1111-1111-111111111111';
+      final subLog = File(
+        '${home.path}/brain/$subConv/.system_generated/logs/transcript.jsonl',
+      )..parent.createSync(recursive: true);
+      subLog.writeAsStringSync(
+        '${jsonEncode({
+          'step_index': 1,
+          'type': 'PLANNER_RESPONSE',
+          'status': 'RUNNING',
+          'tool_calls': [
+            {'name': 'read_file'},
+          ],
+        })}\n',
+      );
+      final runtime = FakeRuntime(
+        () => FakeAgent(
+          agentPrompting((agent, session) async {
+            agent.say(session, {
+              'sessionUpdate': 'tool_call',
+              'toolCallId': 'sub1',
+              'name': 'invoke_subagent',
+              'kind': 'other',
+              'status': 'in_progress',
+              'rawInput': {'Role': 'Researcher', 'Prompt': 'Long synthesis'},
+            });
+            agent.say(session, {
+              'sessionUpdate': 'tool_call_update',
+              'toolCallId': 'sub1',
+              'status': 'completed',
+              'content': [
+                {
+                  'type': 'content',
+                  'content': {
+                    'type': 'text',
+                    'text': 'Started subagent conversationId: $subConv',
+                  },
+                },
+              ],
+            });
+            await Future<void>.delayed(const Duration(milliseconds: 360));
+            subLog.writeAsStringSync(
+              '${jsonEncode({'step_index': 2, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'tool_calls': const <Object?>[], 'content': 'Done'})}\n',
+              mode: FileMode.append,
+            );
+            return {'stopReason': 'end_turn'};
+          }),
+        ),
+      );
+      final transport = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, model: 'gemini-3.8-flash'),
+        runtime: runtime,
+        brainDir: '${home.path}/brain',
+      );
+      final kernel = Kernel(transport);
+      await kernel.send('delegate research');
+      expect(kernel.results.single['subtype'], 'success');
+      expect(kernel.results.single['is_error'], false);
+      transport.close();
+    });
+
+    test('background subagent transcript progress refreshes deadline beyond backgroundStallAfter', () async {
+      const subConv = '22222222-2222-2222-2222-222222222222';
+      final subLog = File(
+        '${home.path}/brain/$subConv/.system_generated/logs/transcript.jsonl',
+      )..parent.createSync(recursive: true);
+      subLog.writeAsStringSync(
+        '${jsonEncode({
+          'step_index': 1,
+          'type': 'PLANNER_RESPONSE',
+          'status': 'RUNNING',
+          'tool_calls': [
+            {'name': 'read_file'},
+          ],
+        })}\n',
+      );
+      final runtime = FakeRuntime(
+        () => FakeAgent(
+          agentPrompting((agent, session) async {
+            agent.say(session, {
+              'sessionUpdate': 'tool_call',
+              'toolCallId': 'sub2',
+              'name': 'invoke_subagent',
+              'kind': 'other',
+              'status': 'in_progress',
+              'rawInput': {'Role': 'Coder', 'Prompt': 'Work steadily'},
+            });
+            agent.say(session, {
+              'sessionUpdate': 'tool_call_update',
+              'toolCallId': 'sub2',
+              'status': 'completed',
+              'content': [
+                {
+                  'type': 'content',
+                  'content': {
+                    'type': 'text',
+                    'text': 'Started subagent conversationId: $subConv',
+                  },
+                },
+              ],
+            });
+            for (var step = 2; step <= 8; step++) {
+              await Future<void>.delayed(const Duration(milliseconds: 120));
+              subLog.writeAsStringSync(
+                '${jsonEncode({
+                  'step_index': step,
+                  'type': 'PLANNER_RESPONSE',
+                  'status': 'RUNNING',
+                  'tool_calls': [
+                    {'name': 'read_file'},
+                  ],
+                })}\n',
+                mode: FileMode.append,
+              );
+            }
+            subLog.writeAsStringSync(
+              '${jsonEncode({'step_index': 9, 'type': 'PLANNER_RESPONSE', 'status': 'DONE', 'tool_calls': const <Object?>[], 'content': 'All done'})}\n',
+              mode: FileMode.append,
+            );
+            return {'stopReason': 'end_turn'};
+          }),
+        ),
+      );
+      final transport = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, model: 'gemini-3.8-flash'),
+        runtime: runtime,
+        brainDir: '${home.path}/brain',
+      );
+      final kernel = Kernel(transport);
+      await kernel.send('run subagent');
+      expect(kernel.results.single['subtype'], 'success');
+      expect(kernel.results.single['is_error'], false);
+      transport.close();
+    });
+
+    test(
+      'hung background subagent still times out after backgroundStallAfter',
+      () async {
+        const subConv = '33333333-3333-3333-3333-333333333333';
+        final subLog = File(
+          '${home.path}/brain/$subConv/.system_generated/logs/transcript.jsonl',
+        )..parent.createSync(recursive: true);
+        subLog.writeAsStringSync(
+          '${jsonEncode({
+            'step_index': 1,
+            'type': 'PLANNER_RESPONSE',
+            'status': 'RUNNING',
+            'tool_calls': [
+              {'name': 'read_file'},
+            ],
+          })}\n',
+        );
+        final runtime = FakeRuntime(
+          () => FakeAgent(
+            agentPrompting((agent, session) async {
+              agent.say(session, {
+                'sessionUpdate': 'tool_call',
+                'toolCallId': 'sub3',
+                'name': 'invoke_subagent',
+                'kind': 'other',
+                'status': 'in_progress',
+                'rawInput': {'Role': 'Sleeper', 'Prompt': 'Never finishes'},
+              });
+              agent.say(session, {
+                'sessionUpdate': 'tool_call_update',
+                'toolCallId': 'sub3',
+                'status': 'completed',
+                'content': [
+                  {
+                    'type': 'content',
+                    'content': {
+                      'type': 'text',
+                      'text': 'Started subagent conversationId: $subConv',
+                    },
+                  },
+                ],
+              });
+              return Completer<Object?>().future;
+            }),
+          ),
+        );
+        final transport = await AgyTransport.start(
+          ClaudeLaunch(cwd: cwd, model: 'gemini-3.8-flash'),
+          runtime: runtime,
+          brainDir: '${home.path}/brain',
+        );
+        final kernel = Kernel(transport);
+        await kernel.send('delegate stuck').timeout(const Duration(seconds: 5));
+        expect(kernel.results.single['is_error'], true);
+        expect(kernel.results.single['result'], contains('stopped answering'));
+        expect(runtime.started.single.exited, completes);
+        transport.close();
+      },
+    );
+
+    test(
+      'a daemon command running in the background does not hold the watchdog',
+      () async {
+        final runtime = FakeRuntime(
+          () => FakeAgent(
+            agentPrompting((agent, session) async {
+              agent.say(session, {
+                'sessionUpdate': 'tool_call',
+                'toolCallId': 'daemon',
+                'name': 'run_command',
+                'kind': 'execute',
+                'status': 'in_progress',
+                'rawInput': {'CommandLine': 'sleep 100', 'IsDaemon': true},
+              });
+              return Completer<Object?>().future;
+            }),
+          ),
+        );
+        final transport = await AgyTransport.start(
+          ClaudeLaunch(cwd: cwd, model: 'gemini-3.8-flash'),
+          runtime: runtime,
+        );
+        final kernel = Kernel(transport);
+        await kernel.send('start daemon').timeout(const Duration(seconds: 4));
+        expect(kernel.results.single['is_error'], true);
+        expect(kernel.results.single['result'], contains('stopped answering'));
+        transport.close();
+      },
+    );
   });
 
   test(
@@ -3295,4 +3844,276 @@ void main() {
       second.close();
     },
   );
+
+  group('credentials synced before a turn', () {
+    test(
+      'an external account switch mid-conversation resets the live '
+      'connection and records a masked divider before the next prompt',
+      () async {
+        var starts = 0;
+        var resumes = 0;
+        var syncResult = AgyCredentialSyncResult.unchanged;
+        final runtime = _SyncingFakeRuntime(
+          () {
+            final attempt = ++starts;
+            return FakeAgent((agent, method, params) async {
+              switch (method) {
+                case 'initialize':
+                  return {'protocolVersion': 1};
+                case 'session/resume':
+                  resumes++;
+                  throw const AcpError(-32000, 'Authentication required');
+                case 'session/new':
+                  return {'sessionId': 'agy-sync-$attempt'};
+                case 'session/set_config_option':
+                case 'session/set_mode':
+                  return {};
+                case 'session/prompt':
+                  final session = params['sessionId'] as String;
+                  agent.say(session, {
+                    'sessionUpdate': 'agent_message_chunk',
+                    'content': {'type': 'text', 'text': 'reply-$attempt'},
+                  });
+                  return {'stopReason': 'end_turn'};
+                default:
+                  return {};
+              }
+            });
+          },
+          onSync: () {
+            final result = syncResult;
+            syncResult = AgyCredentialSyncResult.unchanged;
+            return result;
+          },
+        );
+        final transport = await AgyTransport.start(
+          ClaudeLaunch(cwd: cwd, agy: true),
+          runtime: runtime,
+        );
+        addTearDown(transport.close);
+        final kernel = Kernel(transport);
+
+        await kernel.send('first', uuid: 'u-sync-1');
+        expect(starts, 1);
+        expect(kernel.results.last['is_error'], isFalse);
+        expect(
+          kernel.seen.where((m) => m['subtype'] == 'account_switch'),
+          isEmpty,
+        );
+
+        syncResult = const AgyCredentialSyncResult(
+          changed: true,
+          switched: true,
+          account: 'alice.smith@gmail.com',
+          fingerprint: 'fp-alice',
+        );
+        await kernel.send('second', uuid: 'u-sync-2');
+        expect(starts, 2);
+        expect(resumes, 0);
+        expect(kernel.results.last['is_error'], isFalse);
+        final switchEvents = kernel.seen
+            .where(
+              (m) => m['type'] == 'system' && m['subtype'] == 'account_switch',
+            )
+            .toList();
+        expect(switchEvents, hasLength(1));
+        expect(switchEvents.single['kernel'], 'antigravity-acp');
+        expect(switchEvents.single['account'], 'al***th@gmail.com');
+
+        final sessionId = kernel.seen.first['session_id']! as String;
+        final stored = lines(sessionId);
+        final switchIndex = stored.indexWhere(
+          (e) => e['type'] == 'system' && e['subtype'] == 'account_switch',
+        );
+        final promptIndex = stored.indexWhere((e) => e['uuid'] == 'u-sync-2');
+        expect(switchIndex, greaterThanOrEqualTo(0));
+        expect(promptIndex, greaterThan(switchIndex));
+        expect(stored[switchIndex]['account'], 'al***th@gmail.com');
+      },
+    );
+
+    test('a brand-new conversation does not emit account_switch on its '
+        'first turn', () async {
+      var starts = 0;
+      var syncResult = const AgyCredentialSyncResult(
+        changed: true,
+        switched: true,
+        account: 'alice.smith@gmail.com',
+        fingerprint: 'fp-alice',
+      );
+      final runtime = _SyncingFakeRuntime(
+        () {
+          final attempt = ++starts;
+          return FakeAgent((agent, method, params) async {
+            switch (method) {
+              case 'initialize':
+                return {'protocolVersion': 1};
+              case 'session/new':
+                return {'sessionId': 'agy-fresh-$attempt'};
+              case 'session/set_config_option':
+              case 'session/set_mode':
+                return {};
+              case 'session/prompt':
+                final session = params['sessionId'] as String;
+                agent.say(session, {
+                  'sessionUpdate': 'agent_message_chunk',
+                  'content': {'type': 'text', 'text': 'hello'},
+                });
+                return {'stopReason': 'end_turn'};
+              default:
+                return {};
+            }
+          });
+        },
+        onSync: () {
+          final result = syncResult;
+          syncResult = AgyCredentialSyncResult.unchanged;
+          return result;
+        },
+      );
+      final transport = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, agy: true),
+        runtime: runtime,
+      );
+      addTearDown(transport.close);
+      final kernel = Kernel(transport);
+
+      await kernel.send('first in new chat', uuid: 'u-fresh-1');
+      expect(starts, 1);
+      expect(kernel.results.last['is_error'], isFalse);
+      expect(
+        kernel.seen.where((m) => m['subtype'] == 'account_switch'),
+        isEmpty,
+      );
+      final sessionId = kernel.seen.first['session_id']! as String;
+      expect(
+        lines(sessionId).where(
+          (e) => e['type'] == 'system' && e['subtype'] == 'account_switch',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('open conversations sharing one runtime each detect an account '
+        'fingerprint change independently', () async {
+      var starts = 0;
+      var currentFp = 'fp-alice';
+      var currentAccount = 'alice.smith@gmail.com';
+      var runtimeSawFp = 'fp-alice';
+      final sharedRuntime = _SyncingFakeRuntime(
+        () {
+          final attempt = ++starts;
+          return FakeAgent((agent, method, params) async {
+            switch (method) {
+              case 'initialize':
+                return {'protocolVersion': 1};
+              case 'session/new':
+                return {'sessionId': 'agy-shared-$attempt'};
+              case 'session/set_config_option':
+              case 'session/set_mode':
+                return {};
+              case 'session/prompt':
+                final session = params['sessionId'] as String;
+                agent.say(session, {
+                  'sessionUpdate': 'agent_message_chunk',
+                  'content': {'type': 'text', 'text': 'turn-$attempt'},
+                });
+                return {'stopReason': 'end_turn'};
+              default:
+                return {};
+            }
+          });
+        },
+        onSync: () {
+          final changed = currentFp != runtimeSawFp;
+          runtimeSawFp = currentFp;
+          return AgyCredentialSyncResult(
+            changed: changed,
+            switched: changed,
+            account: currentAccount,
+            fingerprint: currentFp,
+          );
+        },
+      );
+      final t1 = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, agy: true),
+        runtime: sharedRuntime,
+      );
+      addTearDown(t1.close);
+      final k1 = Kernel(t1);
+      final t2 = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, agy: true),
+        runtime: sharedRuntime,
+      );
+      addTearDown(t2.close);
+      final k2 = Kernel(t2);
+
+      await k1.send('chat1-turn1', uuid: 'c1-u1');
+      await k2.send('chat2-turn1', uuid: 'c2-u1');
+      expect(starts, 2);
+
+      currentFp = 'fp-bob';
+      currentAccount = 'bob.jones@gmail.com';
+      await k1.send('chat1-turn2', uuid: 'c1-u2');
+      expect(starts, 3);
+      final sw1 = k1.seen
+          .where(
+            (m) => m['type'] == 'system' && m['subtype'] == 'account_switch',
+          )
+          .toList();
+      expect(sw1, hasLength(1));
+      expect(sw1.single['account'], 'bo***es@gmail.com');
+
+      // The runtime has already observed fp-bob for chat 1, yet chat 2 still
+      // detects its own fingerprint moved from fp-alice to fp-bob.
+      await k2.send('chat2-turn2', uuid: 'c2-u2');
+      expect(starts, 4);
+      final sw2 = k2.seen
+          .where(
+            (m) => m['type'] == 'system' && m['subtype'] == 'account_switch',
+          )
+          .toList();
+      expect(sw2, hasLength(1));
+      expect(sw2.single['account'], 'bo***es@gmail.com');
+    });
+
+    test('translates an account_switch event into a masked account-switch '
+        'notice', () {
+      final events = <KernelEvent>[];
+      var seq = 0;
+      final translator = ClaudeTranslator(
+        emit: events.add,
+        nextSeq: () => ++seq,
+      );
+      translator.translate({
+        'type': 'system',
+        'subtype': 'account_switch',
+        'uuid': 'acct-sw-1',
+        'kernel': 'antigravity-acp',
+        'account': 'al***th@gmail.com',
+      });
+      final item = events.whereType<ItemUpserted>().single.item as NoticeItem;
+      expect(item.kind, NoticeKind.accountSwitch);
+      expect(item.accountSwitch?.target, 'Antigravity ACP');
+      expect(item.accountSwitch?.account, 'al***th@gmail.com');
+      expect(
+        item.text,
+        'Antigravity ACP account switched to al***th@gmail.com',
+      );
+
+      events.clear();
+      translator.translate({
+        'type': 'system',
+        'subtype': 'account_switch',
+        'uuid': 'acct-sw-2',
+        'kernel': 'antigravity-acp',
+      });
+      final unknown =
+          events.whereType<ItemUpserted>().single.item as NoticeItem;
+      expect(unknown.kind, NoticeKind.accountSwitch);
+      expect(unknown.accountSwitch?.target, 'Antigravity ACP');
+      expect(unknown.accountSwitch?.account, isNull);
+      expect(unknown.text, 'Antigravity ACP account switched');
+    });
+  });
 }

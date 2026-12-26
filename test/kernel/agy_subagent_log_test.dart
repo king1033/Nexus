@@ -30,7 +30,9 @@ void main() {
       return;
     }
     final frames = <List<SwarmWorkerStep>>[];
-    final watch = AgySubagentLog(brain.path, child, frames.add, () {});
+    final watch = AgySubagentLog(brain.path, child, (steps, _) {
+      frames.add(steps);
+    }, () {});
     addTearDown(watch.dispose);
     watch.start();
     await Future<void>.delayed(const Duration(milliseconds: 1200));
@@ -49,7 +51,7 @@ void main() {
       await log.writeAsString(row.substring(0, split));
       final arrived = Completer<List<SwarmWorkerStep>>();
       var frames = 0;
-      final watch = AgySubagentLog(brain.path, child, (steps) {
+      final watch = AgySubagentLog(brain.path, child, (steps, _) {
         if (++frames == 1) arrived.complete(steps);
       }, () {});
       addTearDown(watch.dispose);

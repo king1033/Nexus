@@ -1135,7 +1135,11 @@ class ClaudeTranslator {
     final origin = _map(message['origin'])['kind'];
     if (trimmed.startsWith('<task-notification>') ||
         origin == 'task-notification') {
-      if (replaying) _replayFollowUp(message);
+      // Under an open replayed user prompt, a background notification
+      // continues that prompt's turn rather than splitting into a separate
+      // reply. With no prompt to continue (e.g. paginated head), it starts an
+      // unprompted follow-up of its own.
+      if (replaying && _replayed == null) _replayFollowUp(message);
       _agentNotified(trimmed);
       return;
     }
@@ -1348,6 +1352,10 @@ class ClaudeTranslator {
       :final files,
     )) {
       final said = _string(input['description'])?.trim() ?? '';
+      final savedFiles = switch ((files, output)) {
+        (final files?, final output?) => files(output),
+        _ => const <String>[],
+      };
       return ToolCallItem(
         kind: kind,
         tool: name,
@@ -1359,10 +1367,7 @@ class ClaudeTranslator {
         status: status,
         output: output,
         images: images,
-        imageFiles: switch ((files, output)) {
-          (final files?, final output?) => files(output),
-          _ => imageFiles,
-        },
+        imageFiles: savedFiles.isNotEmpty ? savedFiles : imageFiles,
       );
     }
     if (name.startsWith('mcp__')) {
@@ -1415,9 +1420,7 @@ class ClaudeTranslator {
       ),
       'Edit' || 'MultiEdit' || 'Write' || 'NotebookEdit' => ToolCallItem(
         kind: ToolKind.edit,
-        label: name == 'Write'
-            ? tense('Wrote', 'Writing')
-            : tense('Edited', 'Editing'),
+        tool: name,
         target: base(path('file_path') ?? path('notebook_path')),
         path: path('file_path') ?? path('notebook_path'),
         status: status,
@@ -2086,6 +2089,28 @@ class ClaudeTranslator {
         if (_string(message['content']) case final text? when text.isNotEmpty) {
           _put(uuid, NoticeItem(NoticeKind.command, text));
         }
+      case 'account_switch':
+        final kernel = _string(message['kernel']) ?? 'antigravity-acp';
+        final target = switch (kernel) {
+          'antigravity-acp' => englishLocalizations.agyCli,
+          _ => kernel,
+        };
+        final account = _string(message['account'])?.trim();
+        final hasAccount = account != null && account.isNotEmpty;
+        final text = hasAccount
+            ? englishLocalizations.noticeAccountSwitch(target, account)
+            : englishLocalizations.noticeAccountSwitchUnknown(target);
+        _put(
+          uuid,
+          NoticeItem(
+            NoticeKind.accountSwitch,
+            text,
+            accountSwitch: AccountSwitchNote(
+              target: target,
+              account: hasAccount ? account : null,
+            ),
+          ),
+        );
       case 'permission_denied':
         final id = message['tool_use_id'] as String?;
         final tool = id == null ? null : _tools[id];
@@ -2187,6 +2212,7 @@ class ClaudeTranslator {
           final updated = _tasks[taskId] = task.copyWith(
             status: _taskStatus(patch['status']) ?? task.status,
             background: patch['is_backgrounded'] as bool?,
+            stoppable: patch['stoppable'] as bool?,
             description: _string(patch['description']),
             summary: _string(patch['error']),
             outputPreview: output is String ? output : null,
@@ -2596,6 +2622,16 @@ class ClaudeTranslator {
         tokens: step.outputTokens,
         seconds: 0,
       ),
+      'tool'
+          when step.toolName == 'edit_file' || step.toolName == 'write_file' =>
+        ToolCallItem(
+          kind: ToolKind.edit,
+          tool: step.toolName == 'write_file' ? 'Write' : 'Edit',
+          target: step.target ?? step.title,
+          path: step.path,
+          output: step.detail,
+          status: step.isError ? ToolStatus.failed : ToolStatus.succeeded,
+        ),
       'tool' => ToolCallItem(
         kind: ToolKind.other,
         target: step.target ?? step.title,
@@ -3000,6 +3036,8 @@ class ClaudeTranslator {
       '${switch (_map(raw)['status']) {
         'completed' => '☒',
         'in_progress' => '◐',
+        'skipped' => '⊘',
+        'failed' => '✕',
         _ => '☐',
       }} ${_string(_map(raw)['content']) ?? ''}',
   ].join('\n');

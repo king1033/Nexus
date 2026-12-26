@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../chat/floating/floating_layer.dart';
 import '../chat/floating/floating_placement.dart';
 import '../chat/floating/floating_registry.dart';
+import '../ide/ide_menu.dart' show IdeMenuColors;
 import '../theme/app_theme.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 
@@ -185,12 +186,15 @@ class _MenuRowState extends State<_MenuRow> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    // As upstream's menus: the hovered item selected.
     final colors = themeColors;
     final color = item.destructive
         ? colors['errorForeground']
-        : colors[_hovered ? 'menu.selectionForeground' : 'menu.foreground'];
-    final outline = _hovered ? colors.get('menu.selectionBorder') : null;
+        : _hovered
+        ? IdeMenuColors.selectionForeground
+        : IdeMenuColors.foreground;
+    final outline = _hovered && colors.highContrast
+        ? IdeMenuColors.selectionBorder
+        : null;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -203,7 +207,7 @@ class _MenuRowState extends State<_MenuRow> {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: _hovered
-                ? colors['menu.selectionBackground']
+                ? IdeMenuColors.selectionBackground
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(5),
           ),

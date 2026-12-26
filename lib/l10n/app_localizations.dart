@@ -4382,6 +4382,42 @@ abstract class AppLocalizations {
   /// **'Edited'**
   String get toolEdited;
 
+  /// No description provided for @toolEditFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit failed'**
+  String get toolEditFailed;
+
+  /// No description provided for @toolEditDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit denied'**
+  String get toolEditDenied;
+
+  /// No description provided for @toolWriting.
+  ///
+  /// In en, this message translates to:
+  /// **'Writing'**
+  String get toolWriting;
+
+  /// No description provided for @toolWrote.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrote'**
+  String get toolWrote;
+
+  /// No description provided for @toolWriteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Write failed'**
+  String get toolWriteFailed;
+
+  /// No description provided for @toolWriteDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Write denied'**
+  String get toolWriteDenied;
+
   /// No description provided for @toolRunning.
   ///
   /// In en, this message translates to:
@@ -5006,6 +5042,18 @@ abstract class AppLocalizations {
   /// **'Kernel switched: {from} → {to}'**
   String noticeKernelSwitched(String from, String to);
 
+  /// Shown on the inline divider when a runtime switches accounts mid-conversation, with a masked email.
+  ///
+  /// In en, this message translates to:
+  /// **'{target} account switched to {account}'**
+  String noticeAccountSwitch(String target, String account);
+
+  /// Shown on the inline divider when a runtime switches accounts mid-conversation without a known email.
+  ///
+  /// In en, this message translates to:
+  /// **'{target} account switched'**
+  String noticeAccountSwitchUnknown(String target);
+
   /// No description provided for @noticeCompacted.
   ///
   /// In en, this message translates to:
@@ -5449,6 +5497,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Reserved for compaction'**
   String get usageReservedForCompaction;
+
+  /// No description provided for @usageCompactContext.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact context'**
+  String get usageCompactContext;
 
   /// No description provided for @usagePromptCache.
   ///
@@ -7196,6 +7250,42 @@ abstract class AppLocalizations {
   /// **'Initialize Repository'**
   String get scmInitializeRepository;
 
+  /// No description provided for @scmRefusedOwnership.
+  ///
+  /// In en, this message translates to:
+  /// **'The folder currently open has a Git repository that Git refuses to read: its .git folder is owned by another user. This happens after reinstalling the system, switching accounts, or restoring from a backup. Git refuses such repositories for security (CVE-2022-24765).'**
+  String get scmRefusedOwnership;
+
+  /// No description provided for @scmMarkSafe.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark Repository as Safe'**
+  String get scmMarkSafe;
+
+  /// No description provided for @scmMarkSafeConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark this repository as safe?'**
+  String get scmMarkSafeConfirmTitle;
+
+  /// No description provided for @scmMarkSafeConfirmAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as Safe'**
+  String get scmMarkSafeConfirmAction;
+
+  /// No description provided for @scmMarkSafeConfirmDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Git will add this exact folder to its safe.directory list:\n\n{path}\n\nGit will then trust this repository\'s configuration and hooks. Only mark a folder you trust.'**
+  String scmMarkSafeConfirmDetail(String path);
+
+  /// No description provided for @scmGitUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Source Control needs Git, and Git could not be run.'**
+  String get scmGitUnavailable;
+
   /// No description provided for @scmChanges.
   ///
   /// In en, this message translates to:
@@ -8588,6 +8678,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop All Running Tasks'**
   String get termStopAllTasks;
+
+  /// No description provided for @termStopTaskUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot stop directly; ask the agent to stop it'**
+  String get termStopTaskUnsupported;
 
   /// No description provided for @termRunInNewTerminal.
   ///
@@ -23673,6 +23769,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'How much of the plan\'s limits Claude Code\'s own models took in this time, from the limits as they stood after each call.'**
   String get ustatQuotaDetail;
+
+  /// No description provided for @ustatNextResetAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Next reset: {value}'**
+  String ustatNextResetAt(String value);
 
   /// No description provided for @ustatQuotaFiveHour.
   ///

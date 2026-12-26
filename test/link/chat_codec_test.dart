@@ -187,6 +187,30 @@ void main() {
     expect((note.before, note.after, note.window), (253000, null, 500000));
   });
 
+  test('an account-switch notice keeps its target and masked account', () {
+    final item =
+        ChatCodec.decode(
+              jsonDecode(
+                jsonEncode(
+                  ChatCodec.encode(
+                    const NoticeItem(
+                      NoticeKind.accountSwitch,
+                      'Antigravity ACP account switched to al***th@gmail.com',
+                      accountSwitch: AccountSwitchNote(
+                        target: 'Antigravity ACP',
+                        account: 'al***th@gmail.com',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )!
+            as NoticeItem;
+    expect(item.kind, NoticeKind.accountSwitch);
+    expect(item.accountSwitch?.target, 'Antigravity ACP');
+    expect(item.accountSwitch?.account, 'al***th@gmail.com');
+  });
+
   test('conversations handed work go by the ids the phone knows', () {
     String phone(String id) => 'phone-$id';
     final step = ChatCodec.encode(

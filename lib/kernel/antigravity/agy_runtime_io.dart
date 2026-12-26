@@ -8,6 +8,7 @@ import 'package:bao_remote/acp.dart'
         AgyOnboardingLogWatcher,
         AgyProcessTransport,
         AgySignInBrowserShim,
+        agyLogHasNetworkAuthError,
         isAgySignInRequired,
         isAgyWebSocketOnboardingRegression,
         parseAgyUsageOutput;
@@ -21,6 +22,7 @@ import '../../platform/child_process_registry.dart';
 import '../../platform/data_dir.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
 import '../acp/acp_connection.dart';
+import 'agy_local_credentials_io.dart';
 import 'agy_runtime.dart';
 
 AgyRuntime localAgyRuntime() => LocalAgyRuntime();
@@ -28,11 +30,12 @@ AgyRuntime localAgyRuntime() => LocalAgyRuntime();
 /// agy on this machine, kept under `<data>/antigravity`: its builds in
 /// `bin/<version>`, its conversations and settings in `home` (agy's
 /// `--gemini-dir`).
-class LocalAgyRuntime implements AgyRuntime {
+class LocalAgyRuntime implements AgyRuntime, AgyCredentialSync {
   LocalAgyRuntime({
     String? root,
     Future<Map<String, String>> Function()? environment,
     @visibleForTesting Future<void> Function(String url)? openUrl,
+    @visibleForTesting this.probeCredential,
   }) : _rootOverride = root,
        _environment = environment ?? ClaudeEnvironment.of,
        _openUrlOverride = openUrl;
@@ -40,6 +43,18 @@ class LocalAgyRuntime implements AgyRuntime {
   final String? _rootOverride;
   final Future<Map<String, String>> Function() _environment;
   final Future<void> Function(String url)? _openUrlOverride;
+
+  @visibleForTesting
+  final Future<LocalAgyCredential?> Function({
+    required Map<String, String> environment,
+    required String geminiDir,
+  })?
+  probeCredential;
+
+  String? _lastCredentialFingerprint;
+  String? _lastCredentialAccount;
+  String? _effectiveFingerprint;
+  Future<AgyCredentialSyncResult>? _syncInFlight;
 
   String get root =>
       _rootOverride ?? p.join(DataDirectory.current.path, 'antigravity');
@@ -109,10 +124,106 @@ class LocalAgyRuntime implements AgyRuntime {
   ];
 
   @override
+  Future<AgyCredentialSyncResult> syncCredentials() => _syncInFlight ??=
+      _syncCredentials().whenComplete(() => _syncInFlight = null);
+
+  Future<AgyCredentialSyncResult> _syncCredentials() async {
+    final env = await _runEnvironment();
+    final probed = await (probeCredential ?? probeLocalAgyCredential)(
+      environment: env,
+      geminiDir: home,
+    );
+    if (probed == null) return AgyCredentialSyncResult.unchanged;
+
+    final prevProbe = _lastCredentialFingerprint;
+    final prevAccount = _lastCredentialAccount ?? signedInAccount;
+    _lastCredentialFingerprint = probed.fingerprint;
+
+    if (prevProbe == null) {
+      final account = probed.email ?? prevAccount;
+      if (account != null) _lastCredentialAccount = account;
+      _effectiveFingerprint ??= probed.email != null
+          ? probed.fingerprint
+          : (account != null ? 'account:$account' : probed.fingerprint);
+      // Disk caches may have been written for a different account before this
+      // app started (e.g. switched externally while Nexus was closed): clear
+      // them so models and quota reflect the current account.
+      final staleCache =
+          probed.email != null &&
+          prevAccount != null &&
+          probed.email != prevAccount;
+      if (staleCache) {
+        dropSpare();
+        _clearAccount();
+      }
+      return AgyCredentialSyncResult(
+        changed: staleCache,
+        switched: false,
+        account: account,
+        fingerprint: _effectiveFingerprint,
+      );
+    }
+
+    if (probed.fingerprint == prevProbe) {
+      return AgyCredentialSyncResult(
+        changed: false,
+        account: probed.email ?? _lastCredentialAccount ?? signedInAccount,
+        fingerprint: _effectiveFingerprint ?? probed.fingerprint,
+      );
+    }
+
+    var account = probed.email;
+    var refreshedModels = false;
+    if (account == null) {
+      // Metadata-only probe (macOS Keychain mdat without -w): refresh models
+      // once to distinguish a true account switch from a same-account access
+      // token refresh.
+      final currentRoot = root;
+      final generation = _authGeneration;
+      final listing = _listing ??= _listModels(currentRoot, generation)
+          .whenComplete(() {
+            if (_authGeneration == generation) _listing = null;
+          });
+      try {
+        await listing;
+        account = _catalog?.account;
+        refreshedModels = true;
+      } on Object {
+        // Best-effort lookup; proceed with switch handling below.
+      }
+      if (prevAccount != null && account != null && account == prevAccount) {
+        return AgyCredentialSyncResult(
+          changed: false,
+          account: account,
+          fingerprint: _effectiveFingerprint,
+        );
+      }
+    }
+
+    dropSpare();
+    if (refreshedModels) {
+      _resetQuota();
+    } else {
+      _clearAccount();
+    }
+    _lastCredentialAccount = account;
+    _effectiveFingerprint = probed.email != null
+        ? probed.fingerprint
+        : (account != null ? 'account:$account' : probed.fingerprint);
+    return AgyCredentialSyncResult(
+      changed: true,
+      switched: true,
+      account: account,
+      fingerprint: _effectiveFingerprint,
+    );
+  }
+
+  @override
   Future<AcpTransport> start(String cwd) async {
     if (!Directory(cwd).existsSync()) {
       throw AgyUnavailable('The folder $cwd is gone');
     }
+    await syncCredentials();
     if (_takeSpare() case final spare?) {
       warm();
       return spare;
@@ -394,6 +505,7 @@ class LocalAgyRuntime implements AgyRuntime {
   String? _catalogRoot;
   _AccountCatalog? _catalog;
   Future<List<AgyModel>>? _listing;
+  Future<List<AgyModel>>? _modelsRequest;
   var _authGeneration = 0;
 
   void _useCatalogRoot(String currentRoot) {
@@ -419,13 +531,15 @@ class LocalAgyRuntime implements AgyRuntime {
   }
 
   @override
-  Future<AgyQuota> quota({bool refresh = false}) {
+  Future<AgyQuota> quota({bool refresh = false}) async {
     final currentRoot = root;
     _useCatalogRoot(currentRoot);
+    final synced = (await syncCredentials()).changed;
     if (_quota case (:final quota, :final time)?
         when !refresh &&
+            !synced &&
             DateTime.now().difference(time) < const Duration(minutes: 1)) {
-      return Future.value(quota);
+      return quota;
     }
     if (_quotaRequest case final running?) return running;
     final generation = _authGeneration;
@@ -437,27 +551,68 @@ class LocalAgyRuntime implements AgyRuntime {
   Future<AgyQuota> _readQuota(String currentRoot, int generation) async {
     final executable = await _executable();
     final profile = await Directory(home).create(recursive: true);
-    final (code, output, errors) = await _runProbe(
-      executable,
-      profile.path,
-      await _runEnvironment(),
-      const ['--print', '/usage', '--output-format', 'json'],
-    );
-    if (generation != _authGeneration || root != currentRoot) {
-      throw const AgyUnavailable(
-        'Antigravity sign-in changed during discovery',
-      );
+    final environment = await _runEnvironment();
+    Directory? temporary;
+    try {
+      temporary = await Directory.systemTemp.createTemp('nexus-agy-quota-');
+    } on FileSystemException {
+      // Still query without the optional diagnostics log.
     }
-    if (parseAgyUsageOutput(output) case final result? when code == 0) {
-      _quota = (quota: result, time: DateTime.now());
-      _quotaChanges.add(null);
-      return result;
+    final log = temporary == null
+        ? null
+        : File(p.join(temporary.path, 'usage.log'));
+    try {
+      Future<(int, String, String)> run(List<String> args) =>
+          _runProbe(executable, profile.path, environment, args);
+      var said = '';
+      Future<AgyQuota?> attempt(List<String> args) async {
+        final (code, output, errors) = await run(args);
+        if (generation != _authGeneration || root != currentRoot) {
+          throw const AgyUnavailable(
+            'Antigravity sign-in changed during discovery',
+          );
+        }
+        if (parseAgyUsageOutput(output) case final result? when code == 0) {
+          _quota = (quota: result, time: DateTime.now());
+          _quotaChanges.add(null);
+          return result;
+        }
+        said = '$output\n$errors';
+        return null;
+      }
+
+      // The dedicated `usage --json` command stays silent when token refresh
+      // fails; `--print /usage` starts a browser sign-in in that case. Retry
+      // without `--log-file` for older CLIs that do not support it.
+      final first = await attempt([
+        if (log != null) ...['--log-file', log.path],
+        'usage',
+        '--json',
+      ]);
+      if (first != null) return first;
+      if (log != null && !isAgySignInRequired(said) && !log.existsSync()) {
+        final fallback = await attempt(const ['usage', '--json']);
+        if (fallback != null) return fallback;
+      }
+      if (isAgySignInRequired(said)) {
+        // A network failure while refreshing or validating the cached token
+        // prints a sign-in prompt too: keep the signed-in state.
+        if (log != null && agyLogHasNetworkAuthError(log.path)) {
+          throw const AgyUnavailable('Antigravity did not report its quota');
+        }
+        _clearAccount();
+        throw const AgyUnavailable('Sign in to Antigravity', signIn: true);
+      }
+      throw const AgyUnavailable('Antigravity did not report its quota');
+    } finally {
+      if (temporary != null) {
+        try {
+          await temporary.delete(recursive: true);
+        } on FileSystemException {
+          // Best-effort cleanup of the temporary diagnostics directory.
+        }
+      }
     }
-    if (isAgySignInRequired('$output\n$errors')) {
-      _clearAccount();
-      throw const AgyUnavailable('Sign in to Antigravity', signIn: true);
-    }
-    throw const AgyUnavailable('Antigravity did not report its quota');
   }
 
   void _resetQuota() {
@@ -470,15 +625,31 @@ class LocalAgyRuntime implements AgyRuntime {
   @override
   String? get signedInAccount {
     _useCatalogRoot(root);
-    return _catalog?.account;
+    return _catalog?.account ?? _lastCredentialAccount;
   }
 
   @override
   Future<List<AgyModel>> models({bool refresh = false}) {
     final currentRoot = root;
     _useCatalogRoot(currentRoot);
-    if (_catalog case final catalog? when !refresh) {
-      return Future.value(catalog.models);
+    if (_listing case final running?) return running;
+    if (_modelsRequest case final running?) return running;
+    late final Future<List<AgyModel>> tracked;
+    tracked = _syncAndListModels(currentRoot, refresh).whenComplete(() {
+      if (identical(_modelsRequest, tracked)) _modelsRequest = null;
+    });
+    return _modelsRequest = tracked;
+  }
+
+  Future<List<AgyModel>> _syncAndListModels(
+    String currentRoot,
+    bool refresh,
+  ) async {
+    final before = _catalog;
+    await syncCredentials();
+    if (_catalog case final catalog?
+        when !refresh || !identical(catalog, before)) {
+      return catalog.models;
     }
     if (_listing case final running?) return running;
     final generation = _authGeneration;
@@ -509,9 +680,9 @@ class LocalAgyRuntime implements AgyRuntime {
         'models',
       ]);
       if (log != null &&
-          code != 0 &&
-          errors.contains('--log-file') &&
-          !isAgySignInRequired(errors)) {
+          !isAgySignInRequired('$output\n$errors') &&
+          !log.existsSync()) {
+        // Older CLIs do not support --log-file: retry without it.
         (code, output, errors) = await run(const ['models']);
       }
       if (generation != _authGeneration || root != currentRoot) {
@@ -530,6 +701,11 @@ class LocalAgyRuntime implements AgyRuntime {
         return catalog.models;
       }
       if (isAgySignInRequired('$output\n$errors')) {
+        // A network failure while refreshing or validating the cached token
+        // prints a sign-in prompt too: keep the signed-in state.
+        if (log != null && agyLogHasNetworkAuthError(log.path)) {
+          throw const AgyUnavailable('Antigravity listed no models');
+        }
         _clearAccount();
         throw const AgyUnavailable('Sign in to Antigravity', signIn: true);
       }
@@ -553,6 +729,12 @@ class LocalAgyRuntime implements AgyRuntime {
     _catalog = null;
     _resetQuota();
     _AccountCatalog.clear(currentRoot);
+  }
+
+  void _clearCredentialIdentity() {
+    _lastCredentialFingerprint = null;
+    _lastCredentialAccount = null;
+    _effectiveFingerprint = null;
   }
 
   static String? _readAccount(File? log) {
@@ -684,6 +866,7 @@ class LocalAgyRuntime implements AgyRuntime {
                 .request('authenticate', {'methodId': 'oauth-personal'})
                 .timeout(const Duration(minutes: 10));
             _clearAccount();
+            _clearCredentialIdentity();
           } on TimeoutException {
             throw const AgyUnavailable('Signing in to Antigravity timed out');
           } on AcpError catch (error) {
@@ -707,6 +890,7 @@ class LocalAgyRuntime implements AgyRuntime {
     try {
       await connection.request('logout', {}).timeout(_wait);
       _clearAccount();
+      _clearCredentialIdentity();
     } on AcpError catch (error) {
       throw AgyUnavailable(
         'Signing out of Antigravity did not finish',

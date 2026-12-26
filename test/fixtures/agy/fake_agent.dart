@@ -97,10 +97,27 @@ Future<void> main(List<String> args) async {
     }
     exit(2);
   }
-  if (args case ['--print', '/usage', '--output-format', 'json']) {
+  if (args case ['--log-file', final logPath, 'usage', '--json']) {
+    final folder = Directory.current.path;
+    if (File('$folder/legacy-usage').existsSync()) {
+      stderr.writeln('unexpected argument --log-file');
+      exit(2);
+    }
+    File(logPath).writeAsStringSync(
+      File('$folder/network-auth-error').existsSync()
+          ? 'W1217 18:38:18.910 browser.go:402] token refresh failed due to network error: EOF\n'
+          : 'I1217 18:38:18.910 fixture.go:1] usage probe\n',
+    );
+    args = ['usage', '--json'];
+  }
+  if (args case ['usage', '--json']) {
     final folder = Directory.current.path;
     if (File('$folder/wait-usage').existsSync()) {
       await Future<void>.delayed(const Duration(minutes: 2));
+    }
+    if (File('$folder/network-auth-error').existsSync()) {
+      stderr.writeln('Error: Please sign in to continue.');
+      exit(1);
     }
     final token = File(
       '${Platform.environment['HOME']}/.gemini/antigravity-cli/antigravity-oauth-token',
@@ -156,10 +173,16 @@ Future<void> main(List<String> args) async {
       stderr.writeln('unexpected argument --log-file');
       exit(2);
     }
-    final account = File('$folder/account');
-    if (account.existsSync()) {
+    if (File('$folder/network-auth-error').existsSync()) {
       File(logPath).writeAsStringSync(
-        'applyAuthResult: email=${account.readAsStringSync()}, fixture only\n',
+        'W1217 18:38:18.910 keyring.go:71] keyringAuth: token validation failed due to network error: EOF\n',
+      );
+    } else {
+      final account = File('$folder/account');
+      File(logPath).writeAsStringSync(
+        account.existsSync()
+            ? 'applyAuthResult: email=${account.readAsStringSync()}, fixture only\n'
+            : 'I1217 18:38:18.910 fixture.go:1] models probe\n',
       );
     }
     args = ['models'];
@@ -168,6 +191,10 @@ Future<void> main(List<String> args) async {
     final folder = Directory.current;
     if (File('${folder.path}/wait-models').existsSync()) {
       await Future<void>.delayed(const Duration(minutes: 2));
+    }
+    if (File('${folder.path}/network-auth-error').existsSync()) {
+      stderr.writeln('Authentication required. Fixture diagnostics only.');
+      exit(1);
     }
     if (File('${folder.path}/require-sign-in').existsSync() &&
         !File('${folder.path}/fixture-profile').existsSync()) {

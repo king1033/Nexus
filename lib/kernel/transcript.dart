@@ -77,6 +77,7 @@ class Transcript {
   /// (see [TurnStarted.unprompted]).
   bool lastTurnUnprompted = false;
   bool _activeUnprompted = false;
+  String? _activeContinuesTurnId;
   int? _activeTurnStart;
 
   /// Whether the turn under way is one the agent took up on its own.
@@ -162,13 +163,21 @@ class Transcript {
     if (event.seq <= lastSeq) return false;
     lastSeq = event.seq;
     switch (event) {
-      case TurnStarted(:final turnId, :final unprompted):
+      case TurnStarted(
+        :final turnId,
+        :final unprompted,
+        :final continuesTurnId,
+      ):
         if (_endedTurns.contains(turnId)) return false;
         activeTurn = turnId;
         turnStartedAt = DateTime.now();
         _activeUnprompted = unprompted;
+        _activeContinuesTurnId = continuesTurnId;
         _activeTurnStart = _items.length;
         output = null;
+        if (continuesTurnId != null) {
+          _clearFinalReplies(continuesTurnId);
+        }
       case TurnEnded(
         :final turnId,
         :final interrupted,
@@ -177,11 +186,17 @@ class Transcript {
         :final finishedAt,
       ):
         if (!_endedTurns.add(turnId)) return false;
+        final unprompted = activeTurn == turnId && _activeUnprompted;
+        final continuesTurnId = activeTurn == turnId
+            ? _activeContinuesTurnId
+            : null;
+        final continuation = continuesTurnId != null;
         final turnStart = activeTurn == turnId ? _activeTurnStart : null;
-        lastTurnUnprompted = activeTurn == turnId && _activeUnprompted;
+        lastTurnUnprompted = unprompted;
         if (activeTurn == turnId) {
           activeTurn = null;
           turnStartedAt = null;
+          _activeContinuesTurnId = null;
           _activeTurnStart = null;
         }
         activity = null;
@@ -190,23 +205,24 @@ class Transcript {
         lastTurnInterrupted = interrupted;
         _pending.clear();
         _settleStreaming();
-        if (turnStart != null && (!interrupted || lastTurnUnprompted)) {
+        if (turnStart != null && (!interrupted || unprompted)) {
           _finishReply(
             turnStart,
             finalReply: !interrupted,
-            unprompted: lastTurnUnprompted,
-            worked: lastTurnUnprompted ? worked : null,
-            usage: lastTurnUnprompted ? usage : null,
+            unprompted: unprompted && !continuation,
+            worked: unprompted && !continuation ? worked : null,
+            usage: unprompted && !continuation ? usage : null,
           );
         }
-        if (!lastTurnUnprompted &&
+        if ((continuation || !unprompted) &&
             (worked != null || usage != null || finishedAt != null)) {
           _timeTurn(
-            turnId,
+            continuesTurnId ?? turnId,
             worked,
             usage,
             stopped: interrupted,
             finishedAt: finishedAt,
+            accumulate: continuation,
           );
         }
       case ItemUpserted(:final id, :final item, :final streaming):
@@ -395,6 +411,18 @@ class Transcript {
     null => null,
   };
 
+  /// Demotes earlier completed replies of [continuesTurnId]'s prompt: the
+  /// continuation's own reply takes their place.
+  void _clearFinalReplies(String continuesTurnId) {
+    final start = _indexOf[continuesTurnId];
+    if (start == null) return;
+    for (var i = start + 1; i < _items.length; i++) {
+      if (_items[i] case final AssistantTextItem text when text.finalReply) {
+        _items[i] = text.copyWith(finalReply: false);
+      }
+    }
+  }
+
   void _finishReply(
     int start, {
     required bool finalReply,
@@ -427,15 +455,21 @@ class Transcript {
     TurnUsage? usage, {
     required bool stopped,
     DateTime? finishedAt,
+    bool accumulate = false,
   }) {
     final index = _indexOf[id];
     if (index == null) return;
     if (_items[index] case final UserMessageItem message) {
       _items[index] = message.copyWith(
-        worked: worked,
-        usage: usage,
+        worked: accumulate
+            ? (message.worked == null && worked == null
+                  ? null
+                  : (message.worked ?? Duration.zero) +
+                        (worked ?? Duration.zero))
+            : worked,
+        usage: accumulate ? TurnUsage.merge(message.usage, usage) : usage,
         stopped: stopped,
-        finishedAt: finishedAt,
+        finishedAt: finishedAt ?? (accumulate ? message.finishedAt : null),
       );
     }
   }

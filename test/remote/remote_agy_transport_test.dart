@@ -450,11 +450,12 @@ void main() {
       firstHome.path,
       secondHome.path,
     ]);
-    expect(events().map((row) => row['argv']), [
-      ['models'],
-      ['models'],
-    ]);
     for (final row in events()) {
+      final argv = row['argv'] as List;
+      expect(argv, hasLength(3));
+      expect(argv[0], '--log-file');
+      expect(argv[1], isA<String>());
+      expect(argv.sublist(2), ['models']);
       await expectExited(row['pid'] as int);
       expect(row['updater'], 'true');
       final home = row['home'] as String;
@@ -858,6 +859,21 @@ void main() {
         ),
       );
       await signIn.delete();
+      final networkError = File(p.join(home.path, 'network-auth-error'));
+      await networkError.create();
+      await expectLater(
+        client.listAgyModels(),
+        throwsA(
+          isA<AgyUnavailable>()
+              .having((e) => e.signIn, 'sign in', false)
+              .having(
+                (e) => e.toString(),
+                'message',
+                isNot(contains('Fixture diagnostics')),
+              ),
+        ),
+      );
+      await networkError.delete();
       await File(p.join(home.path, 'fail-models')).create();
       await expectLater(
         client.listAgyModels(),
@@ -884,7 +900,41 @@ void main() {
           ),
         ),
       );
-      expect(events(), hasLength(2));
+      expect(events(), hasLength(3));
+    },
+  );
+
+  test(
+    'quota keeps sign-in state on network token errors and supports older CLIs',
+    () async {
+      final client = await hosts['fixture'].ready;
+      await install();
+      final home = await catalog('fixture');
+      await File(p.join(home.path, 'legacy-usage')).create();
+      expect((await client.getAgyQuota()).groups.single.name, 'fixture');
+      await File(p.join(home.path, 'legacy-usage')).delete();
+      final legacyArgv = events().map((row) => row['argv'] as List).toList();
+      expect(legacyArgv, hasLength(2));
+      expect(legacyArgv.first.sublist(2), ['usage', '--json']);
+      expect(legacyArgv.last, ['usage', '--json']);
+      for (final row in events()) {
+        await expectExited(row['pid'] as int);
+      }
+      await File(p.join(home.path, 'network-auth-error')).create();
+      await expectLater(
+        client.getAgyQuota(),
+        throwsA(
+          isA<AgyUnavailable>()
+              .having((e) => e.signIn, 'sign-in', false)
+              .having(
+                (e) => e.toString(),
+                'diagnostics',
+                isNot(contains('Fixture diagnostics')),
+              ),
+        ),
+      );
+      await File(p.join(home.path, 'network-auth-error')).delete();
+      expect((await client.getAgyQuota()).groups.single.name, 'fixture');
     },
   );
 
@@ -910,7 +960,11 @@ void main() {
         secondHome.path,
       ]);
       for (final row in events()) {
-        expect(row['argv'], ['--print', '/usage', '--output-format', 'json']);
+        final argv = row['argv'] as List;
+        expect(argv, hasLength(4));
+        expect(argv[0], '--log-file');
+        expect(argv[1], isA<String>());
+        expect(argv.sublist(2), ['usage', '--json']);
         await expectExited(row['pid'] as int);
       }
     } finally {

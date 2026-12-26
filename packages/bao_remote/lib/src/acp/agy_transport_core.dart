@@ -25,7 +25,7 @@ import 'control_channel.dart';
 import 'acp_to_claude.dart';
 import 'agy_context.dart';
 import 'agy_runtime.dart';
-import 'swarm_model.dart' show SwarmMemberRole, SwarmSnapshot;
+import 'swarm_model.dart' show SwarmMemberRole, SwarmSnapshot, WorkerUsageEntry;
 import 'swarm_watcher.dart' show SwarmWatcher;
 import 'handoff.dart';
 
@@ -138,8 +138,21 @@ class AgyTransportCore {
   final Map<String, String> _environment;
 
   final String? _brainDir;
+  late final DateTime _usageSince = _floorUtcSecond(DateTime.now());
   SwarmWatcher? _swarmWatcher;
   SwarmSnapshot? _swarm;
+
+  static DateTime _floorUtcSecond(DateTime time) {
+    final utc = time.toUtc();
+    return DateTime.utc(
+      utc.year,
+      utc.month,
+      utc.day,
+      utc.hour,
+      utc.minute,
+      utc.second,
+    );
+  }
 
   static Future<AgyTransportCore> start(
     AgyLaunch launch, {
@@ -531,6 +544,9 @@ class AgyTransportCore {
     });
     // What agy has not seen: the conversation as it was before this.
     final before = [..._store.chain];
+    if (!barePlan) {
+      await _syncCredentials(hasHistory: before.isNotEmpty);
+    }
     final startsPlan = !turn.plan && message['agy_start_plan'] == true;
     final deferPlanTask = _slashPlan && turn.plan && !barePlan;
     var tookUp = false;
@@ -556,7 +572,10 @@ class AgyTransportCore {
         turn.heard = now;
         return;
       }
-      if (now.difference(turn.heard) < stallAfter) return;
+      final limit = _hasActiveBackgroundAgents
+          ? backgroundStallAfter
+          : stallAfter;
+      if (now.difference(turn.heard) < limit) return;
       turn.stalled = true;
       _interrupt();
       _dropConnection();
@@ -963,6 +982,14 @@ class AgyTransportCore {
   @visibleForTesting
   static Duration stallAfter = const Duration(minutes: 15);
 
+  /// How long a turn goes without any ACP or background-agent activity while
+  /// background subagents or native swarm workers are active before it is
+  /// taken to hang: a subagent with a large context or long output may retry
+  /// across transient network drops for 20+ minutes without writing a new
+  /// transcript step.
+  @visibleForTesting
+  static Duration backgroundStallAfter = const Duration(minutes: 45);
+
   /// How often a turn's silence is checked.
   @visibleForTesting
   static Duration checkEvery = const Duration(minutes: 1);
@@ -976,12 +1003,29 @@ class AgyTransportCore {
   static Duration cancelGrace = const Duration(seconds: 15);
 
   /// Whether agy's silence in [turn] is a wait, not a hang: on the user
-  /// (an approval), on a tool running (a long command; with no limit, as
-  /// a build or tests may take long), on one of the app's MCP servers.
+  /// (an approval), on a tool or non-daemon background command running (a long
+  /// command; with no limit, as a build or tests may take long), or on one of
+  /// the app's MCP servers.
   bool _waiting(_Turn turn) =>
       _asked.isNotEmpty ||
       _mcpOpen > 0 ||
-      turn.calls.any((id) => _calls[id]?.acp.running ?? false);
+      turn.calls.any((id) {
+        final call = _calls[id];
+        if (call == null || !call.acp.running) return false;
+        // A daemon command running in the background is not waited on.
+        return !(call.background &&
+            call.name == 'Bash' &&
+            call.acp.input['IsDaemon'] == true);
+      });
+
+  /// Whether background subagents or native swarm workers are still active
+  /// while the main turn waits on them.
+  bool get _hasActiveBackgroundAgents =>
+      _subagentLogs.isNotEmpty || (_swarm?.hasActiveWorkers ?? false);
+
+  void _noteBackgroundActivity() {
+    _turn?.heard = DateTime.now();
+  }
 
   void _interrupt() {
     final turn = _turn;
@@ -1127,6 +1171,59 @@ class AgyTransportCore {
 
   final List<McpEndpoint> _endpoints = [];
 
+  /// Last credential fingerprint observed by this conversation, so multiple
+  /// open conversations sharing a singleton [AgyRuntime] each detect account
+  /// switches independently.
+  String? _credentialFingerprint;
+
+  /// Syncs external or local credentials before a turn starts. When the
+  /// active account switches mid-conversation, drops the live ACP connection,
+  /// clears the previous account's session state so the next turn hands off
+  /// cleanly via `session/new`, and records a masked `account_switch` divider
+  /// before the new prompt.
+  Future<void> _syncCredentials({required bool hasHistory}) async {
+    if (_runtime case final AgyCredentialSync sync) {
+      final AgyCredentialSyncResult result;
+      try {
+        result = await sync.syncCredentials();
+      } on Object {
+        return;
+      }
+      final prevFingerprint = _credentialFingerprint;
+      final nextFingerprint = result.fingerprint;
+      if (nextFingerprint != null) _credentialFingerprint = nextFingerprint;
+      final fingerprintSwitched =
+          prevFingerprint != null &&
+          nextFingerprint != null &&
+          nextFingerprint != prevFingerprint;
+      final changed = result.changed || fingerprintSwitched;
+      final switched = result.switched || fingerprintSwitched;
+      if (!changed) return;
+      if (_connection != null) _dropConnection();
+      if (!switched) return;
+      _agySession = null;
+      _synced = null;
+      if (!hasHistory) return;
+      final account = result.account?.trim();
+      final masked = (account == null || account.isEmpty)
+          ? null
+          : maskEmail(account);
+      final entry = _store.append({
+        'type': 'system',
+        'subtype': 'account_switch',
+        'kernel': 'antigravity-acp',
+        'account': ?masked,
+      });
+      _emit({
+        'type': 'system',
+        'subtype': 'account_switch',
+        'kernel': 'antigravity-acp',
+        'account': ?masked,
+        'uuid': entry['uuid'] as String? ?? newUuid(),
+      });
+    }
+  }
+
   /// agy's session, on an agy started (or resumed) for it.
   Future<String> _session() {
     if (_open && _connection?.done == false && _agySession != null) {
@@ -1252,16 +1349,70 @@ class AgyTransportCore {
       brainDir: brainDir,
       swarmId: session,
       activeSince: DateTime.now(),
+      recordUsageSince: launch.resume != null ? _usageSince : null,
       onSnapshot: (snapshot) {
         if (_closed || _agySession != session) return;
+        final hadSwarm = _swarm != null;
         _swarm = snapshot;
+        if (hadSwarm || snapshot.hasActiveWorkers) {
+          _noteBackgroundActivity();
+        }
         _emit({
           'type': 'system',
           'subtype': 'swarm_update',
           'swarm': snapshot.toJson(),
         });
       },
+      onWorkerUsage: (events) {
+        if (_closed || _agySession != session) return;
+        if (events.isNotEmpty) _noteBackgroundActivity();
+        for (final event in events) {
+          _emitSubagentUsage(
+            source: 'swarm',
+            convId: event.conversationId,
+            agentId: 'swarm-worker:${event.memberName}',
+            agentType: event.memberName,
+            task: event.brief,
+            fallbackModel: event.memberModel,
+            usage: event.usage,
+          );
+        }
+      },
     )..startAsync();
+  }
+
+  void _emitSubagentUsage({
+    required String source,
+    required String convId,
+    required String agentId,
+    required String? agentType,
+    String? task,
+    String? fallbackModel,
+    required WorkerUsageEntry usage,
+  }) {
+    if (_closed || usage.totalTokens <= 0) return;
+    final model = (usage.model != null && usage.model!.isNotEmpty)
+        ? usage.model!
+        : (fallbackModel != null && fallbackModel.isNotEmpty)
+        ? fallbackModel
+        : (_model ?? 'antigravity');
+    _emit({
+      'type': 'system',
+      'subtype': 'agy_subagent_usage',
+      'source': source,
+      'conv_id': convId,
+      'agent_id': agentId,
+      if (agentType != null && agentType.isNotEmpty) 'agent_type': agentType,
+      if (task != null && task.isNotEmpty) 'task': task,
+      'step_index': usage.stepIndex,
+      if (usage.time != null && usage.time!.isNotEmpty) 'at': usage.time,
+      'model': model,
+      'input_tokens': usage.inputTokens,
+      'cache_read_tokens': usage.cacheReadTokens,
+      'cache_write_tokens': usage.cacheWriteTokens,
+      'output_tokens': usage.outputTokens,
+      'reasoning_tokens': usage.reasoningTokens,
+    });
   }
 
   /// What agy is told past its own prompt, as the session starts: how the
@@ -1572,17 +1723,12 @@ class AgyTransportCore {
   /// Whether [call] may go ahead: as the mode says, else as the user does.
   Future<bool> _allows(_Call call) async {
     final input = call.input;
-    if (_turn?.plan == true || _acpMode == 'plan') {
-      if (_turn?.plan == true && _planFile(call) != null) return true;
-      // The approval selection and saved allow rules belong to Agent mode.
-      return switch (call.acp.kind) {
-        'read' || 'search' || 'fetch' || 'think' => true,
-        _ => false,
-      };
-    }
+    if (call.edits && _planFile(call) != null) return true;
     if (_mode == 'bypassPermissions') return true;
     if (call.edits && (_mode == 'acceptEdits' || _mode == 'auto')) return true;
-    if (call.acp.kind case 'read' || 'search' || 'fetch') return true;
+    if (call.acp.kind case 'read' || 'search' || 'fetch' || 'think') {
+      return true;
+    }
     final command = input['command'] as String?;
     for (final rule in _allowed) {
       if (rule.tool != call.name) continue;
@@ -1614,6 +1760,12 @@ class AgyTransportCore {
       ],
     });
     if (answer == null || answer['behavior'] != 'allow') {
+      _emit({
+        'type': 'system',
+        'subtype': 'permission_denied',
+        'tool_use_id': call.claudeId,
+        'tool_name': call.name,
+      });
       if (call.edits) await _hook('PermissionDenied', call);
       return false;
     }
@@ -1621,7 +1773,17 @@ class AgyTransportCore {
       if (raw is! Map) continue;
       switch (raw['type']) {
         case 'setMode':
-          if (raw['mode'] case final String mode) _mode = mode;
+          if (raw['mode'] case final String mode) {
+            final changed = mode != _mode;
+            _mode = mode;
+            if (changed) {
+              _emit({
+                'type': 'system',
+                'subtype': 'status',
+                'permissionMode': _mode,
+              });
+            }
+          }
         case 'addRules' || 'replaceRules' when raw['behavior'] == 'allow':
           for (final rule in raw['rules'] as List? ?? const []) {
             if (rule case {'toolName': final String tool}) {
@@ -2195,14 +2357,47 @@ class AgyTransportCore {
         _subagentLogs.length >= 8) {
       return;
     }
-    _subagentLogs[call] = AgySubagentLog(brain, conversation, (steps) {
-      _emit({
-        'type': 'system',
-        'subtype': 'subagent_transcript',
-        'tool_use_id': call.claudeId,
-        'steps': [for (final step in steps) step.toJson()],
-      });
-    }, () => _subagentLogs.remove(call))..start();
+    String textOf(Object? value, String fallback) => switch (value) {
+      final String s when s.trim().isNotEmpty => s.trim(),
+      _ => fallback,
+    };
+    final description = textOf(
+      call.input['description'],
+      call.acp.title ?? 'Subagent',
+    );
+    final agentType = textOf(call.input['subagent_type'], description);
+    final prompt = textOf(call.input['prompt'], description);
+    _subagentLogs[call] = AgySubagentLog(
+      brain,
+      conversation,
+      (steps, totalTokens) {
+        _noteBackgroundActivity();
+        _emit({
+          'type': 'system',
+          'subtype': 'subagent_transcript',
+          'tool_use_id': call.claudeId,
+          'steps': [for (final step in steps) step.toJson()],
+        });
+      },
+      () {
+        _noteBackgroundActivity();
+        _subagentLogs.remove(call);
+      },
+      onUsage: (entries) {
+        if (_closed) return;
+        _noteBackgroundActivity();
+        for (final entry in entries) {
+          _emitSubagentUsage(
+            source: 'subagent',
+            convId: conversation,
+            agentId: call.claudeId,
+            agentType: agentType,
+            task: prompt,
+            usage: entry,
+          );
+        }
+      },
+    )..start();
   }
 
   void _stopSubagentLogs() {
@@ -2417,6 +2612,7 @@ class AgyTransportCore {
     final read = agyTaskOutputReader(brain, session, task);
     if (read == null) return;
     final watch = AgyTaskOutputWatch(read, (text) {
+      _noteBackgroundActivity();
       _emit({
         'type': 'system',
         'subtype': 'task_updated',
@@ -2425,11 +2621,13 @@ class AgyTransportCore {
       });
     });
     _taskOutputWatches[call] = watch;
+    _noteBackgroundActivity();
     watch.start();
   }
 
   void _detachBackground(_Call call, {required bool command, String? task}) {
     call.background = true;
+    _noteBackgroundActivity();
     _emit({
       'type': 'system',
       'subtype': 'task_started',
@@ -2459,6 +2657,7 @@ class AgyTransportCore {
     bool readFinalOutput = false,
   }) {
     if (!call.background) return;
+    _noteBackgroundActivity();
     final notification = <String, Object?>{
       'type': 'system',
       'subtype': 'task_notification',

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:baocode/chat/chat_session.dart';
 import 'package:baocode/kernel/agent_kernel.dart';
 import 'package:baocode/kernel/claude_code/claude_code_kernel.dart';
 import 'package:baocode/kernel/claude_code/claude_code_transport.dart';
@@ -1537,5 +1538,115 @@ void main() {
     expect((kernel as SelectsContextSize).contextSize.selected, '1m');
     expect(kernel.contextWindow, 200000);
     kernel.dispose();
+  });
+
+  test('model options are reused across repeated reads and refreshed when '
+      'providers or the selection change', () async {
+    final (:kernel, launches: _, clis: _, environments: _) = start(
+      providers,
+      const {},
+    );
+    final first = kernel.model.options;
+    for (var i = 0; i < 20; i++) {
+      expect(identical(kernel.model.options, first), isTrue);
+    }
+    expect(first.map((o) => o.id), contains('@gw/gpt-5'));
+
+    // A provider problem refreshes the options (new heading warning).
+    providers.reportError('gw', 'HTTP 401: bad key');
+    final warned = kernel.model.options;
+    expect(identical(warned, first), isFalse);
+    expect(
+      warned.firstWhere((o) => o.id == '@gw/gpt-5').group!.warning,
+      'HTTP 401: bad key',
+    );
+    expect(identical(kernel.model.options, warned), isTrue);
+
+    // Hiding Claude Code's own models refreshes too, and stays stable after.
+    await providers.setBuiltinHidden(true);
+    final hidden = kernel.model.options;
+    expect(hidden.map((o) => o.group?.id), isNot(contains(builtinProviderId)));
+    expect(identical(kernel.model.options, hidden), isTrue);
+
+    // Saving a provider with a new model publishes a refreshed list.
+    await providers.save(
+      const ModelProvider(
+        id: 'other2',
+        name: 'Other Two',
+        baseUrl: 'https://other2.example.com',
+        models: [ProviderModel(id: 'm2')],
+      ),
+    );
+    final extended = kernel.model.options;
+    expect(identical(extended, hidden), isFalse);
+    expect(extended.map((o) => o.id), contains('@other2/m2'));
+    kernel.dispose();
+  });
+
+  test('ChatSession reuses its model choice while unchanged and refreshes it '
+      'when the model or kernel changes', () async {
+    final (:kernel, launches: _, clis: _, environments: _) = start(
+      providers,
+      const {},
+    );
+    final descriptor = KernelDescriptor(
+      id: 'claude-code',
+      label: 'Claude Code',
+      icon: MockKernels.claudeCode.icon,
+      description: '',
+      create: (_) => kernel,
+    );
+    final other = ModelProviders.memory(
+      providers: [
+        const ModelProvider(
+          id: 'solo',
+          name: 'Solo',
+          baseUrl: 'https://solo.example.com',
+          models: [ProviderModel(id: 'only')],
+        ),
+      ],
+    );
+    final otherDescriptor = KernelDescriptor(
+      id: 'claude-code-other',
+      label: 'Claude Code Other',
+      icon: MockKernels.claudeCode.icon,
+      description: '',
+      create: (context) => ClaudeCodeKernel(
+        MockKernels.claudeCode,
+        context,
+        start: (_) async => FakeCli(),
+        providers: other,
+        providerEnvironment: (provider, model) async => const {},
+      ),
+    );
+    final session = ChatSession(
+      kernel: descriptor,
+      kernels: [descriptor, otherDescriptor],
+      kernelContext: const KernelContext(cwd: '/p'),
+      historyCount: 0,
+    );
+    addTearDown(session.dispose);
+
+    final choiceA = session.models;
+    expect(choiceA, isNotNull);
+    expect(identical(session.models, choiceA), isTrue);
+    expect(choiceA!.options.map((o) => o.id), contains('@gw/gpt-5'));
+
+    // Picking another model keeps the options list, refreshes the choice.
+    final options = choiceA.options;
+    choiceA.onSelected(options.firstWhere((o) => o.id == '@gw/gpt-5'));
+    final choiceB = session.models;
+    expect(identical(choiceB, choiceA), isFalse);
+    expect(identical(choiceB!.options, options), isTrue);
+    expect(choiceB.selected.id, '@gw/gpt-5');
+    expect(identical(session.models, choiceB), isTrue);
+    expect(session.selected(KernelChoiceKind.model), '@gw/gpt-5');
+
+    // Switching to another kernel offers that kernel's models at once.
+    session.setKernel(otherDescriptor);
+    final choiceC = session.models;
+    expect(identical(choiceC, choiceB), isFalse);
+    expect(choiceC!.options.map((o) => o.id), contains('@solo/only'));
+    expect(choiceC.options.map((o) => o.id), isNot(contains('@gw/gpt-5')));
   });
 }

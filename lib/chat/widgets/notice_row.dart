@@ -18,12 +18,17 @@ class NoticeRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = switch (item.compaction) {
-      final note? => note.describe(context.l10n),
-      null => item.text,
+    final text = switch (item) {
+      NoticeItem(compaction: final note?) => note.describe(context.l10n),
+      NoticeItem(:final accountSwitch?) => switch (accountSwitch.account) {
+        final account? when account.isNotEmpty =>
+          context.l10n.noticeAccountSwitch(accountSwitch.target, account),
+        _ => context.l10n.noticeAccountSwitchUnknown(accountSwitch.target),
+      },
+      _ => item.text,
     };
     switch (item.kind) {
-      case NoticeKind.compaction:
+      case NoticeKind.compaction || NoticeKind.accountSwitch:
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: LayoutBuilder(
@@ -49,7 +54,9 @@ class NoticeRow extends StatelessWidget {
                   Expanded(child: Divider(color: AppColors.partBorder)),
                   const SizedBox(width: dividerGap),
                   Icon(
-                    Icons.compress_rounded,
+                    item.kind == NoticeKind.accountSwitch
+                        ? Icons.swap_horiz_rounded
+                        : Icons.compress_rounded,
                     size: iconSize,
                     color: AppColors.textFaint,
                   ),

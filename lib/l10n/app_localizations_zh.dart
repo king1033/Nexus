@@ -2388,6 +2388,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get toolEdited => '已编辑';
 
   @override
+  String get toolEditFailed => '编辑失败';
+
+  @override
+  String get toolEditDenied => '编辑被拒';
+
+  @override
+  String get toolWriting => '正在写入';
+
+  @override
+  String get toolWrote => '已写入';
+
+  @override
+  String get toolWriteFailed => '写入失败';
+
+  @override
+  String get toolWriteDenied => '写入被拒';
+
+  @override
   String get toolRunning => '正在运行';
 
   @override
@@ -2800,6 +2818,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String noticeAccountSwitch(String target, String account) {
+    return '$target 账号已切换为 $account';
+  }
+
+  @override
+  String noticeAccountSwitchUnknown(String target) {
+    return '$target 账号已切换';
+  }
+
+  @override
   String get noticeCompacted => '对话已压缩';
 
   @override
@@ -3074,6 +3102,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get usageReservedForCompaction => '为压缩预留';
+
+  @override
+  String get usageCompactContext => '压缩上下文';
 
   @override
   String get usagePromptCache => '提示缓存';
@@ -4124,6 +4155,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get scmInitializeRepository => '初始化仓库';
 
   @override
+  String get scmRefusedOwnership =>
+      '当前打开的文件夹里有 Git 仓库，但 Git 拒绝读取：它的 .git 文件夹属于其他用户。重装系统、更换账户或从备份还原后会出现这种情况。出于安全考虑，Git 拒绝读取这类仓库（CVE-2022-24765）。';
+
+  @override
+  String get scmMarkSafe => '标记为安全并打开';
+
+  @override
+  String get scmMarkSafeConfirmTitle => '将这个仓库标记为安全？';
+
+  @override
+  String get scmMarkSafeConfirmAction => '确认标记为安全';
+
+  @override
+  String scmMarkSafeConfirmDetail(String path) {
+    return 'Git 会把这个文件夹原样加入 safe.directory：\n\n$path\n\n之后 Git 会信任该仓库的配置和钩子。只标记你信任的文件夹。';
+  }
+
+  @override
+  String get scmGitUnavailable => '源代码管理需要 Git，但 Git 无法运行。';
+
+  @override
   String get scmChanges => '更改';
 
   @override
@@ -4981,6 +5033,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get termStopAllTasks => '停止所有运行中的任务';
+
+  @override
+  String get termStopTaskUnsupported => '无法直接停止，请让 Agent 停止';
 
   @override
   String get termRunInNewTerminal => '在新终端中运行';
@@ -13759,6 +13814,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ustatQuotaDetail => 'Claude Code 自带模型这段时间用掉了多少订阅额度，按每次调用后记下的额度计算。';
+
+  @override
+  String ustatNextResetAt(String value) {
+    return '下次重置：$value';
+  }
 
   @override
   String get ustatQuotaFiveHour => '5 小时额度';

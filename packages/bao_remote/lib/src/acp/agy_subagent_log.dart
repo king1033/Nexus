@@ -2,31 +2,43 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:meta/meta.dart' show visibleForTesting;
+
 import 'agy_brain_files.dart';
 import 'swarm_model.dart';
-import 'swarm_watcher.dart' show readWorkerTranscriptTailSync;
+import 'swarm_watcher.dart' show readWorkerTranscriptTailWithUsageSync;
 
 typedef _Stamp = ({int size, DateTime modified});
 
 /// A live ordinary child already bound to a parent ACP tool. Disk frames
 /// supplement the card only; an apparent end on disk does not settle ACP.
 class AgySubagentLog {
-  AgySubagentLog(this._brain, this._child, this.onSteps, this.onStop);
+  AgySubagentLog(
+    this._brain,
+    this._child,
+    this.onSteps,
+    this.onStop, {
+    this.onUsage,
+  });
 
   final String _brain;
   final String _child;
-  final void Function(List<SwarmWorkerStep>) onSteps;
+  final void Function(List<SwarmWorkerStep> steps, int totalTokens) onSteps;
   final void Function() onStop;
-  static const _interval = Duration(seconds: 1);
-  static const _idleLimit = Duration(minutes: 1);
+  final void Function(List<WorkerUsageEntry> entries)? onUsage;
+  @visibleForTesting
+  static Duration interval = const Duration(seconds: 1);
+  @visibleForTesting
+  static Duration idleLimit = const Duration(minutes: 1);
   final _idle = Stopwatch();
   _Stamp? _stamp;
   Timer? _timer;
   bool _reading = false;
   bool _closed = false;
+  final Set<int> _reportedUsageSteps = {};
 
   void start() {
-    _timer = Timer.periodic(_interval, (_) => unawaited(_poll()));
+    _timer = Timer.periodic(interval, (_) => unawaited(_poll()));
     unawaited(_poll());
   }
 
@@ -39,7 +51,7 @@ class AgySubagentLog {
 
   Future<void> _poll() async {
     if (_closed || _reading) return;
-    if (_idle.elapsed >= _idleLimit) {
+    if (_idle.elapsed >= idleLimit) {
       dispose();
       onStop();
       return;
@@ -48,12 +60,17 @@ class AgySubagentLog {
     try {
       final frame = await _read(_brain, _child, _stamp);
       if (_closed || frame == null) return;
-      final (stamp, summary) = frame;
+      final (stamp, summary, usage) = frame;
       // A half-written or empty file must not clear already displayed steps.
       _stamp = stamp;
       if (!summary.hasTranscript) return;
       _idle.reset();
-      onSteps(summary.steps);
+      final fresh = <WorkerUsageEntry>[
+        for (final entry in usage)
+          if (_reportedUsageSteps.add(entry.stepIndex)) entry,
+      ];
+      if (fresh.isNotEmpty) onUsage?.call(fresh);
+      onSteps(summary.steps, summary.totalTokens);
       if (!summary.isWorking) {
         dispose();
         onStop();
@@ -71,11 +88,8 @@ class AgySubagentLog {
     _idle.stop();
   }
 
-  static Future<(_Stamp, MemberTranscriptSummary)?> _read(
-    String brain,
-    String child,
-    _Stamp? previous,
-  ) => Isolate.run(() {
+  static Future<(_Stamp, MemberTranscriptSummary, List<WorkerUsageEntry>)?>
+  _read(String brain, String child, _Stamp? previous) => Isolate.run(() {
     final file = resolveCanonicalAgyBrainFile(brain, [
       child,
       '.system_generated',
@@ -86,8 +100,11 @@ class AgySubagentLog {
     final stat = file.statSync();
     if (stat.type != FileSystemEntityType.file) return null;
     final stamp = (size: stat.size, modified: stat.modified);
-    return stamp == previous
-        ? null
-        : (stamp, readWorkerTranscriptTailSync(file, includeToolKeys: true));
+    if (stamp == previous) return null;
+    final tail = readWorkerTranscriptTailWithUsageSync(
+      file,
+      includeToolKeys: true,
+    );
+    return (stamp, tail.summary, tail.usage);
   });
 }

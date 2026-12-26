@@ -866,6 +866,57 @@ void main() {
       ));
     });
 
+    test('todos skipped and failed keep their marks in the step text', () {
+      final transcript = Transcript();
+      var seq = 0;
+      final translator = ClaudeTranslator(
+        emit: transcript.apply,
+        nextSeq: () => ++seq,
+      )..turnId = '11111111-1111-4111-8111-111111111111';
+      translator
+        ..translate({
+          'type': 'assistant',
+          'parent_tool_use_id': null,
+          'message': {
+            'id': 'msg-todo',
+            'role': 'assistant',
+            'content': [
+              {
+                'type': 'tool_use',
+                'id': 't1',
+                'name': 'TodoWrite',
+                'input': {
+                  'todos': [
+                    {'content': 'Read it', 'status': 'completed'},
+                    {'content': 'Bench it', 'status': 'skipped'},
+                    {'content': 'Lint it', 'status': 'failed'},
+                    {'content': 'Test it', 'status': 'pending'},
+                  ],
+                },
+              },
+            ],
+          },
+        })
+        ..translate({
+          'type': 'user',
+          'parent_tool_use_id': null,
+          'message': {
+            'role': 'user',
+            'content': [
+              {
+                'type': 'tool_result',
+                'tool_use_id': 't1',
+                'content': 'Todos have been modified successfully.',
+              },
+            ],
+          },
+        });
+      final item = [
+        for (var i = 0; i < transcript.length; i++) transcript.itemAt(i),
+      ].whereType<ToolCallItem>().single;
+      expect(item.output, '☒ Read it\n⊘ Bench it\n✕ Lint it\n☐ Test it');
+    });
+
     test('a workflow is a card, its subagents in it as they go (#836)', () {
       final transcript = Transcript();
       var seq = 0;
@@ -2189,12 +2240,10 @@ See the report.
       final transcript = Transcript();
       var seq = 0;
       const usage = TurnUsage(outputTokens: 27);
-      final translator =
-          ClaudeTranslator(emit: transcript.apply, nextSeq: () => ++seq)
-            ..replaying = true
-            ..keptTurns = const {
-              'a2': (worked: Duration(seconds: 4), usage: usage),
-            };
+      final translator = ClaudeTranslator(
+        emit: transcript.apply,
+        nextSeq: () => ++seq,
+      )..replaying = true;
       Map<String, Object?> line(
         String type,
         String id,
@@ -2242,23 +2291,85 @@ See the report.
       }
       translator.endReplay();
       expect(transcript.length, 5);
-      expect(
-        (transcript.itemAt(0) as UserMessageItem).worked,
-        const Duration(seconds: 2),
-      );
+      final prompt = transcript.itemAt(0) as UserMessageItem;
+      // The background notification continued p1's turn: the prompt is timed
+      // through the continuation's reply.
+      expect(prompt.worked, const Duration(seconds: 16));
       final answers = [
         for (var i = 1; i < 5; i++) transcript.itemAt(i) as AssistantTextItem,
       ];
-      expect(answers.map((item) => item.finalReply), everyElement(isTrue));
-      expect(answers.map((item) => item.unprompted), [false, true, true, true]);
+      expect(answers.map((item) => item.finalReply), [false, true, true, true]);
+      expect(answers.map((item) => item.unprompted), [
+        false,
+        false,
+        true,
+        true,
+      ]);
       expect(answers.map((item) => item.worked), [
         null,
-        const Duration(seconds: 4),
+        null,
         const Duration(seconds: 5),
         null,
       ]);
-      expect(answers[1].usage, usage);
+      expect(answers[1].usage, isNull);
       expect(answers[3].at, isNull);
+
+      // Kept stats of a continued prompt are restored on the prompt itself.
+      final keptTranscript = Transcript();
+      var keptSeq = 0;
+      final keptTranslator =
+          ClaudeTranslator(emit: keptTranscript.apply, nextSeq: () => ++keptSeq)
+            ..replaying = true
+            ..keptTurns = const {
+              'p1': (worked: Duration(seconds: 4), usage: usage),
+            };
+      for (final message in [
+        line('user', 'p1', 0, 'Run the task'),
+        said('a1', 2),
+        line('user', 'n1', 10, '<task-notification>'),
+        said('a2', 16),
+      ]) {
+        keptTranslator.translate(message);
+      }
+      keptTranslator.endReplay();
+      final keptPrompt = keptTranscript.itemAt(0) as UserMessageItem;
+      expect(keptPrompt.worked, const Duration(seconds: 4));
+      expect(keptPrompt.usage, usage);
+      expect(
+        (keptTranscript.itemAt(1) as AssistantTextItem).finalReply,
+        isFalse,
+      );
+      final keptReply = keptTranscript.itemAt(2) as AssistantTextItem;
+      expect(keptReply.finalReply, isTrue);
+      expect(keptReply.unprompted, isFalse);
+      expect(keptReply.worked, isNull);
+      expect(keptReply.usage, isNull);
+
+      // Without a preceding prompt, a hidden trigger keeps stats on its own
+      // reply, by the reply's uuid.
+      final followTranscript = Transcript();
+      var followSeq = 0;
+      final followTranslator =
+          ClaudeTranslator(
+              emit: followTranscript.apply,
+              nextSeq: () => ++followSeq,
+            )
+            ..replaying = true
+            ..keptTurns = const {
+              'a2': (worked: Duration(seconds: 4), usage: usage),
+            };
+      for (final message in [
+        line('user', 'n2', 20, 'Hidden delivery', origin: 'teammate-message'),
+        said('a2', 25),
+      ]) {
+        followTranslator.translate(message);
+      }
+      followTranslator.endReplay();
+      final follow = followTranscript.itemAt(0) as AssistantTextItem;
+      expect(follow.finalReply, isTrue);
+      expect(follow.unprompted, isTrue);
+      expect(follow.worked, const Duration(seconds: 4));
+      expect(follow.usage, usage);
     });
 
     test('translating a message twice changes nothing', () {
@@ -3204,6 +3315,105 @@ See the report.
         kernel.dispose();
       },
     );
+
+    test('sending /swarm while in Plan mode exits Plan automatically and '
+        'starts the awaited plan', () async {
+      final cli = FakeCli();
+      final (:kernel, :transcript, events: _) = claude(
+        cli,
+        context: KernelContext(
+          cwd: '/p',
+          settings: const {'mode': 'plan', 'permission': 'bypassPermissions'},
+        ),
+      );
+      kernel.prepare();
+      await pumpEventQueue();
+      expect(kernel.mode.selected, 'plan');
+      expect(kernel.permission.selected, 'bypassPermissions');
+      kernel.send(const KernelTurn(id: 'u1', text: 'Plan it'));
+      await pumpEventQueue();
+      const planFile = '/home/me/.claude/plans/small-steps.md';
+      void said(String id, String name, Map<String, Object?> input) =>
+          cli.push({
+            'type': 'assistant',
+            'parent_tool_use_id': null,
+            'message': {
+              'id': 'msg-$id',
+              'role': 'assistant',
+              'content': [
+                {'type': 'tool_use', 'id': id, 'name': name, 'input': input},
+              ],
+            },
+          });
+      void result(String id, String content, {bool error = false}) => cli.push({
+        'type': 'user',
+        'parent_tool_use_id': null,
+        'message': {
+          'role': 'user',
+          'content': [
+            {
+              'type': 'tool_result',
+              'tool_use_id': id,
+              'content': content,
+              'is_error': error,
+            },
+          ],
+        },
+      });
+      said('w1', 'Write', {
+        'file_path': planFile,
+        'content': '# Plan\n\n1. Do work',
+      });
+      result('w1', 'ok');
+      said('x1', 'ExitPlanMode', {'plan': '# Plan\n\n1. Do work'});
+      cli.push({
+        'type': 'control_request',
+        'request_id': 'r-plan',
+        'request': {
+          'subtype': 'can_use_tool',
+          'tool_name': 'ExitPlanMode',
+          'input': {'plan': '# Plan\n\n1. Do work'},
+        },
+      });
+      await pumpEventQueue();
+      expect(cli.responses.last['message'], ClaudeTranslator.planPresented);
+      result('x1', ClaudeTranslator.planPresented, error: true);
+      await pumpEventQueue();
+      expect(
+        transcript.liveItems
+            .map((entry) => entry.$2)
+            .whereType<PlanItem>()
+            .single
+            .status,
+        PlanStatus.awaiting,
+      );
+      final before = cli.requests('set_permission_mode').length;
+      kernel.send(const KernelTurn(id: 'u2', text: '/swarm execute plan'));
+      await pumpEventQueue();
+      expect(kernel.mode.selected, 'agent');
+      expect(kernel.permission.selected, 'bypassPermissions');
+      expect(
+        cli.requests('set_permission_mode').skip(before).map((r) => r['mode']),
+        ['acceptEdits'],
+      );
+      final content = (cli.users.last['message'] as Map)['content'] as List;
+      expect(content, [
+        {'type': 'text', 'text': ClaudeTranslator.planStartedNote(planFile)},
+        {'type': 'text', 'text': '/swarm execute plan'},
+      ]);
+      // The started message replayed: the awaited plan is approved.
+      cli.push({...cli.users.last, 'isReplay': true});
+      await pumpEventQueue();
+      expect(
+        transcript.liveItems
+            .map((entry) => entry.$2)
+            .whereType<PlanItem>()
+            .single
+            .status,
+        PlanStatus.approved,
+      );
+      kernel.dispose();
+    });
 
     test('a plan sent rather than written, in plan mode the model entered '
         'from Agent, is put to the user all the same', () async {
@@ -4589,6 +4799,125 @@ See the report.
       kernel.dispose();
     });
 
+    test('in-turn task_notification does not leak onto later unprompted turns '
+        'and interrupted continuations preserve combined TurnStats', () async {
+      final kept = _KeptTurns();
+      ClaudeCodeKernel.turnStats = kept;
+      addTearDown(() => ClaudeCodeKernel.turnStats = null);
+
+      final cli = FakeCli();
+      final (:kernel, transcript: _, :events) = claude(cli);
+      Future<void> push(Map<String, Object?> message) async {
+        cli.push(message);
+        await pumpEventQueue();
+      }
+
+      // 1. A task_notification consumed inside an active turn must not cause a
+      // later unrelated unprompted wake-up (e.g. a scheduled job) to continue
+      // the finished prompt.
+      kernel.send(const KernelTurn(id: 'u1', text: 'first'));
+      await pumpEventQueue();
+      await push({
+        'type': 'system',
+        'subtype': 'init',
+        'session_id': 'sess-cont-edge',
+      });
+      await push({
+        'type': 'system',
+        'subtype': 'task_notification',
+        'task_id': 'in-turn',
+        'status': 'completed',
+      });
+      await push({
+        'type': 'result',
+        'subtype': 'success',
+        'is_error': false,
+        'duration_ms': 3000,
+        'usage': {'input_tokens': 1000, 'output_tokens': 50},
+      });
+
+      // Subagent-scoped <task-notification> while idle must also be ignored.
+      await push({
+        'type': 'user',
+        'parent_tool_use_id': 'sub-1',
+        'origin': {'kind': 'task-notification'},
+        'message': {
+          'role': 'user',
+          'content': '<task-notification><status>completed</status></task-notification>',
+        },
+      });
+      await push({
+        'type': 'system',
+        'subtype': 'status',
+        'status': 'requesting',
+        'uuid': 'sched-1',
+      });
+      final schedTurn = events.whereType<TurnStarted>().last;
+      expect(schedTurn.turnId, 'sched-1');
+      expect(schedTurn.continuesTurnId, isNull);
+      await push({
+        'type': 'result',
+        'subtype': 'success',
+        'is_error': false,
+        'duration_ms': 1000,
+      });
+
+      // 2. An idle task_notification continues u1, and if that continuation is
+      // interrupted, TurnStats still persists the combined duration & usage
+      // rather than wiping u1's first segment.
+      await push({
+        'type': 'system',
+        'subtype': 'task_notification',
+        'task_id': 'bg-2',
+        'status': 'completed',
+      });
+      await push({
+        'type': 'system',
+        'subtype': 'status',
+        'status': 'requesting',
+        'uuid': 'cont-1',
+      });
+      final contTurn = events.whereType<TurnStarted>().last;
+      expect(contTurn.turnId, 'cont-1');
+      expect(contTurn.continuesTurnId, 'u1');
+      await push({
+        'type': 'result',
+        'subtype': 'error_during_execution',
+        'is_error': false,
+        'duration_ms': 2000,
+        'usage': {'input_tokens': 500, 'output_tokens': 25},
+      });
+
+      final persisted = kept.sessions['sess-cont-edge']?['u1'];
+      expect(persisted?.worked, const Duration(seconds: 5));
+      expect(persisted?.usage?.inputTokens, 1500);
+      expect(persisted?.usage?.outputTokens, 75);
+
+      // After interruption, _lastPromptTurnId is cleared so another idle
+      // task_notification does not attach back to u1.
+      await push({
+        'type': 'system',
+        'subtype': 'task_notification',
+        'task_id': 'bg-3',
+        'status': 'completed',
+      });
+      await push({
+        'type': 'system',
+        'subtype': 'status',
+        'status': 'requesting',
+        'uuid': 'after-interrupt',
+      });
+      expect(events.whereType<TurnStarted>().last.continuesTurnId, isNull);
+      await push({
+        'type': 'result',
+        'subtype': 'success',
+        'is_error': false,
+        'duration_ms': 500,
+      });
+
+      kernel.dispose();
+    });
+
     test('out of view while it starts, the process is freed once started; '
         'a title waiting is taken first, a message sent meanwhile answered '
         'first', () async {
@@ -5327,6 +5656,14 @@ See the report.
       expect(calls.first.toolCalls, isNotEmpty);
       // The plan's limits, told between them.
       expect(calls.last.quota, isNotEmpty);
+      expect(
+        calls.last.quotaResetsAt['five_hour']?.millisecondsSinceEpoch,
+        1790540400000,
+      );
+      expect(
+        calls.last.quotaResetsAt['seven_day']?.millisecondsSinceEpoch,
+        1790845200000,
+      );
       // What the CLI said they cost (its modelUsage's costUSD).
       expect(
         UsagePrices().costOf(calls).byCurrency['USD'],

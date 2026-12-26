@@ -61,14 +61,29 @@ class RpcError {
     IdeFileAccessDeniedException(:final path) => _typed(error, 'accessDenied', {
       'path': path,
     }),
+    // Before the base: `runGit` throws this on the host when Git is not
+    // installed there, and the welcome screen decides on it (Install Git,
+    // not Initialize Repository). The refusal needs no case of its own:
+    // the service probes for it here, where the screen is.
+    IdeGitUnavailableException(:final message, :final notInstalled) => _typed(
+      error,
+      'gitUnavailable',
+      {'message': message, if (notInstalled) 'notInstalled': true},
+    ),
     IdeGitException(:final message) => _typed(error, 'git', {
       'message': message,
     }),
-    AgyUnavailable(:final message, :final notInstalled, :final signIn) =>
+    AgyUnavailable(
+      :final message,
+      :final notInstalled,
+      :final signIn,
+      :final detail,
+    ) =>
       _typed(error, 'agyUnavailable', {
         'message': message,
         'notInstalled': notInstalled,
         'signIn': signIn,
+        'detail': ?detail,
       }),
     ClaudeNotInstalled(:final message, :final detail) => _typed(
       error,
@@ -159,10 +174,15 @@ class RpcError {
       'exists' => IdeFileExistsException(path()),
       'accessDenied' => IdeFileAccessDeniedException(path()),
       'git' => IdeGitException(text()),
+      'gitUnavailable' => IdeGitUnavailableException(
+        text(),
+        notInstalled: data['notInstalled'] == true,
+      ),
       'agyUnavailable' => AgyUnavailable(
         text(),
         notInstalled: data['notInstalled'] == true,
         signIn: data['signIn'] == true,
+        detail: data['detail'] as String?,
       ),
       'claudeNotInstalled' => ClaudeNotInstalled(
         text(),

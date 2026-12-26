@@ -5,6 +5,7 @@ import '../../chat/floating/floating_layer.dart';
 import '../../chat/floating/floating_placement.dart';
 import '../../chat/floating/floating_registry.dart';
 import '../../chat/widgets/hover_builder.dart';
+import '../../ide/ide_menu.dart' show IdeMenuColors;
 import '../../l10n/l10n.dart';
 import '../../sidebar/sidebar.dart';
 import '../../theme/app_theme.dart';
@@ -271,10 +272,15 @@ class _MenuRow extends StatelessWidget {
       cursor: SystemMouseCursors.basic,
       builder: (context, hovered) {
         hovered = hovered || selected;
-        // As upstream's menus: the hovered item selected.
-        final foreground =
-            colors[hovered ? 'menu.selectionForeground' : 'menu.foreground'];
-        final outline = hovered ? colors.get('menu.selectionBorder') : null;
+        // As IdeMenu: hovered items use subtle list hover styling rather than
+        // saturated menu.selectionBackground, reserving selectionBorder for
+        // high contrast themes.
+        final foreground = hovered
+            ? IdeMenuColors.selectionForeground
+            : IdeMenuColors.foreground;
+        final outline = hovered && colors.highContrast
+            ? IdeMenuColors.selectionBorder
+            : null;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => onSelected(item),
@@ -283,7 +289,7 @@ class _MenuRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
               color: hovered
-                  ? colors['menu.selectionBackground']
+                  ? IdeMenuColors.selectionBackground
                   : Colors.transparent,
               borderRadius: BorderRadius.circular(5),
             ),

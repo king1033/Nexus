@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'acp_connection.dart';
 import 'agy_quota.dart';
 
@@ -143,6 +145,75 @@ List<AgyModel> parseAgyModels(String output) {
 }
 
 /// agy could not be run: not installed, not signed in, or failing.
+/// Outcome of synchronizing the local Antigravity credential identity.
+class AgyCredentialSyncResult {
+  const AgyCredentialSyncResult({
+    required this.changed,
+    this.switched = false,
+    this.account,
+    this.fingerprint,
+  });
+
+  static const unchanged = AgyCredentialSyncResult(changed: false);
+
+  /// Whether cached account models or quota were dropped because the active
+  /// account changed.
+  final bool changed;
+
+  /// Whether this was an account switch from a previously observed account
+  /// rather than the first observation.
+  final bool switched;
+
+  /// The active account's email, if available in the credential.
+  final String? account;
+
+  /// Stable opaque fingerprint of the current credential (e.g. SHA-256 of
+  /// account + refresh token, or keychain modification stamp).
+  final String? fingerprint;
+}
+
+/// Optional capability on an [AgyRuntime] to detect local credential switches
+/// without prompting the user.
+abstract interface class AgyCredentialSync {
+  Future<AgyCredentialSyncResult> syncCredentials();
+}
+
+/// Masks an email address for UI notices (e.g. `alice.smith@gmail.com` ->
+/// `al***th@gmail.com`, `bob@gmail.com` -> `b***@gmail.com`).
+String maskEmail(String email) {
+  final trimmed = email.trim();
+  final at = trimmed.indexOf('@');
+  if (at <= 0 || at >= trimmed.length - 1) return trimmed;
+  final local = trimmed.substring(0, at);
+  final domain = trimmed.substring(at);
+  final masked = switch (local.length) {
+    <= 3 => '${local[0]}***',
+    4 => '${local[0]}***${local[3]}',
+    _ => '${local.substring(0, 2)}***${local.substring(local.length - 2)}',
+  };
+  return '$masked$domain';
+}
+
+/// Extracts the `email` claim from a JWT `id_token` payload (used by third-party
+/// account switchers such as Cockpit Tools that store `id_token` instead of
+/// `id_token_email`). Does not verify signatures or retain the token.
+String? extractJwtEmail(Object? token) {
+  if (token is! String) return null;
+  final parts = token.trim().split('.');
+  if (parts.length < 2 || parts[1].isEmpty) return null;
+  try {
+    final normalized = base64Url.normalize(parts[1]);
+    final decoded = jsonDecode(utf8.decode(base64Url.decode(normalized)));
+    if (decoded is Map && decoded['email'] is String) {
+      final email = (decoded['email'] as String).trim();
+      return email.isEmpty ? null : email;
+    }
+  } on Object {
+    // Ignore malformed JWT payloads.
+  }
+  return null;
+}
+
 class AgyUnavailable implements Exception {
   const AgyUnavailable(
     this.message, {

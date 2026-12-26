@@ -2462,6 +2462,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get toolEdited => 'Edited';
 
   @override
+  String get toolEditFailed => 'Edit failed';
+
+  @override
+  String get toolEditDenied => 'Edit denied';
+
+  @override
+  String get toolWriting => 'Writing';
+
+  @override
+  String get toolWrote => 'Wrote';
+
+  @override
+  String get toolWriteFailed => 'Write failed';
+
+  @override
+  String get toolWriteDenied => 'Write denied';
+
+  @override
   String get toolRunning => 'Running';
 
   @override
@@ -2885,6 +2903,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeAccountSwitch(String target, String account) {
+    return '$target account switched to $account';
+  }
+
+  @override
+  String noticeAccountSwitchUnknown(String target) {
+    return '$target account switched';
+  }
+
+  @override
   String get noticeCompacted => 'Conversation compacted';
 
   @override
@@ -3174,6 +3202,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usageReservedForCompaction => 'Reserved for compaction';
+
+  @override
+  String get usageCompactContext => 'Compact context';
 
   @override
   String get usagePromptCache => 'Prompt cache';
@@ -4376,6 +4407,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get scmInitializeRepository => 'Initialize Repository';
 
   @override
+  String get scmRefusedOwnership =>
+      'The folder currently open has a Git repository that Git refuses to read: its .git folder is owned by another user. This happens after reinstalling the system, switching accounts, or restoring from a backup. Git refuses such repositories for security (CVE-2022-24765).';
+
+  @override
+  String get scmMarkSafe => 'Mark Repository as Safe';
+
+  @override
+  String get scmMarkSafeConfirmTitle => 'Mark this repository as safe?';
+
+  @override
+  String get scmMarkSafeConfirmAction => 'Mark as Safe';
+
+  @override
+  String scmMarkSafeConfirmDetail(String path) {
+    return 'Git will add this exact folder to its safe.directory list:\n\n$path\n\nGit will then trust this repository\'s configuration and hooks. Only mark a folder you trust.';
+  }
+
+  @override
+  String get scmGitUnavailable =>
+      'Source Control needs Git, and Git could not be run.';
+
+  @override
   String get scmChanges => 'Changes';
 
   @override
@@ -5308,6 +5361,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get termStopAllTasks => 'Stop All Running Tasks';
+
+  @override
+  String get termStopTaskUnsupported =>
+      'Cannot stop directly; ask the agent to stop it';
 
   @override
   String get termRunInNewTerminal => 'Run in New Terminal';
@@ -14576,6 +14633,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get ustatQuotaDetail =>
       'How much of the plan\'s limits Claude Code\'s own models took in this time, from the limits as they stood after each call.';
+
+  @override
+  String ustatNextResetAt(String value) {
+    return 'Next reset: $value';
+  }
 
   @override
   String get ustatQuotaFiveHour => '5-hour limit';

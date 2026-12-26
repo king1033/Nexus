@@ -64,7 +64,7 @@ void main() {
     final old = _call(now, input: 100);
     final calls = [
       for (final call in [hit, miss, absent, old])
-        UsageCall.fromJson(call.toJson())!.brief.withQuota(const {}),
+        UsageCall.fromJson(call.toJson())!.brief.withQuota(const {}, const {}),
     ];
     expect(calls.map((c) => c.cacheReported), [null, true, false, null]);
     final summary = UsageSummary.of(calls, const UsageFilter(), now: now);

@@ -161,7 +161,7 @@ class ToolCallRow extends StatelessWidget {
     return FileOpenRequest(
       full,
       range: kind == ToolKind.read ? FileLineRange.parseDetail(detail) : null,
-      diff: kind == ToolKind.edit,
+      diff: kind == ToolKind.edit && status == ToolStatus.succeeded,
     );
   }
 
@@ -215,12 +215,22 @@ class ToolCallRow extends StatelessWidget {
               if (hasImages) StepThumbnails(images: _images, shown: !expanded),
             ],
           );
+    final toolStep = label == null && todo == null
+        ? localizedToolStep(
+            tool,
+            input,
+            target,
+            status: status,
+            l10n: context.l10n,
+          )
+        : null;
     Widget buildHeader(Widget? icon) => StepHeader(
       verb:
           label ??
           todo?.verb ??
+          toolStep?.verb ??
           toolVerb(kind, status: status, l10n: context.l10n),
-      object: todo?.object ?? target,
+      object: todo?.object ?? toolStep?.object ?? target,
       detail: todo?.detail ?? detail,
       running: _running,
       expanded: expanded,
@@ -280,6 +290,16 @@ class ToolCallRow extends StatelessWidget {
                   BlendMode.srcIn,
                 ),
               ),
+            ToolKind.edit when status == ToolStatus.failed => Icon(
+              Icons.error_outline_rounded,
+              size: 14,
+              color: themeColors['testing.iconFailed'],
+            ),
+            ToolKind.edit when status == ToolStatus.denied => Icon(
+              Icons.block_rounded,
+              size: 14,
+              color: themeColors['editorWarning.foreground'],
+            ),
             _ => null,
           });
     // A file read or edit shows only its name: the whole path on hover.
@@ -527,6 +547,45 @@ final _taskLine = RegExp(r'^#\S+ \[(\w+)\] (.+)$');
   return verb == null ? null : (verb: verb, object: target, detail: null);
 }
 
+/// [tool]'s own words for what it did or does, where they depend on the
+/// tool rather than only its [ToolKind] (e.g. Write and Edit, and their
+/// failed and denied states); null when [kind]'s words do.
+({String verb, String object})? localizedToolStep(
+  String? tool,
+  Map<String, Object?> input,
+  String target, {
+  ToolStatus status = ToolStatus.succeeded,
+  AppLocalizations? l10n,
+}) {
+  final s = l10n ?? englishLocalizations;
+  final running = status == ToolStatus.running;
+  switch (tool) {
+    case 'Write':
+      return (
+        verb: running
+            ? s.toolWriting
+            : status == ToolStatus.succeeded
+            ? s.toolWrote
+            : status == ToolStatus.denied
+            ? s.toolWriteDenied
+            : s.toolWriteFailed,
+        object: target,
+      );
+    case 'Edit' || 'MultiEdit' || 'NotebookEdit':
+      return (
+        verb: running
+            ? s.toolEditing
+            : status == ToolStatus.succeeded
+            ? s.toolEdited
+            : status == ToolStatus.denied
+            ? s.toolEditDenied
+            : s.toolEditFailed,
+        object: target,
+      );
+  }
+  return null;
+}
+
 /// What a kind of tool call did, or does while running, as its [status]
 /// says; in [l10n]'s language (English when null).
 String toolVerb(
@@ -541,7 +600,14 @@ String toolVerb(
     ToolKind.grep => running ? s.toolGrepping : s.toolGrepped,
     ToolKind.listDir => running ? s.toolListing : s.toolListed,
     ToolKind.search => running ? s.toolSearching : s.toolSearched,
-    ToolKind.edit => running ? s.toolEditing : s.toolEdited,
+    ToolKind.edit =>
+      running
+          ? s.toolEditing
+          : status == ToolStatus.succeeded
+          ? s.toolEdited
+          : status == ToolStatus.denied
+          ? s.toolEditDenied
+          : s.toolEditFailed,
     ToolKind.command => running ? s.toolRunning : s.toolRan,
     ToolKind.web => running ? s.toolFetching : s.toolFetched,
     ToolKind.agent => s.toolAgent,

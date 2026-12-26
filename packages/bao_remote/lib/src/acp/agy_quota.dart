@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 class AgyQuota {
   const AgyQuota(this.groups);
@@ -119,5 +120,38 @@ Map<String, Object?>? _decodeObject(String text) {
     return value is Map<String, Object?> ? value : null;
   } on FormatException {
     return null;
+  }
+}
+
+final _networkAuthError = RegExp(
+  r'token (?:refresh|validation) failed due to network error',
+  caseSensitive: false,
+);
+
+/// Whether an `agy --log-file` log recorded a transient network failure while
+/// refreshing or validating the cached OAuth token (so a generic sign-in prompt
+/// on stderr or stdout does not clear the signed-in state).
+bool hasAgyNetworkAuthError(String log) => _networkAuthError.hasMatch(log);
+
+/// Reads a bounded tail of the `agy --log-file` at [path] and reports whether
+/// it recorded a transient network failure while refreshing or validating the
+/// cached OAuth token.
+bool agyLogHasNetworkAuthError(String path) {
+  try {
+    final file = File(path);
+    if (!file.existsSync()) return false;
+    final input = file.openSync();
+    try {
+      const limit = 256 * 1024;
+      final size = input.lengthSync();
+      input.setPositionSync(size > limit ? size - limit : 0);
+      return hasAgyNetworkAuthError(
+        utf8.decode(input.readSync(limit), allowMalformed: true),
+      );
+    } finally {
+      input.closeSync();
+    }
+  } on FileSystemException {
+    return false;
   }
 }

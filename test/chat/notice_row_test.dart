@@ -37,9 +37,10 @@ const _early = NoticeItem(
   ),
 );
 
-Widget _wrap(Widget child, {String? fontFamily}) {
+Widget _wrap(Widget child, {String? fontFamily, Locale? locale}) {
   final theme = buildAppTheme();
   return MaterialApp(
+    locale: locale,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     theme: theme.copyWith(
@@ -49,20 +50,24 @@ Widget _wrap(Widget child, {String? fontFamily}) {
   );
 }
 
-void _expectCentered(WidgetTester tester, double width) {
+void _expectCentered(
+  WidgetTester tester,
+  double width, {
+  IconData icon = Icons.compress_rounded,
+}) {
   final row = tester.getRect(find.byType(NoticeRow));
   final dividers = find.byType(Divider);
   expect(dividers, findsNWidgets(2));
   final left = tester.getRect(dividers.first);
   final right = tester.getRect(dividers.last);
-  final icon = tester.getRect(find.byIcon(Icons.compress_rounded));
+  final iconRect = tester.getRect(find.byIcon(icon));
   final text = tester.getRect(find.byType(Text));
   expect(row.width, width);
   expect(left.left, closeTo(row.left, 0.5));
   expect(right.right, closeTo(row.right, 0.5));
   expect(left.width, closeTo(right.width, 0.5));
   expect(left.width, greaterThan(0));
-  expect((icon.left + text.right) / 2, closeTo(row.center.dx, 0.5));
+  expect((iconRect.left + text.right) / 2, closeTo(row.center.dx, 0.5));
 }
 
 void main() {
@@ -94,6 +99,61 @@ void main() {
     expect(tester.getSize(label).height, greaterThan(24));
     expect(tester.widget<Text>(label).textAlign, TextAlign.center);
     _expectCentered(tester, 250);
+  });
+
+  testWidgets('account-switch divider shows the localized masked account', (
+    tester,
+  ) async {
+    const item = NoticeItem(
+      NoticeKind.accountSwitch,
+      'Antigravity ACP account switched to al***th@gmail.com',
+      accountSwitch: AccountSwitchNote(
+        target: 'Antigravity ACP',
+        account: 'al***th@gmail.com',
+      ),
+    );
+    await tester.pumpWidget(
+      _wrap(
+        const Center(
+          child: SizedBox(width: 600, child: NoticeRow(item: item)),
+        ),
+        locale: const Locale('en'),
+      ),
+    );
+    _expectCentered(tester, 600, icon: Icons.swap_horiz_rounded);
+    expect(
+      find.text('Antigravity ACP account switched to al***th@gmail.com'),
+      findsOneWidget,
+    );
+    expect(find.byIcon(Icons.swap_horiz_rounded), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrap(
+        const Center(
+          child: SizedBox(width: 600, child: NoticeRow(item: item)),
+        ),
+        locale: const Locale('zh'),
+      ),
+    );
+    expect(
+      find.text('Antigravity ACP 账号已切换为 al***th@gmail.com'),
+      findsOneWidget,
+    );
+
+    const unknown = NoticeItem(
+      NoticeKind.accountSwitch,
+      'Antigravity ACP account switched',
+      accountSwitch: AccountSwitchNote(target: 'Antigravity ACP'),
+    );
+    await tester.pumpWidget(
+      _wrap(
+        const Center(
+          child: SizedBox(width: 600, child: NoticeRow(item: unknown)),
+        ),
+        locale: const Locale('en'),
+      ),
+    );
+    expect(find.text('Antigravity ACP account switched'), findsOneWidget);
   });
 
   final out = Platform.environment['SHOTS'];
