@@ -22,6 +22,7 @@ migrate_working_dir/
 .cursor/
 .claude/settings.local.json
 .tmp/
+.homegraph/
 
 # Local acceptance archives. The archive index is tracked separately.
 /docs/archive/acceptance-artifacts/
