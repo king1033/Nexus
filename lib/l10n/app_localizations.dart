@@ -4760,6 +4760,12 @@ abstract class AppLocalizations {
   /// **'By the Way'**
   String get chatQuoteAside;
 
+  /// Over a link selected in the conversation: opens it in the default browser or mail app.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get chatOpenLink;
+
   /// Shown in place of a long paste kept in a file that has since gone.
   ///
   /// In en, this message translates to:
@@ -7022,6 +7028,60 @@ abstract class AppLocalizations {
   /// **'Refresh'**
   String get commonRefresh;
 
+  /// No description provided for @scmRefreshCurrentRepository.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh Current Repository Status'**
+  String get scmRefreshCurrentRepository;
+
+  /// No description provided for @scmRescanProjectRepositories.
+  ///
+  /// In en, this message translates to:
+  /// **'Rescan Project Repositories'**
+  String get scmRescanProjectRepositories;
+
+  /// No description provided for @scmRescanningProjectRepositories.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning project repositories…'**
+  String get scmRescanningProjectRepositories;
+
+  /// No description provided for @scmRescanProjectRepositoriesTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Find Git repositories in the open project folders and update the repository list.'**
+  String get scmRescanProjectRepositoriesTooltip;
+
+  /// No description provided for @scmRescanRepositoriesFound.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Found 1 new repository.} other{Found {count} new repositories.}}'**
+  String scmRescanRepositoriesFound(int count);
+
+  /// No description provided for @scmRescanRepositoriesUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Repository list is up to date.'**
+  String get scmRescanRepositoriesUpToDate;
+
+  /// No description provided for @scmRescanRepositoriesUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Repository list updated.'**
+  String get scmRescanRepositoriesUpdated;
+
+  /// No description provided for @scmRescanRepositoriesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'No Git repositories found.'**
+  String get scmRescanRepositoriesNone;
+
+  /// No description provided for @scmRescanRepositoriesFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not rescan project repositories: {error}'**
+  String scmRescanRepositoriesFailed(String error);
+
   /// No description provided for @commonMoreActions.
   ///
   /// In en, this message translates to:
@@ -8396,6 +8456,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{kind, select, definition{No definition found for \'{word}\'} typeDefinition{No type definition found for \'{word}\'} implementation{No implementation found for \'{word}\'} other{No references found for \'{word}\'}}'**
   String langNoneFoundFor(String kind, String word);
+
+  /// No description provided for @langSourceReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot read library source \'{name}\'.'**
+  String langSourceReadFailed(String name);
+
+  /// No description provided for @langSourceUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'No source or decompiled content is available.'**
+  String get langSourceUnavailable;
 
   /// No description provided for @langNavigationUnavailable.
   ///
@@ -13593,7 +13665,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceSettingsWordWrapDescription.
   ///
   /// In en, this message translates to:
-  /// **'Wraps long lines at the editor\'s width, in every editor. An editor\'s context menu and the Command Palette (Toggle Word Wrap) switch it too. Files of more than 5,000 lines are not wrapped.'**
+  /// **'Wraps long lines at the editor\'s width, in every editor. An editor\'s context menu and the Command Palette (Toggle Word Wrap) switch it too.'**
   String get appearanceSettingsWordWrapDescription;
 
   /// No description provided for @appearanceSettingsCodeMinimap.

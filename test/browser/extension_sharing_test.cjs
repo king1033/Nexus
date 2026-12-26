@@ -6,22 +6,78 @@ const { runInNewContext } = require('node:vm');
 
 const source = readFileSync(resolve(__dirname, '../../browser_extension/background.js'), 'utf8');
 
-function browser() {
+function fakeIndexedDB(store = new Map()) {
+  return {
+    store,
+    open: () => {
+      const request = {};
+      setTimeout(() => {
+        const db = {
+          objectStoreNames: { contains: () => true },
+          close: () => {},
+          transaction: () => {
+            const tx = {};
+            tx.objectStore = () => ({
+              get: (key) => {
+                const get = { onsuccess: null, onerror: null };
+                setTimeout(() => {
+                  get.result = store.get(key);
+                  get.onsuccess?.();
+                  setTimeout(() => tx.oncomplete?.(), 0);
+                }, 0);
+                return get;
+              },
+              put: (value, key) => store.set(key, value),
+            });
+            return tx;
+          },
+        };
+        request.result = db;
+        request.onupgradeneeded?.();
+        request.onsuccess?.();
+      }, 0);
+      return request;
+    },
+  };
+}
+
+function fakeCrypto() {
+  let seed = 1;
+  return {
+    getRandomValues: (bytes) => {
+      for (let i = 0; i < bytes.length; i++) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        bytes[i] = seed & 0xff;
+      }
+      return bytes;
+    },
+  };
+}
+
+function browser({ extraGroups = [], extraTabs = [], indexedDB, crypto } = {}) {
   const groups = new Map([
     [1, { id: 1, title: 'Nexus', color: 'yellow', windowId: 1, collapsed: false }],
     [2, { id: 2, title: 'Nexus', color: 'blue', windowId: 1, collapsed: false }],
     [3, { id: 3, title: 'nexus', color: 'yellow', windowId: 1, collapsed: false }],
     [4, { id: 4, color: 'yellow', windowId: 1, collapsed: false }],
+    ...extraGroups,
   ]);
   const tabs = new Map([1, 2, 3, 4, -1].map((groupId, i) => [i + 1, {
     id: i + 1, groupId, windowId: 1, index: i, pinned: false,
     title: `Fixture ${i + 1}`, url: 'about:blank',
   }]));
+  for (const tab of extraTabs) tabs.set(tab.id, { ...tab });
   const messages = [];
   const debuggerTabs = new Set();
+  const removeLog = [];
   let badge;
-  let nextTab = 6;
+  let nextTab = Math.max(6, ...[...tabs.keys()].map((id) => id + 1));
   const noop = () => {};
+  const pruneGroups = () => {
+    for (const [id, group] of [...groups]) {
+      if (![...tabs.values()].some((tab) => tab.groupId === id)) groups.delete(id);
+    }
+  };
   function signal() {
     const listeners = [];
     return {
@@ -45,12 +101,33 @@ function browser() {
         return { ...tab };
       },
       group: async ({ tabIds, groupId, createProperties }) => {
+        await Promise.resolve();
         if (groupId === undefined) {
-          groupId = groups.size + 1;
+          groupId = Math.max(0, ...groups.keys()) + 1;
           groups.set(groupId, { id: groupId, color: 'grey', collapsed: false, windowId: createProperties.windowId });
         }
-        tabs.get(tabIds).groupId = groupId;
+        for (const tabId of Array.isArray(tabIds) ? tabIds : [tabIds]) {
+          const tab = tabs.get(tabId);
+          if (tab) tab.groupId = groupId;
+        }
+        pruneGroups();
         return groupId;
+      },
+      ungroup: async (tabIds) => {
+        removeLog.push(['ungroup', ...[tabIds].map((id) => typeof id === 'object' ? id.tabId : id)]);
+        for (const tabId of Array.isArray(tabIds) ? tabIds : [tabIds]) {
+          const tab = tabs.get(tabId);
+          if (tab) tab.groupId = -1;
+        }
+        pruneGroups();
+      },
+      remove: async (tabIds) => {
+        removeLog.push(['remove', ...[tabIds].map((id) => typeof id === 'object' ? id.tabId : id)]);
+        for (const tabId of Array.isArray(tabIds) ? tabIds : [tabIds]) {
+          tabs.delete(tabId);
+          await chrome.tabs.onRemoved.fire(tabId, { windowId: 1 });
+        }
+        pruneGroups();
       },
     },
     windows: {
@@ -58,6 +135,14 @@ function browser() {
       getLastFocused: async () => ({ id: 1 }),
       get: async () => ({ id: 1, tabs: await chrome.tabs.query({}) }),
       create: async () => ({ id: 1 }),
+      remove: async (windowId) => {
+        removeLog.push(['windows.remove', windowId]);
+        for (const tab of [...tabs.values()].filter((t) => t.windowId === windowId)) {
+          tabs.delete(tab.id);
+          await chrome.tabs.onRemoved.fire(tab.id, { windowId });
+        }
+        await chrome.windows.onRemoved.fire(windowId);
+      },
     },
     tabGroups: {
       ...events('onUpdated'),
@@ -83,11 +168,18 @@ function browser() {
     action: { ...events('onClicked'), setBadgeBackgroundColor: noop, setBadgeText: ({ text }) => { badge = text; }, setTitle: noop },
     alarms: { ...events('onAlarm'), create: noop },
   };
-  const context = { chrome, navigator: { userAgent: '' }, setTimeout };
+  const context = {
+    chrome,
+    navigator: { userAgent: '' },
+    setTimeout,
+    clearTimeout,
+    ...(indexedDB ? { indexedDB } : {}),
+    ...(crypto ? { crypto } : {}),
+  };
   runInNewContext(source, context, { filename: 'background.js' });
   context.setConnected(true);
   return {
-    chrome, groups, tabs, messages, debuggerTabs, badge: () => badge,
+    chrome, groups, tabs, messages, debuggerTabs, removeLog, badge: () => badge,
     request: async (name, params = {}) => structuredClone(await context.handle(name, params)),
     changeGroup: async (id, patch) => {
       const updated = await chrome.tabGroups.update(id, patch);
@@ -181,4 +273,97 @@ test('closing a known shared tab preserves both cleanup events', async () => {
   await closeTab(1);
   assert.equal(messages.filter((m) => m.event === 'closed' && m.tabId === 1).length, 1);
   assert.equal(messages.filter((m) => m.name === 'tabs.onRemoved' && m.args[0] === 1).length, 1);
+});
+
+test('tabs.close and call tabs.remove ungroup before removing without spurious unshared events', async () => {
+  const { request, tabs, groups, messages, removeLog, debuggerTabs } = browser();
+  await request('subscribe', { events: ['tabs.onRemoved'] });
+  // Two more shared tabs keep the yellow Nexus group alive after closing one.
+  const extraA = await request('tabs.create', { url: 'https://a.example' });
+  const extraB = await request('tabs.create', { url: 'https://b.example' });
+  await readPage(request, 1);
+  assert.equal(debuggerTabs.has(1), true);
+  await request('tabs.close', { tabId: 1 });
+  assert.equal(tabs.has(1), false);
+  assert.equal(removeLog[0][0], 'ungroup');
+  assert.equal(removeLog[1][0], 'remove');
+  assert.equal(groups.has(1), true, 'remaining shared tabs keep the group');
+  assert.equal(messages.some((m) => m.event === 'unshared'), false);
+  assert.equal(messages.filter((m) => m.event === 'closed' && m.tabId === 1).length, 1);
+  assert.equal(messages.filter((m) => m.name === 'tabs.onRemoved' && m.args[0] === 1).length, 1);
+
+  // call tabs.remove removes a shared tab the same way.
+  removeLog.length = 0;
+  await call(request, 'tabs.remove', extraA.tabId);
+  assert.equal(tabs.has(extraA.tabId), false);
+  assert.equal(removeLog[0][0], 'ungroup');
+  assert.equal(removeLog[1][0], 'remove');
+  assert.equal(groups.has(1), true);
+  assert.deepEqual(ids(await request('tabs.list')), [extraB.tabId]);
+});
+
+test('duplicate yellow Nexus groups in one window are consolidated into the primary', async () => {
+  const duplicate = { id: 5, title: 'Nexus', color: 'yellow', windowId: 1, collapsed: false };
+  const { request, groups, tabs } = browser({
+    extraGroups: [[5, duplicate]],
+    extraTabs: [{ id: 9, groupId: 5, windowId: 1, index: 9, pinned: false, title: 'Dup', url: 'about:blank' }],
+  });
+  const created = await request('tabs.create', { url: 'about:blank' });
+  assert.equal(groups.has(5), false, 'duplicate group was emptied and removed');
+  assert.equal(tabs.get(9).groupId, 1);
+  assert.equal(tabs.get(created.tabId).groupId, 1);
+  assert.equal(tabs.get(created.tabId).groupId === 5, false);
+  assert.deepEqual(ids(await request('tabs.list')).includes(9), true);
+});
+
+test('concurrent tab creation never races into multiple Nexus groups', async () => {
+  const { request, groups, tabs } = browser();
+  // Remove the existing shared group so both creations must start groups.
+  groups.get(1).color = 'blue';
+  const created = await Promise.all([
+    request('tabs.create', { url: 'https://a.example' }),
+    request('tabs.create', { url: 'https://b.example' }),
+    call(request, 'tabs.create', { url: 'https://c.example' }),
+  ]);
+  const nexusGroups = [...groups.values()].filter((g) => g.title === 'Nexus' && g.color === 'yellow');
+  assert.equal(nexusGroups.length, 1);
+  const tabIds = created.map((item) => item.tabId);
+  for (const id of tabIds) assert.equal(tabs.get(id).groupId, nexusGroups[0].id);
+  assert.equal((await request('tabs.list')).length, 3);
+});
+
+test('a BaoCode-named yellow group beside Nexus is never shared or listed', async () => {
+  const { request } = browser({
+    extraGroups: [[6, { id: 6, title: 'BaoCode', color: 'yellow', windowId: 1, collapsed: false }]],
+    extraTabs: [{ id: 10, groupId: 6, windowId: 1, index: 10, pinned: false, title: 'Other extension', url: 'about:blank' }],
+  });
+  assert.deepEqual(ids(await request('tabs.list')), [1]);
+  await assert.rejects(readPage(request, 10), /not shared/);
+  await assert.rejects(call(request, 'tabGroups.get', 6), /not Nexus/);
+  // Nexus keeps working alongside the other extension's group.
+  assert.deepEqual(await readPage(request, 1), { fixture: true });
+});
+
+test('hello carries a persisted profile token and a fresh probe per connect', async () => {
+  const store = new Map();
+  async function waitForHello(instance, label) {
+    for (let waited = 0; waited < 1000; waited += 5) {
+      const hello = instance.messages.find((m) => m.type === 'hello');
+      if (hello) return hello;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.fail(`${label} hello sent`);
+  }
+  const first = browser({ indexedDB: fakeIndexedDB(store), crypto: fakeCrypto() });
+  const hello1 = await waitForHello(first, 'first');
+  assert.match(hello1.profileToken, /^[0-9a-f]{32}$/);
+  assert.match(hello1.profileProbe, /^[0-9a-f]{32}$/);
+  assert.notEqual(hello1.profileToken, hello1.profileProbe);
+
+  // A cloned profile folder copies the persisted token: the next connect
+  // keeps the same token but writes a different probe.
+  const second = browser({ indexedDB: fakeIndexedDB(store), crypto: fakeCrypto() });
+  const hello2 = await waitForHello(second, 'second');
+  assert.equal(hello2.profileToken, hello1.profileToken);
+  assert.notEqual(hello2.profileProbe, hello1.profileProbe);
 });

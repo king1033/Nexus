@@ -38,6 +38,7 @@ import 'package:baocode/ide/git/ide_git_log_view.dart';
 import 'package:baocode/ide/ide_code_diff.dart';
 import 'package:baocode/ide/editor_word_wrap.dart';
 import 'package:baocode/ide/ide_code_editor.dart';
+import 'package:baocode/ide/ide_find_widget.dart';
 import 'package:baocode/ide/ide_explorer.dart';
 import 'package:baocode/ide/ide_hover.dart';
 import 'package:baocode/ide/ide_list.dart';
@@ -2751,7 +2752,7 @@ void main() {
       '[notes](<docs/release notes.md>).',
       texts: {_local('p/lib/chat_screen.dart'): _lines(10, 'screen line')},
     );
-    _tapSpan(tester, 'the screen');
+    _tapSpan(tester, 'chat_screen.dart');
     await tester.pumpAndSettle();
     final tab = _active(panel, session)!;
     expect(tab.path, _local('p/lib/chat_screen.dart'));
@@ -2760,7 +2761,7 @@ void main() {
     final edited = _edited(tester);
     expect(edited.selection.baseOffset, edited.text.indexOf('screen line 4'));
 
-    _tapSpan(tester, 'notes');
+    _tapSpan(tester, 'release notes.md');
     await tester.pumpAndSettle();
     expect(_active(panel, session)!.path, _local('p/docs/release notes.md'));
   });
@@ -2775,7 +2776,7 @@ void main() {
     );
     expect(_span(tester, 'lib/missing.dart')?.recognizer, isNull);
     expect(_span(tester, 'setState()')?.recognizer, isNull);
-    _tapSpan(tester, 'lib/main.dart:12');
+    _tapSpan(tester, 'main.dart');
     await tester.pumpAndSettle();
     final tab = _active(panel, session)!;
     expect(tab.path, _local('p/lib/main.dart'));
@@ -2790,9 +2791,9 @@ void main() {
       '`../etc/hosts` and [the site](https://baocode.dev).',
       texts: {_local('etc/hosts'): 'x', _local('outside/key.pem'): 'x'},
     );
-    expect(_span(tester, 'key')?.recognizer, isNotNull);
+    expect(_span(tester, 'key.pem')?.recognizer, isNotNull);
     expect(_span(tester, 'passwd')?.recognizer, isNotNull);
-    expect(_span(tester, '../etc/hosts')?.recognizer, isNotNull);
+    expect(_span(tester, 'hosts')?.recognizer, isNotNull);
     // The web link keeps its own (the browser's), which no file takes.
     expect(_span(tester, 'the site')?.recognizer, isA<TapGestureRecognizer>());
     final scope = tester.element(find.byType(MarkdownView));
@@ -2802,7 +2803,7 @@ void main() {
     );
     expect(panel.shown, isFalse);
     expect(_active(panel, session), isNull);
-    _tapSpan(tester, '../etc/hosts');
+    _tapSpan(tester, 'hosts');
     await tester.pumpAndSettle();
     expect(_active(panel, session)!.path, _local('etc/hosts'));
   });
@@ -3359,6 +3360,231 @@ void main() {
     await dragFrom(tester.getCenter(find.byType(IslandTab).first));
     expect(drags, 1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets(
+    'opening a file with line number smoothly scrolls and plays breathing border',
+    (tester) async {
+      const path = '/p/lib/long.dart';
+      final (:panel, :session, files: _) = await _pumpChat(
+        tester,
+        texts: {path: _lines(200, 'code line')},
+      );
+      panel.open(
+        session,
+        const FileOpenRequest(path, range: FileLineRange(80)),
+      );
+      // Let file read + first layout frame complete and start smooth reveal.
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      final editor = find.descendant(
+        of: find.byType(FilePreview),
+        matching: find.byType(IdeCodeEditor),
+      );
+      final view = tester.state<IdeCodeEditorState>(editor).view!;
+      expect(view.revealPulseLines, (first: 80, last: 80));
+
+      // Scroll glides smoothly rather than teleporting instantaneously.
+      await tester.pump(const Duration(milliseconds: 60));
+      final mid = view.scrollOffset.dy;
+      expect(mid, greaterThan(0));
+      await tester.pumpAndSettle();
+      final at80 = view.scrollOffset.dy;
+      expect(at80, greaterThan(mid));
+      // Stays highlighted after breathing settles, until user interacts.
+      expect(view.revealPulseLines, (first: 80, last: 80));
+
+      // Opening another line range in the already-open file smoothly glides & pulses again.
+      panel.open(
+        session,
+        const FileOpenRequest(path, range: FileLineRange(20, 24)),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(view.revealPulseLines, (first: 20, last: 24));
+      await tester.pump(const Duration(milliseconds: 60));
+      final backMid = view.scrollOffset.dy;
+      expect(backMid, lessThan(at80));
+      await tester.pumpAndSettle();
+      expect(view.scrollOffset.dy, lessThan(backMid));
+      expect(view.revealPulseLines, (first: 20, last: 24));
+
+      // Clicking the editor immediately dismisses the highlight.
+      await tester.tapAt(tester.getCenter(editor));
+      await tester.pump();
+      expect(view.revealPulseLines, isNull);
+    },
+  );
+
+  testWidgets(
+    'opening a markdown file with line range smoothly scrolls and pulses target lines',
+    (tester) async {
+      const path = '/p/docs/guide.md';
+      final (:panel, :session, files: _) = await _pumpChat(
+        tester,
+        texts: {path: _lines(120, 'Paragraph line')},
+      );
+      panel.open(
+        session,
+        const FileOpenRequest(path, range: FileLineRange(36, 42)),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      final mdFinder = find.descendant(
+        of: find.byType(FilePreview),
+        matching: find.byType(MarkdownEditor),
+      );
+      final mdEditor = tester.state<MarkdownEditorState>(mdFinder);
+      expect(mdEditor.revealPulseLines, (first: 35, last: 41));
+      await tester.pumpAndSettle();
+      expect(mdEditor.revealPulseLines, (first: 35, last: 41));
+
+      // Jumping to another range in the same markdown preview reuses its state and pulses again.
+      panel.open(
+        session,
+        const FileOpenRequest(path, range: FileLineRange(80, 82)),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        identical(mdEditor, tester.state<MarkdownEditorState>(mdFinder)),
+        isTrue,
+      );
+      expect(mdEditor.revealPulseLines, (first: 79, last: 81));
+      await tester.pumpAndSettle();
+      expect(mdEditor.revealPulseLines, (first: 79, last: 81));
+
+      // Clicking the markdown preview immediately clears the highlight.
+      await tester.tapAt(tester.getCenter(mdFinder));
+      await tester.pump();
+      expect(mdEditor.revealPulseLines, isNull);
+    },
+  );
+
+  testWidgets(
+    'clicking the side-panel code editor from outside focuses it on the '
+    'first click, and Ctrl+F opens find seeded with the selection',
+    (tester) async {
+      final (:panel, :session, files: _) = await _pumpChat(
+        tester,
+        texts: {_local('p/a.dart'): 'alpha(1)\r\nbeta\r\nalpha(1)\r\nbeta\r\n'},
+      );
+      panel.open(session, FileOpenRequest(_local('p/a.dart')));
+      await tester.pumpAndSettle();
+
+      // Start with focus outside the side panel (in the chat composer).
+      final composer = find.byType(ChatComposer);
+      await tester.tap(composer);
+      await tester.pump();
+      expect(panel.focusNode.hasFocus, isFalse);
+
+      // Single click on the code editor focuses the editor itself, not the
+      // outer panel node, so Ctrl+F opens find immediately.
+      final editor = find.byType(IdeCodeEditor);
+      await tester.tapAt(tester.getCenter(editor));
+      await tester.pump();
+      final editorFocus = tester.widget<EditorSurface>(
+        find.descendant(of: editor, matching: find.byType(EditorSurface)),
+      );
+      expect(editorFocus.focusNode!.hasPrimaryFocus, isTrue);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(find.byType(IdeFindWidget), findsOneWidget);
+
+      // Escape returns focus to the editor text.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(find.byType(IdeFindWidget), findsNothing);
+      expect(editorFocus.focusNode!.hasPrimaryFocus, isTrue);
+
+      // Single-line selection seeds find.
+      final controller = tester.widget<IdeCodeEditor>(editor).controller;
+      controller.select(0, 8);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      TextField findField() => tester.widget<TextField>(
+        find
+            .descendant(
+              of: find.byType(IdeFindWidget),
+              matching: find.byType(TextField),
+            )
+            .first,
+      );
+      expect(findField().controller!.text, 'alpha(1)');
+      expect(
+        tester
+            .widget<EditorSurface>(
+              find.descendant(of: editor, matching: find.byType(EditorSurface)),
+            )
+            .decorations,
+        hasLength(2),
+      );
+
+      // Multi-line CRLF selection is normalized to LF and seeds find.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      controller.select(0, 'alpha(1)\r\nbeta'.length);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(findField().controller!.text, 'alpha(1)\nbeta');
+      expect(
+        tester
+            .widget<EditorSurface>(
+              find.descendant(of: editor, matching: find.byType(EditorSurface)),
+            )
+            .decorations,
+        hasLength(2),
+      );
+
+      // With regex mode enabled, selected text is escaped.
+      await tester.tap(find.byTooltip('Regular expression (Alt+R)'));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      controller.select(0, 8);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(findField().controller!.text, r'alpha\(1\)');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'clicking a non-focusable area in the side panel still focuses the panel',
+    (tester) async {
+      final (:panel, :session, files: _) = await _pumpChat(
+        tester,
+        texts: {_local('p/a.dart'): 'hello\n'},
+      );
+      panel.open(session, FileOpenRequest(_local('p/a.dart')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(ChatComposer));
+      await tester.pump();
+      expect(panel.focusNode.hasFocus, isFalse);
+
+      // Click the file preview header bar (non-focusable).
+      final header = find.descendant(
+        of: find.byType(FilePreview),
+        matching: find.text('a.dart'),
+      );
+      await tester.tap(header);
+      await tester.pump();
+      expect(panel.focusNode.hasPrimaryFocus, isTrue);
+    },
+  );
 }
 
 /// A conversation the kernel has given its id.

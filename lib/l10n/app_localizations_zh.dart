@@ -2594,6 +2594,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatQuoteAside => '顺带一提';
 
   @override
+  String get chatOpenLink => '打开';
+
+  @override
   String pastedTextGone(String path) {
     return '这段粘贴的内容已不在 $path。';
   }
@@ -4040,6 +4043,38 @@ class AppLocalizationsZh extends AppLocalizations {
   String get commonRefresh => '刷新';
 
   @override
+  String get scmRefreshCurrentRepository => '刷新当前仓库状态';
+
+  @override
+  String get scmRescanProjectRepositories => '重新扫描项目仓库';
+
+  @override
+  String get scmRescanningProjectRepositories => '正在扫描项目仓库…';
+
+  @override
+  String get scmRescanProjectRepositoriesTooltip =>
+      '重新查找当前项目目录中的 Git 仓库，更新仓库列表。';
+
+  @override
+  String scmRescanRepositoriesFound(int count) {
+    return '发现 $count 个新仓库。';
+  }
+
+  @override
+  String get scmRescanRepositoriesUpToDate => '仓库列表已是最新。';
+
+  @override
+  String get scmRescanRepositoriesUpdated => '仓库列表已更新。';
+
+  @override
+  String get scmRescanRepositoriesNone => '未发现 Git 仓库。';
+
+  @override
+  String scmRescanRepositoriesFailed(String error) {
+    return '无法重新扫描项目仓库：$error';
+  }
+
+  @override
   String get commonMoreActions => '更多操作...';
 
   @override
@@ -4878,6 +4913,14 @@ class AppLocalizationsZh extends AppLocalizations {
     });
     return '$_temp0';
   }
+
+  @override
+  String langSourceReadFailed(String name) {
+    return '无法获取“$name”的库源码。';
+  }
+
+  @override
+  String get langSourceUnavailable => '语言服务器未提供源码或反编译内容。';
 
   @override
   String get langNavigationUnavailable => '此文件没有可用于代码跳转的语言服务器。';
@@ -7923,7 +7966,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appearanceSettingsWordWrapDescription =>
-      '长行在编辑器宽度处折行，所有编辑器共用。编辑器右键菜单和命令面板（切换自动换行）也能切换。超过 5000 行的文件不折行。';
+      '长行在编辑器宽度处折行，所有编辑器共用。编辑器右键菜单和命令面板（切换自动换行）也能切换。';
 
   @override
   String get appearanceSettingsCodeMinimap => '代码缩略图';

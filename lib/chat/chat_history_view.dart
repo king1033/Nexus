@@ -21,6 +21,7 @@ import '../ide/ide_motion.dart';
 import '../ide/selection_bubble.dart';
 import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
+import '../theme/codicons.dart';
 import '../theme/pixel_snapped_text_scaler.dart';
 import '../theme/svg_icons.dart';
 import '../theme/workbench_theme.dart' show themeColors;
@@ -28,9 +29,11 @@ import '../usage/usage_ledger.dart';
 import '../usage/usage_prices.dart';
 import '../usage/usage_query.dart';
 import '../usage/usage_record.dart';
+import '../workspace/editor_launcher.dart' show openExternal;
 import 'chat_column.dart';
 import 'chat_feed.dart';
 import 'selection/chat_selection.dart';
+import 'selection/selected_link.dart';
 import 'chat_find.dart';
 import 'chat_keys.dart';
 import 'chat_models.dart';
@@ -74,6 +77,7 @@ class ChatHistoryView extends StatefulWidget {
     this.forkAfter,
     this.onQuote,
     this.onQuoteAside,
+    this.onOpenLink,
     this.underTitle = false,
   });
 
@@ -118,6 +122,10 @@ class ChatHistoryView extends StatefulWidget {
   /// selection's By the Way); none where nothing is asked beside the
   /// conversation.
   final ValueChanged<String>? onQuoteAside;
+
+  /// Opens a link selected in the conversation (the selection's Open);
+  /// defaults to opening it in the system browser or mail app.
+  final ValueChanged<Uri>? onOpenLink;
 
   /// Whether a row is right over it (its card's title): room of its own
   /// above the history, which then keeps less above its first item and a
@@ -170,7 +178,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   );
 
   /// Steps the user opened (true) or closed (false). Others follow
-  /// [defaultExpanded]: open while they stream or run, closed once done.
+  /// [defaultExpanded] (closed by default).
   final Map<int, bool> _expanded = {};
 
   // --- Folds ---------------------------------------------------------------
@@ -256,9 +264,8 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   int? _liveStart;
 
   /// What shows of the turn under way only while it lasts, steadied: a
-  /// closed run's step under way, a thought open as it streams. What is
-  /// done in a blink never shows, rather than flash; what showed stays a
-  /// moment before it folds away.
+  /// closed run's step under way. What is done in a blink never shows,
+  /// rather than flash; what showed stays a moment before it folds away.
   late final Steadiness _steady = Steadiness(
     onChange: () {
       if (mounted) setState(() {});
@@ -1348,6 +1355,8 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
       ..removeListener(_selectionChanged)
       ..dispose();
     _bubble.dispose();
+    _bubbleLinkTimer?.cancel();
+    _bubbleLink.dispose();
     _inertSelection.dispose();
     _listController.dispose();
     _scrollController.dispose();
@@ -1357,14 +1366,11 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
 
   /// Open as the user left it; else the latest todo card of each turn opens by
   /// default while earlier todo calls collapse back to milestones, and other
-  /// items follow [defaultExpanded] (steadied for streaming thoughts).
+  /// items follow [defaultExpanded].
   bool _isExpanded(int index) {
     if (_expanded[index] case final open?) return open;
     if (_folds.isLatestTodo(index)) return true;
-    final item = _shownAt(index);
-    final open = defaultExpanded(item);
-    if (!_isLive(index) || item is! ThinkingItem) return open;
-    return _steady.shows((#open, index), wanted: open);
+    return defaultExpanded(_shownAt(index));
   }
 
   /// What row [index] shows: a run of thoughts as one (see [StepFolds]).
@@ -2178,6 +2184,13 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
     _dragAt = null;
     _dragRow = null;
     _letGo();
+    // Resolve deferred link parsing once the drag ends.
+    if (_bubbleLinkStale &&
+        _pointerSelects &&
+        _selection.hasSelection &&
+        !_selection.selectsAll) {
+      _refreshBubbleLink();
+    }
     // Its focus taken while held (a panel come up): back, for the keys to
     // copy what it selected.
     if (selecting && _selection.hasSelection && !_selectionFocusNode.hasFocus) {
@@ -2362,6 +2375,26 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
     if (text != null) put(text);
   }
 
+  /// The link currently selected, when the selection is a single web or mail
+  /// link within one item.
+  Uri? _selectedLink() {
+    if (_selection.selectsAll) return null;
+    final range = _selection.range;
+    if (range == null || range.$1.item != range.$2.item) return null;
+    return parseSelectedLink(_selection.selectedText());
+  }
+
+  /// Opens [link] selected in the conversation (see
+  /// [ChatHistoryView.onOpenLink]).
+  void _openSelectedLink(Uri link) {
+    _hideBubble();
+    if (widget.onOpenLink case final open?) {
+      open(link);
+      return;
+    }
+    unawaited(openExternal(link.toString()));
+  }
+
   /// A right click: a file link's menu on one; else what there is to do
   /// with the selection (the bar's, and select all) plus any extra actions
   /// contributed by the block under the pointer ([ChatMenuActionsRegion]),
@@ -2384,6 +2417,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
     }
     final l10n = context.l10n;
     final selected = _selection.hasSelection;
+    final selectedLink = selected ? _selectedLink() : null;
     String? keys(LogicalKeyboardKey key) =>
         IdeKeybinding(key, primary: true).label();
     final extras = chatMenuActionsAt(context, at);
@@ -2399,6 +2433,11 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
               enabled: selected,
               onSelected: _copySelection,
             ),
+            if (selectedLink case final link?)
+              IdeMenuAction(
+                l10n.chatOpenLink,
+                onSelected: () => _openSelectedLink(link),
+              ),
             if (widget.onQuote case final quote? when selected)
               IdeMenuAction(
                 l10n.chatQuote,
@@ -2425,21 +2464,32 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
 
   // --- The bar over the selection ---------------------------------------------
   //
-  // Text selected with the pointer has a small bar, with Copy, Quote and By
-  // the Way, as a document's editor has its marks: over the selection (what
-  // of it shows), in its middle; under it where there is no room over it.
-  // It comes in as soon as there is a selection, while it is still dragged;
-  // as it grows, it goes there once it holds still a moment (or is let go
-  // of), not at a quick drag's every step, and at once then (it only comes
-  // and goes softly). It goes with the selection, at the next press, or at
-  // a click anywhere else. Placed as it is painted (see
-  // [_Follower]), it goes with the text as the list scrolls, nothing built
-  // or laid out for it meanwhile; and nothing is read of what is selected
-  // until one of its buttons wants it.
+  // Text selected with the pointer has a small bar, with Copy, Open (when the
+  // selection is a link), Quote and By the Way, as a document's editor has its
+  // marks: over the selection (what of it shows), in its middle; under it
+  // where there is no room over it. It comes in as soon as there is a
+  // selection, while it is still dragged; as it grows, it goes there once it
+  // holds still a moment (or is let go of), not at a quick drag's every step,
+  // and at once then (it only comes and goes softly). It goes with the
+  // selection, at the next press, or at a click anywhere else. Placed as it is
+  // painted (see [_Follower]), it goes with the text as the list scrolls,
+  // nothing built or laid out for it meanwhile.
 
   /// Which showing of the bar this is (see [_bubbleShows]), while it shows;
   /// 0 while it does not (fading out).
   final ValueNotifier<int> _bubble = ValueNotifier(0);
+
+  /// The link the bar's Open button opens, when what is selected is one.
+  final ValueNotifier<Uri?> _bubbleLink = ValueNotifier(null);
+
+  /// Delays parsing [_bubbleLink] during active drags so moving the pointer
+  /// does not walk the item's RenderObject subtree every frame.
+  Timer? _bubbleLinkTimer;
+
+  /// Whether the selection changed since [_bubbleLink] was last parsed.
+  bool _bubbleLinkStale = false;
+
+  static const _bubbleLinkDebounce = Duration(milliseconds: 150);
 
   /// The bar's showings so far: each comes in anew, where the last one, if
   /// still fading out, goes at once.
@@ -2469,17 +2519,54 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   /// click elsewhere).
   void _hideBubble() {
     _pointerSelects = false;
+    _bubbleLinkTimer?.cancel();
+    _bubbleLinkTimer = null;
+    _bubbleLinkStale = false;
     _bubble.value = 0;
+  }
+
+  void _refreshBubbleLink() {
+    _bubbleLinkTimer?.cancel();
+    _bubbleLinkTimer = null;
+    _bubbleLinkStale = false;
+    _bubbleLink.value = _selectedLink();
+  }
+
+  void _scheduleBubbleLink() {
+    _bubbleLinkStale = true;
+    _bubbleLinkTimer?.cancel();
+    _bubbleLinkTimer = Timer(_bubbleLinkDebounce, () {
+      _bubbleLinkTimer = null;
+      if (!mounted ||
+          !_pointerSelects ||
+          !_selection.hasSelection ||
+          _selection.selectsAll) {
+        return;
+      }
+      _refreshBubbleLink();
+    });
   }
 
   void _selectionChanged() {
     if (!_selection.hasSelection || _selection.selectsAll) {
+      _bubbleLinkTimer?.cancel();
+      _bubbleLinkTimer = null;
+      _bubbleLinkStale = false;
       _bubble.value = 0;
     } else if (_pointerSelects) {
       if (_bubble.value == 0) {
+        _bubbleLinkStale = true;
         _bubbleSoon();
       } else {
         _bubbleStale = true;
+        if (_dragAt != null) {
+          // Clear any stale Open action in O(1) and wait for the drag to
+          // settle or end before calling selectedText().
+          if (_bubbleLink.value != null) _bubbleLink.value = null;
+          _scheduleBubbleLink();
+        } else {
+          _refreshBubbleLink();
+        }
       }
     }
   }
@@ -2503,6 +2590,12 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
         _selection.selectsAll ||
         !_readBubbleAt()) {
       return;
+    }
+    if (_dragAt != null) {
+      if (_bubbleLink.value != null) _bubbleLink.value = null;
+      _scheduleBubbleLink();
+    } else if (_bubbleLinkStale || _bubble.value == 0) {
+      _refreshBubbleLink();
     }
     if (_bubble.value == 0) _bubble.value = ++_bubbleShows;
   }
@@ -2606,37 +2699,48 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                   },
                   child: PopIn(
                     // As the user's messages are: their fill and line.
-                    child: SelectionBubble(
-                      color: AppColors.bubbleFill,
-                      border: AppColors.bubbleBorder(),
-                      children: [
-                        SelectionBubbleButton(
-                          icon: SvgIcons.copy,
-                          label: l10n.commonCopy,
-                          color: color,
-                          hover: AppColors.bubbleHover,
-                          onTap: () {
-                            _copySelection();
-                            _hideBubble();
-                          },
-                        ),
-                        if (widget.onQuote case final quote?)
+                    child: ValueListenableBuilder<Uri?>(
+                      valueListenable: _bubbleLink,
+                      builder: (context, link, _) => SelectionBubble(
+                        color: AppColors.bubbleFill,
+                        border: AppColors.bubbleBorder(),
+                        children: [
                           SelectionBubbleButton(
-                            icon: SvgIcons.quote,
-                            label: l10n.chatQuote,
+                            icon: SvgIcons.copy,
+                            label: l10n.commonCopy,
                             color: color,
                             hover: AppColors.bubbleHover,
-                            onTap: () => _quoteSelection(quote),
+                            onTap: () {
+                              _copySelection();
+                              _hideBubble();
+                            },
                           ),
-                        if (widget.onQuoteAside case final aside?)
-                          SelectionBubbleButton(
-                            icon: SvgIcons.aside,
-                            label: l10n.chatQuoteAside,
-                            color: color,
-                            hover: AppColors.bubbleHover,
-                            onTap: () => _quoteSelection(aside),
-                          ),
-                      ],
+                          if (link != null)
+                            SelectionBubbleButton(
+                              icon: Codicons.linkExternal,
+                              label: l10n.chatOpenLink,
+                              color: color,
+                              hover: AppColors.bubbleHover,
+                              onTap: () => _openSelectedLink(link),
+                            ),
+                          if (widget.onQuote case final quote?)
+                            SelectionBubbleButton(
+                              icon: SvgIcons.quote,
+                              label: l10n.chatQuote,
+                              color: color,
+                              hover: AppColors.bubbleHover,
+                              onTap: () => _quoteSelection(quote),
+                            ),
+                          if (widget.onQuoteAside case final aside?)
+                            SelectionBubbleButton(
+                              icon: SvgIcons.aside,
+                              label: l10n.chatQuoteAside,
+                              color: color,
+                              hover: AppColors.bubbleHover,
+                              onTap: () => _quoteSelection(aside),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 )
@@ -4441,6 +4545,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                       _editorMoved,
                       _selection,
                       _bubble,
+                      _bubbleLink,
                     ]),
                     child: _buildBubble(),
                   ),

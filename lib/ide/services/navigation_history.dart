@@ -358,7 +358,7 @@ class NavigationHistoryService extends ChangeNotifier {
     }
     _file = path;
     _here = null;
-    if (!doc.isLocal) recentFiles.add(doc.path);
+    if (!doc.isLocal && doc.virtualDocument == null) recentFiles.add(doc.path);
   }
 
   /// Tells the title bar's arrows (see [IdeWorkspace.navigation]) where

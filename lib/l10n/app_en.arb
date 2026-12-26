@@ -1544,6 +1544,10 @@
   "@chatQuoteAside": {
     "description": "Over text selected in the conversation: quotes it in a /btw message, asked in a conversation of its own beside this one."
   },
+  "chatOpenLink": "Open",
+  "@chatOpenLink": {
+    "description": "Over a link selected in the conversation: opens it in the default browser or mail app."
+  },
   "pastedTextGone": "This paste is no longer at {path}.",
   "@pastedTextGone": {
     "description": "Shown in place of a long paste kept in a file that has since gone.",
@@ -2964,6 +2968,17 @@
     }
   },
   "commonRefresh": "Refresh",
+  "scmRefreshCurrentRepository": "Refresh Current Repository Status",
+  "scmRescanProjectRepositories": "Rescan Project Repositories",
+  "scmRescanningProjectRepositories": "Scanning project repositories…",
+  "scmRescanProjectRepositoriesTooltip": "Find Git repositories in the open project folders and update the repository list.",
+  "scmRescanRepositoriesFound": "{count, plural, =1{Found 1 new repository.} other{Found {count} new repositories.}}",
+  "@scmRescanRepositoriesFound": {"placeholders": {"count": {"type": "int"}}},
+  "scmRescanRepositoriesUpToDate": "Repository list is up to date.",
+  "scmRescanRepositoriesUpdated": "Repository list updated.",
+  "scmRescanRepositoriesNone": "No Git repositories found.",
+  "scmRescanRepositoriesFailed": "Could not rescan project repositories: {error}",
+  "@scmRescanRepositoriesFailed": {"placeholders": {"error": {"type": "String"}}},
   "commonMoreActions": "More Actions...",
   "commonCollapseAll": "Collapse All",
   "commonYes": "Yes",
@@ -3695,6 +3710,13 @@
       }
     }
   },
+  "langSourceReadFailed": "Cannot read library source '{name}'.",
+  "@langSourceReadFailed": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "langSourceUnavailable": "No source or decompiled content is available.",
   "langNavigationUnavailable": "No language server is available for code navigation in this file.",
   "langNavigationInstall": "Install the '{id}' language server to enable code navigation in this file.",
   "@langNavigationInstall": {
@@ -5929,7 +5951,7 @@
   "appearanceSettingsLigatures": "Font Ligatures",
   "appearanceSettingsLigaturesDescription": "Draws sequences such as => and != as one glyph where the font has one. The terminal does not.",
   "appearanceSettingsWordWrap": "Word Wrap",
-  "appearanceSettingsWordWrapDescription": "Wraps long lines at the editor's width, in every editor. An editor's context menu and the Command Palette (Toggle Word Wrap) switch it too. Files of more than 5,000 lines are not wrapped.",
+  "appearanceSettingsWordWrapDescription": "Wraps long lines at the editor's width, in every editor. An editor's context menu and the Command Palette (Toggle Word Wrap) switch it too.",
   "appearanceSettingsCodeMinimap": "Code Minimap",
   "appearanceSettingsCodeMinimapDescription": "A minimap of the file at the right of the code editor, in every editor; it is not shown in an editor too narrow for it. An editor tab's context menu and the Command Palette (Toggle Minimap) switch it too.",
   "appearanceSettingsUiScale": "Interface Size",

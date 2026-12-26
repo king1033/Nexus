@@ -103,7 +103,12 @@ class EditorPart extends StatelessWidget {
                 documents: workspace.documents,
                 active: pageShown ? null : active,
                 root: workspace.root,
-                onSelect: (doc) => unawaited(editors.select(doc)),
+                // A click on a tab brings its editor to the front, with the
+                // keyboard (upstream focuses the editor on tab click, so the
+                // editor's shortcuts such as Ctrl+/ work without clicking
+                // into the text first).
+                onSelect: (doc) =>
+                    unawaited(editors.select(doc, focusEditor: true)),
                 onClose: (doc) => unawaited(editors.close(doc)),
                 onAction: editors.tabAction,
                 onMove: workspace.moveDocument,
@@ -119,7 +124,8 @@ class EditorPart extends StatelessWidget {
                     ? null
                     : ExtensionPageTab(service: extensions),
                 actions: switch (options.agentEdits) {
-                  final edits? when !pageShown && active != null =>
+                  final edits?
+                      when !pageShown && active != null && !active.readOnly =>
                     ListenableBuilder(
                       listenable: edits,
                       builder: (context, _) => switch (edits.of(active.path)) {
@@ -136,7 +142,10 @@ class EditorPart extends StatelessWidget {
               ),
               // On the card, under the tabs.
               if (dockedToolbar) DebugToolbar(service: debug),
-              if (!pageShown && active != null && !active.isUntitled)
+              if (!pageShown &&
+                  active != null &&
+                  !active.isUntitled &&
+                  active.virtualDocument == null)
                 ListenableBuilder(
                   listenable: Listenable.merge([editors.caret, language]),
                   builder: (context, _) => IdeBreadcrumbs(

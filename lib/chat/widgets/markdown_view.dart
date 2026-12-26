@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../ide/ide_hover.dart';
 import '../../ide/ide_quick_input.dart' show IdeKeycap;
+import '../../ide/host_paths.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/codicons.dart';
 import '../../theme/material_file_icons.dart';
@@ -56,11 +57,14 @@ class MarkdownView extends StatefulWidget {
     CodeCitationFenceSyntax(),
     MathBlockSyntax(),
   ];
-  static List<md.InlineSyntax> get inlineSyntaxes => [
+  static final List<md.InlineSyntax> _inlineSyntaxes = List.unmodifiable([
     InlineMathSyntax(),
     InlineHtmlElementSyntax(),
     CjkEmphasisSyntax(),
-  ];
+    _FastImageSyntax(),
+    _FastLinkSyntax(),
+  ]);
+  static List<md.InlineSyntax> get inlineSyntaxes => _inlineSyntaxes;
 
   /// A document parsing as it does; one keeps the link definitions it
   /// read (see the IDE's markdown preview). The chat's has [tags] too: a
@@ -68,11 +72,9 @@ class MarkdownView extends StatefulWidget {
   static md.Document document({bool tags = false}) => md.Document(
     extensionSet: _extensions,
     blockSyntaxes: [...blockSyntaxes, if (tags) const TagBlockSyntax()],
-    inlineSyntaxes: inlineSyntaxes,
+    inlineSyntaxes: _inlineSyntaxes,
     encodeHtml: false,
   );
-
-  static final _document = document(tags: true);
 
   /// [markdown]'s text as a copy of it shown takes it, for what of it is
   /// not built: each block on a line of its own, a list's markers, a
@@ -105,7 +107,7 @@ class MarkdownView extends StatefulWidget {
           write(_unescape(node.textContent).replaceAll(RegExp(r'\n+$'), ''));
           end();
         case md.Element(tag: 'code'):
-          write(' ${_unescape(node.textContent)} ');
+          write(_unescape(node.textContent));
         case md.Element(tag: 'math' || 'img' || 'input' || 'hr'):
           break;
         case md.Element(tag: TagBlockSyntax.tag, :final children):
@@ -151,7 +153,7 @@ class MarkdownView extends StatefulWidget {
       }
     }
 
-    _document.parse(markdown).forEach(visit);
+    document(tags: true).parse(markdown).forEach(visit);
     end();
     return lines.join('\n');
   }
@@ -181,6 +183,12 @@ class MarkdownView extends StatefulWidget {
         startCharacter: 0x7E, // ~
         tags: [md.DelimiterTag('del', 2)],
       ),
+      // markdown 7.3.1's own text fast-path uses `[A-Za-z0-9]+(?=\s)`, which
+      // backtracks quadratically when a long run ends at punctuation or the end
+      // of the line (e.g. dense `[AAAA...]` labels). Taking alphanumeric runs
+      // after the GFM inline syntaxes keeps that linear until the markdown
+      // 7.4.0 upgrade can land, without stealing autolinks.
+      md.TextSyntax(r'[A-Za-z0-9]+'),
     ],
   );
 
@@ -296,7 +304,7 @@ class _MarkdownViewState extends State<MarkdownView> {
   /// reply streams in: each would be kept a moment, the others pushed out).
   static List<md.Node> _parse(String text, {required bool keep}) {
     if (_parsed.remove(text) case final nodes?) return _parsed[text] = nodes;
-    final nodes = MarkdownView._document.parse(text);
+    final nodes = MarkdownView.document(tags: true).parse(text);
     if (endsInOpenFence(text)) _markWriting(nodes);
     if (keep) {
       _parsed[text] = nodes;
@@ -1197,41 +1205,60 @@ InlineSpan _inline(md.Node node, TextStyle style, MarkdownOptions options) {
               node.attributes.containsKey('id')),
     ),
     'code' => switch (options.code?.call(_unescape(node.textContent))) {
-      // A file's: in the link's color, its icon first in the background.
-      final recognizer? => InlineCodeSpan(
-        style: MarkdownView.codeStyle.copyWith(color: AppColors.accent),
-        children: [
-          if (options.codeIcon?.call(_unescape(node.textContent))
-              case final icon?)
-            _linkIcon(
-              icon,
-              recognizer,
-              const EdgeInsets.only(left: 4, right: 3),
-            )
-          else
-            const TextSpan(text: ' '),
-          TextSpan(
-            text: '${_unescape(node.textContent)} ',
-            recognizer: recognizer,
-            mouseCursor: SystemMouseCursors.click,
-          ),
-        ],
-      ),
+      // A file's: as a tag naming it, its icon first.
+      final recognizer? => () {
+        final icon = options.codeIcon?.call(_unescape(node.textContent));
+        final link = FileLink.parseText(_unescape(node.textContent));
+        if (link != null && icon != null) {
+          return _fileTagSpan(link: link, icon: icon, recognizer: recognizer);
+        }
+        return InlineCodeSpan(
+          style: MarkdownView.codeStyle.copyWith(color: AppColors.accent),
+          children: [
+            if (icon != null)
+              _linkIcon(
+                icon,
+                recognizer,
+                const EdgeInsets.only(left: 3, right: 2),
+              )
+            else
+              inlineCodePad,
+            TextSpan(
+              text: _unescape(node.textContent),
+              recognizer: recognizer,
+              mouseCursor: SystemMouseCursors.click,
+            ),
+            inlineCodePad,
+          ],
+        );
+      }(),
       null => InlineCodeSpan(
-        text: ' ${_unescape(node.textContent)} ',
         style: MarkdownView.codeStyle,
+        children: [
+          inlineCodePad,
+          TextSpan(text: _unescape(node.textContent)),
+          inlineCodePad,
+        ],
       ),
     },
     'a' => switch ((options.link ?? _linkRecognizer)(node.attributes['href'])) {
-      final recognizer? => TextSpan(
-        style: TextStyle(color: AppColors.accent),
-        children: [
-          if (options.linkIcon?.call(node.attributes['href']) case final icon?)
-            _linkIcon(icon, recognizer, const EdgeInsets.only(right: 3)),
-          for (final span in inner(style.copyWith(color: AppColors.accent)))
-            _linked(span, recognizer),
-        ],
-      ),
+      final recognizer? => () {
+        final href = node.attributes['href'];
+        final icon = options.linkIcon?.call(href);
+        final link = FileLink.parseHref(href);
+        if (link != null && icon != null) {
+          return _fileTagSpan(link: link, icon: icon, recognizer: recognizer);
+        }
+        return TextSpan(
+          style: TextStyle(color: AppColors.accent),
+          children: [
+            if (icon != null)
+              _linkIcon(icon, recognizer, const EdgeInsets.only(right: 3)),
+            for (final span in inner(style.copyWith(color: AppColors.accent)))
+              _linked(span, recognizer),
+          ],
+        );
+      }(),
       null => TextSpan(
         style: TextStyle(color: AppColors.accent),
         children: inner(style.copyWith(color: AppColors.accent)),
@@ -1355,6 +1382,41 @@ WidgetSpan _linkIcon(
   return WidgetSpan(alignment: PlaceholderAlignment.middle, child: icon);
 }
 
+/// [link] as a tag: the file's name only (not its folders), with the lines
+/// it names after it (`app_theme.dart:129`), in the same chip as inline code.
+InlineSpan _fileTagSpan({
+  required FileLink link,
+  required Widget icon,
+  required GestureRecognizer recognizer,
+}) {
+  final range = link.range;
+  final lines = range == null
+      ? null
+      : range.start == range.end
+      ? ' L${range.start}'
+      : ' L${range.start}-${range.end}';
+  final color = AppColors.inlineCode;
+  return InlineCodeSpan(
+    style: MarkdownView.codeStyle.copyWith(color: color),
+    children: [
+      _linkIcon(icon, recognizer, const EdgeInsets.only(left: 3, right: 2)),
+      TextSpan(
+        text: hostBasename(link.path),
+        recognizer: recognizer,
+        mouseCursor: SystemMouseCursors.click,
+      ),
+      if (lines != null)
+        TextSpan(
+          text: lines,
+          style: TextStyle(color: color.withValues(alpha: color.a * 0.72)),
+          recognizer: recognizer,
+          mouseCursor: SystemMouseCursors.click,
+        ),
+      inlineCodePad,
+    ],
+  );
+}
+
 /// [span] with every piece of its text tappable: a tap lands on the
 /// innermost span, which does not inherit its parent's recognizer.
 InlineSpan _linked(InlineSpan span, GestureRecognizer recognizer) =>
@@ -1409,6 +1471,62 @@ String _unescape(String text) => text
     .replaceAll('&gt;', '>')
     .replaceAll('&quot;', '"')
     .replaceAll('&#39;', "'");
+
+/// Short-circuits reference-link and footnote lookup when the document defines
+/// no link or footnote references, avoiding `markdown`'s `normalizeLinkLabel`
+/// (`String.replaceRange` loop) on dense bracketed text while leaving inline
+/// links (`[text](url)`) untouched.
+bool _canSkipReferenceLink(md.InlineParser parser, {required bool isImage}) {
+  final doc = parser.document;
+  if (doc.linkReferences.isNotEmpty || doc.footnoteReferences.isNotEmpty) {
+    return false;
+  }
+  if (isImage ? doc.imageLinkResolver != null : doc.linkResolver != null) {
+    return false;
+  }
+  return parser.pos + 1 >= parser.source.length ||
+      parser.charAt(parser.pos + 1) != 0x28 /* ( */;
+}
+
+class _FastLinkSyntax extends md.LinkSyntax {
+  @override
+  Iterable<md.Node>? close(
+    md.InlineParser parser,
+    covariant md.SimpleDelimiter opener,
+    md.Delimiter? closer, {
+    String? tag,
+    required List<md.Node> Function() getChildren,
+  }) {
+    if (_canSkipReferenceLink(parser, isImage: false)) return null;
+    return super.close(
+      parser,
+      opener,
+      closer,
+      tag: tag,
+      getChildren: getChildren,
+    );
+  }
+}
+
+class _FastImageSyntax extends md.ImageSyntax {
+  @override
+  Iterable<md.Node>? close(
+    md.InlineParser parser,
+    covariant md.SimpleDelimiter opener,
+    md.Delimiter? closer, {
+    String? tag,
+    required List<md.Node> Function() getChildren,
+  }) {
+    if (_canSkipReferenceLink(parser, isImage: true)) return null;
+    return super.close(
+      parser,
+      opener,
+      closer,
+      tag: tag,
+      getChildren: getChildren,
+    );
+  }
+}
 
 /// Raw inner markdown (with the outer `>` markers stripped) for each
 /// `blockquote` element parsed by [_SourceBlockquoteSyntax]. Stored out of

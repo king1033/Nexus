@@ -166,13 +166,59 @@ abstract final class AppColors {
   /// Claude's terracotta: its spark while it thinks. Not the theme's.
   static const claude = Color(0xFFD97857);
 
-  /// `textPreformat.foreground`.
-  static Color get inlineCode => _colors['textPreformat.foreground'];
+  /// Inline-code foreground: a theme-adapted muted accent tint, guaranteed
+  /// >= 4.5:1 over its chip.
+  static Color get inlineCode => _resolveInlineCodeColors().foreground;
 
-  /// `textPreformat.background`. See-through in the default themes: a
-  /// selection is painted under the text, and shows through it as on the
-  /// web.
-  static Color get inlineCodeBackground => _colors['textPreformat.background'];
+  /// Subtle translucent chip background for inline code, harmonized with the
+  /// active theme instead of raw opaque `textPreformat.background`.
+  static Color get inlineCodeBackground =>
+      _resolveInlineCodeColors().background;
+
+  /// Ultra-subtle hairline border framing inline-code chips.
+  static Color get inlineCodeBorder => _resolveInlineCodeColors().border;
+
+  /// Inline-code foreground, subtle translucent chip fill, and hairline border:
+  /// keeps the theme's own primary accent hue (like links, but muted and
+  /// desaturated) so inline code reads as part of the theme's palette rather
+  /// than an unrelated hue. Themes with a near-neutral accent keep neutral
+  /// prose. Both fill and border stay low-contrast and theme-harmonized, and
+  /// foreground contrast is guarded against the blended chip surface (>= 4.5:1).
+  static ({Color foreground, Color background, Color border})
+  _resolveInlineCodeColors() {
+    final colors = _colors;
+    final text = colors['foreground'];
+    final bg = colors['editor.background'];
+    final isLight = bg.computeLuminance() > 0.35;
+    final accent = HSLColor.fromColor(AppColors.accent);
+    final tinted = accent.saturation >= 0.12;
+    final Color anchor;
+    if (tinted) {
+      anchor = HSLColor.fromAHSL(
+        1,
+        accent.hue,
+        (accent.saturation * 0.5).clamp(
+          isLight ? 0.34 : 0.24,
+          isLight ? 0.46 : 0.40,
+        ),
+        isLight ? 0.34 : 0.72,
+      ).toColor();
+    } else {
+      anchor = text;
+    }
+    final contrastedAnchor = terminalContrast(anchor, bg, ratio: 4.5);
+    final blendedFg = tinted
+        ? (Color.lerp(text, contrastedAnchor, isLight ? 0.68 : 0.50) ?? text)
+        : text;
+    final chipTint = (Color.lerp(text, blendedFg, 0.28) ?? text).withValues(
+      alpha: 1,
+    );
+    final background = chipTint.withValues(alpha: isLight ? 0.068 : 0.095);
+    final border = chipTint.withValues(alpha: isLight ? 0.095 : 0.115);
+    final surface = Color.alphaBlend(background, bg.withValues(alpha: 1));
+    final foreground = terminalContrast(blendedFg, surface, ratio: 4.5);
+    return (foreground: foreground, background: background, border: border);
+  }
 
   /// Selected text's background: `editor.selectionBackground`, see-through
   /// (see [seeThroughSelection]), for editors that may paint it over the

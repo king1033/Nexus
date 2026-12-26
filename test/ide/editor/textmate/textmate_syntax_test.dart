@@ -14,6 +14,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:bao_editor/monaco/flutter/document_snapshot.dart';
 import 'package:bao_editor/monaco/vs/editor/common/tokens/contiguous_tokens_store.dart';
 import 'package:bao_editor/monaco/vs/editor/common/tokens/line_tokens.dart';
+import 'package:bao_editor/monaco/vs/workbench/services/themes/common/color_theme_data.dart';
+import 'package:bao_editor/monaco/vs/workbench/services/themes/common/workbench_theme_service.dart';
+import 'package:bao_editor/textmate/textmate_manifest.dart'
+    show textMateAssetRoot;
 import 'package:bao_editor/textmate/textmate_syntax.dart';
 import 'package:bao_editor/textmate/textmate_worker.dart';
 import 'package:baocode/theme/workbench_theme.dart';
@@ -51,6 +55,30 @@ Future<void> _settle(TextMateDocument document) async {
   } finally {
     document.removeListener(listener);
   }
+}
+
+/// VS Code's Dark Modern theme as the app loads a bundled theme: the fixture's
+/// token samples include it, while the app's local test theme has no VS Code
+/// sample to match.
+Future<WorkbenchThemeService> _darkModernTheme() async {
+  Future<String> read(String path) async =>
+      File('$textMateAssetRoot/$path').readAsStringSync();
+  const path = 'themes/theme-defaults/themes/dark_modern.json';
+  final theme = ColorThemeData.fromExtensionTheme(
+    const IThemeExtensionPoint(
+      id: 'Dark Modern',
+      label: 'Dark Modern',
+      path: path,
+      uiTheme: 'vs-dark',
+    ),
+    path,
+    extensionId: 'vscode.theme-defaults',
+  );
+  await theme.ensureLoaded(read);
+  return WorkbenchThemeService(
+    initial: ColorThemeData.fromStorageData(theme.toStorage())!
+      ..isLoaded = true,
+  );
 }
 
 void main() {
@@ -108,23 +136,32 @@ void main() {
   // TextMateTokenizationSupport) and what it sends back.
   test('the worker tokenizes every sample as VS Code', () async {
     final fixture = loadTextMateFixture();
+    // The fixture keeps VS Code's bundled themes; tokenize with Dark Modern,
+    // which it has, rather than the app's local test theme.
+    final theme = await _darkModernTheme();
+    addTearDown(theme.dispose);
+    final sampleSyntax = TextMateSyntax(
+      themes: theme,
+      launch: () async => TextMateInProcessWorker.create(),
+    );
+    addTearDown(sampleSyntax.dispose);
     // vscode-textmate makes one grammar per scope name, for the first
     // language to ask (ini and properties share source.ini).
     for (final language in (fixture['grammarOrder']! as List).cast<String>()) {
-      await syntax.tokenizeFromStart(language, const ['']);
+      await sampleSyntax.tokenizeFromStart(language, const ['']);
     }
     final samples = (fixture['samples']! as List).cast<Map<String, Object?>>();
     final mismatches = <String>[];
     var checked = 0;
     for (final sample in samples) {
       final cases = sample['cases']! as Map<String, Object?>;
-      var expected = cases[testColorTheme];
+      var expected = cases['Dark Modern'];
       if (expected is Map) expected = cases[expected['sameAs']];
       expected as List;
       final lines = File('$textMateFixtures/${sample['path']}')
           .readAsStringSync()
           .split(RegExp(r'\r\n|\r|\n'));
-      final actual = (await syntax.tokenizeFromStart(
+      final actual = (await sampleSyntax.tokenizeFromStart(
         sample['language']! as String,
         lines,
       ))!;
@@ -326,6 +363,113 @@ class A {
     expect(spans!.single.map((s) => s.text).join(), 'let x = 1;');
     expect(spans.single.first.style!.color, isNotNull);
     expect(await syntax.colorize('no-such-language', 'x'), isNull);
+  });
+
+  test('colors PHP code blocks without <?php using source.php without '
+      'changing .php documents or file citations', () async {
+    const bare =
+        'function greet(string \$name): string {\n'
+        '    return "Hello, \$name";\n'
+        '}';
+    final bareSpans = await syntax.colorize('php', bare, snippet: true);
+    final aliasSpans = await syntax.colorize('PHP', bare, snippet: true);
+    expect(bareSpans, hasLength(3));
+    expect(aliasSpans, hasLength(3));
+    expect(
+      bareSpans!.map((line) => line.map((s) => s.text).join()).join('\n'),
+      bare,
+    );
+    final bareColors = {
+      for (final line in bareSpans)
+        for (final span in line) span.style?.color,
+    };
+    expect(bareColors.length, greaterThan(2));
+    final aliasColors = {
+      for (final line in aliasSpans!)
+        for (final span in line) span.style?.color,
+    };
+    expect(aliasColors, bareColors);
+
+    // Escaped `<\?php` in a regex/string still uses source.php.
+    const escaped = r"preg_match('/<\?php/', $s);";
+    final escapedSpans = await syntax.colorize('php', escaped, snippet: true);
+    expect(escapedSpans, hasLength(1));
+    final escapedColors = {
+      for (final span in escapedSpans!.single) span.style?.color,
+    };
+    expect(escapedColors.length, greaterThan(2));
+
+    // A bare PHP snippet with an `<?xml` string literal still uses source.php.
+    const xmlLiteral = r'''$s = '<?xml version="1.0"?>';''';
+    final xmlSpans = await syntax.colorize('php', xmlLiteral, snippet: true);
+    expect(xmlSpans, hasLength(1));
+    final xmlColors = {for (final span in xmlSpans!.single) span.style?.color};
+    expect(xmlColors.length, greaterThan(2));
+
+    // File-citation calls (default snippet: false) keep text.html.php so HTML
+    // excerpts from .php templates stay HTML-highlighted.
+    const htmlExcerpt = '<div>hello</div>';
+    final citationHtmlSpans = await syntax.colorize('php', htmlExcerpt);
+    final snippetHtmlSpans = await syntax.colorize(
+      'php',
+      htmlExcerpt,
+      snippet: true,
+    );
+    expect(citationHtmlSpans, hasLength(1));
+    expect(snippetHtmlSpans, hasLength(1));
+    expect(citationHtmlSpans!.single.length, greaterThan(1));
+    expect(
+      {for (final span in citationHtmlSpans.single) span.style?.color}.length,
+      greaterThan(1),
+    );
+    expect(
+      snippetHtmlSpans!.single.map((s) => (s.text, s.style?.color)).toList(),
+      citationHtmlSpans.single.map((s) => (s.text, s.style?.color)).toList(),
+    );
+
+    // Default (non-snippet) calls leave bare PHP unhighlighted, matching
+    // text.html.php for real .php file excerpts.
+    final citationBareSpans = await syntax.colorize('php', 'echo 1;');
+    expect(citationBareSpans, hasLength(1));
+    expect(citationBareSpans!.single, hasLength(1));
+
+    // PHP blocks with an open tag keep text.html.php (including embedded HTML).
+    const withTag = '<div><?= \$name ?></div>';
+    final withTagSpans = await syntax.colorize('php', withTag, snippet: true);
+    final withTagTokens = await syntax.tokenizeFromStart('php', [withTag]);
+    expect(withTagSpans, hasLength(1));
+    final withTagColors = {
+      for (final span in withTagSpans!.single) span.style?.color,
+    };
+    expect(withTagColors.length, greaterThan(2));
+
+    // Prefix cache must not mix source.php and text.html.php states.
+    const prefixed = 'echo 1;\n';
+    const switched = 'echo 1;\n<?php\necho 2;';
+    await syntax.colorize('php', prefixed, snippet: true);
+    final switchedLines = switched.split('\n');
+    final gotSwitched = await syntax.tokenizeFromStart('php', switchedLines);
+    final cold = TextMateSyntax(
+      themes: WorkbenchThemeService.instance,
+      launch: () async => TextMateInProcessWorker.create(),
+    );
+    addTearDown(cold.dispose);
+    final wantSwitched = await cold.tokenizeFromStart('php', switchedLines);
+    expect(gotSwitched, wantSwitched);
+
+    // Opening a .php document in the editor still uses text.html.php: bare
+    // PHP without `<?php` is left as plain text while HTML tags are colored.
+    final doc = syntax.open('php', DocumentSnapshot('<div>hello</div>'))!;
+    addTearDown(doc.dispose);
+    await _settle(doc);
+    final htmlTokens = doc.lineTokens(1)!;
+    final bareDoc = syntax.open('php', DocumentSnapshot('echo 1;'))!;
+    addTearDown(bareDoc.dispose);
+    await _settle(bareDoc);
+    final plainTokens = bareDoc.lineTokens(1)!;
+    expect(htmlTokens.length, greaterThan(2));
+    expect(plainTokens.length, 2);
+    expect(withTagTokens!.single.length, greaterThan(2));
   });
 
   test('colors code written on from its first changed line, as from the '

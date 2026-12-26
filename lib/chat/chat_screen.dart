@@ -871,7 +871,7 @@ class _ChatScreenState extends State<ChatScreen>
         ? _pickedReplies
         : const <String>[];
     if (picked.isEmpty &&
-        ((draft.content?.trim().isNotEmpty ?? false) ||
+        ((draft.content != null && hasNonWhitespace(draft.content!)) ||
             draft.images.isNotEmpty)) {
       return null;
     }
